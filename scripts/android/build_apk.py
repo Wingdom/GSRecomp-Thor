@@ -31,6 +31,42 @@ import time
 import zipfile
 from pathlib import Path
 
+def fail(message: str) -> None:
+    print(f"\nAndroid build stopped: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# Host platform. Upstream builds this on Windows; the Thor fork builds it on
+# Linux. Everything host-specific goes through these three helpers so the
+# Windows path keeps working unchanged.
+WINDOWS = os.name == "nt"
+
+
+def exe(name: str) -> str:
+    """A host executable's filename. Windows wants .exe; Linux does not."""
+    return name + ".exe" if WINDOWS else name
+
+
+HOST_TAG = "windows-x86_64" if WINDOWS else "linux-x86_64"
+
+
+def installed(parent: Path, pinned: str, glob: str) -> Path:
+    """The pinned SDK component when present, else the newest installed.
+
+    Upstream pins exact versions deliberately, so a fallback says so rather
+    than silently building against something else.
+    """
+    if (parent / pinned).is_dir():
+        return parent / pinned
+    found = sorted((d for d in parent.glob(glob) if d.is_dir()),
+                   key=lambda d: [int(n) for n in re.findall(r"\d+", d.name)])
+    if not found:
+        fail(f"{parent} has no {glob} (wanted {pinned})")
+    print(f"note: {pinned} is not installed; using {found[-1].name}")
+    return found[-1]
+
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
@@ -38,14 +74,35 @@ TOOLCHAIN_LOCATION = ROOT / "local" / "android" / "toolchain.txt"
 configured_location = (
     TOOLCHAIN_LOCATION.read_text(encoding="utf-8-sig").strip() if TOOLCHAIN_LOCATION.is_file() else ""
 )
-ANDROID_DIR = Path(configured_location) if configured_location else Path(os.environ.get("LOCALAPPDATA", "")) / "Android"
+if configured_location:
+    ANDROID_DIR = Path(configured_location)
+elif WINDOWS:
+    ANDROID_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "Android"
+else:
+    # Linux has no LOCALAPPDATA. GSR_ANDROID_DIR, else ~/android, which is
+    # where the SDK, the JDK and the SDL2/LLVM sources are expected to sit.
+    ANDROID_DIR = Path(os.environ.get("GSR_ANDROID_DIR") or Path.home() / "android")
 SDK = ANDROID_DIR / "Sdk" if configured_location else Path(os.environ.get("ANDROID_HOME") or ANDROID_DIR / "Sdk")
 NDK = SDK / "ndk" / "29.0.14206865"
 ANDROID_TOOLCHAIN = NDK / "build" / "cmake" / "android.toolchain.cmake"
-NDK_LLVM = NDK / "toolchains" / "llvm" / "prebuilt" / "windows-x86_64"
-BUILD_TOOLS = SDK / "build-tools" / "36.1.0"
-ANDROID_JAR = SDK / "platforms" / "android-36" / "android.jar"
+NDK_LLVM = NDK / "toolchains" / "llvm" / "prebuilt" / HOST_TAG
+BUILD_TOOLS = installed(SDK / "build-tools", "36.1.0", "*")
+ANDROID_JAR = installed(SDK / "platforms", "android-36", "android-*") / "android.jar"
+# A bundled JDK on Windows; on Linux the system one is normal and fine.
 JDK = ANDROID_DIR / "jdk-21"
+if not WINDOWS and not (JDK / "bin" / "javac").exists():
+    # GSR_JDK names a JDK home explicitly, which a container build needs when
+    # the host's JDK is not on the container's PATH. Otherwise take whatever
+    # javac is on PATH. javac 21+ still accepts -source 8 when it is given a
+    # -bootclasspath, which this script does, so a newer JDK is fine.
+    _home = os.environ.get("GSR_JDK")
+    if _home and (Path(_home) / "bin" / "javac").exists():
+        JDK = Path(_home)
+    else:
+        _javac = shutil.which("javac")
+        if not _javac:
+            fail("set GSR_JDK to a JDK home, or put javac on PATH")
+        JDK = Path(_javac).resolve().parent.parent
 SDL2_SOURCE = ANDROID_DIR / "SDL2-2.32.10"
 LLVM_SOURCE = ANDROID_DIR / "llvm"            # llvm-project 21.1.8 (llvm, clang, lld)
 LLVM_BUILD = ANDROID_DIR / "llvm-build"
@@ -82,11 +139,6 @@ TBS_BUILD = TBS / "build" / "gs011_android"
 TLA_BUILD = TLA / "build" / "tla_android"
 
 
-def fail(message: str) -> None:
-    print(f"\nAndroid build stopped: {message}", file=sys.stderr)
-    sys.exit(1)
-
-
 def missing_tools() -> list[Path]:
     return [
         path for path in (NDK, BUILD_TOOLS, ANDROID_JAR, JDK, SDL2_SOURCE, LLVM_SOURCE / "llvm")
@@ -118,9 +170,17 @@ def ninja() -> str:
 
 def no_other_build() -> None:
     """Only one build may run at a time: overlapping builds corrupt libraries."""
-    out = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-    busy = [n for n in ("ninja.exe", "cmake.exe", "cc1plus.exe", "clang++.exe",
-                        "clang.exe", "ld.lld.exe") if n in out]
+    # Windows lists processes with tasklist; POSIX with ps. Match on the
+    # command name only, so a path containing "clang" is not a false positive.
+    lister = ["tasklist"] if WINDOWS else ["ps", "-eo", "comm="]
+    out = subprocess.run(lister, capture_output=True, text=True).stdout.lower()
+    names = {exe("ninja"), exe("cmake"), exe("cc1plus"),
+             exe("clang++"), exe("clang"), exe("ld.lld")}
+    if WINDOWS:
+        busy = sorted(n for n in names if n in out)
+    else:
+        running = {line.strip() for line in out.splitlines()}
+        busy = sorted(names & running)
     if busy:
         fail("another build is running (" + ", ".join(busy) + "). Wait for it to finish.")
 
@@ -162,12 +222,15 @@ def build_phone_llvm() -> Path:
               "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
               "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DCLANG_INCLUDE_TESTS=OFF",
               "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_LIBXML2=OFF"]
-    if not (tblgen / "clang-tblgen.exe").exists():
+    if not (tblgen / exe("clang-tblgen")).exists():
         print("Building LLVM's table generators for this PC ...")
         run(["cmake", "-S", LLVM_SOURCE / "llvm", "-B", host, "-G", "Ninja",
              f"-DCMAKE_MAKE_PROGRAM={ninja()}",
-             "-DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe",
-             "-DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe",
+             # Windows builds the tablegens with MinGW; on Linux the
+             # system compiler is the right one, so let CMake find it.
+             *(["-DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe",
+                "-DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe"]
+               if WINDOWS else []),
              "-DLLVM_ENABLE_PROJECTS=clang", *common])
         run([ninja(), "-C", host, "llvm-tblgen", "clang-tblgen", "llvm-min-tblgen"])
     if not (android / "build.ninja").exists():
@@ -180,8 +243,8 @@ def build_phone_llvm() -> Path:
              "-DLLVM_HOST_TRIPLE=aarch64-linux-android",
              f"-DLLVM_DEFAULT_TARGET_TRIPLE=aarch64-linux-android{MIN_SDK}",
              f"-DLLVM_NATIVE_TOOL_DIR={tblgen}",
-             f"-DLLVM_TABLEGEN={tblgen / 'llvm-tblgen.exe'}",
-             f"-DCLANG_TABLEGEN={tblgen / 'clang-tblgen.exe'}",
+             f"-DLLVM_TABLEGEN={tblgen / exe("llvm-tblgen")}",
+             f"-DCLANG_TABLEGEN={tblgen / exe("clang-tblgen")}",
              "-DLLVM_TOOL_LLVM_DRIVER_BUILD=ON", "-DLLVM_INCLUDE_DOCS=OFF",
              "-DLLVM_INCLUDE_UTILS=OFF", "-DCLANG_INCLUDE_DOCS=OFF",
              "-DCLANG_ENABLE_ARCMT=OFF", "-DCLANG_ENABLE_STATIC_ANALYZER=OFF",
@@ -260,7 +323,7 @@ def audit_tail_jumps(objects_dir: Path) -> None:
     """Every guest jump must be a host jump (scripts/tail_jump_audit.py)."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import tail_jump_audit
-    objdump = str(NDK_LLVM / "bin" / "llvm-objdump.exe")
+    objdump = str(NDK_LLVM / "bin" / exe("llvm-objdump"))
     try:
         bad = tail_jump_audit.audit([objects_dir], objdump, "arm64")
     except (RuntimeError, subprocess.CalledProcessError) as error:
@@ -366,14 +429,14 @@ def payload(path: Path, llvm_build: Path) -> None:
 def strip_into(source: Path, dest: Path) -> None:
     if not source.exists():
         fail(f"missing {source}")
-    run([NDK_LLVM / "bin" / "llvm-strip.exe", "--strip-unneeded", "-o", dest, source])
+    run([NDK_LLVM / "bin" / exe("llvm-strip"), "--strip-unneeded", "-o", dest, source])
 
 
 def ensure_keystore() -> None:
     if KEYSTORE.exists():
         return
     KEYSTORE.parent.mkdir(parents=True, exist_ok=True)
-    run([JDK / "bin" / "keytool.exe", "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS,
+    run([JDK / "bin" / exe("keytool"), "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS,
          "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
          "-storepass", KEY_PASSWORD, "-keypass", KEY_PASSWORD,
          "-dname", "CN=Golden Sun Recompiled sideload"], env=tool_env())
@@ -417,7 +480,7 @@ def package(llvm: Path) -> Path:
 
     sources = [*sorted((HERE / "java").rglob("*.java")),
                *sorted((SDL2_SOURCE / "android-project" / "app" / "src" / "main" / "java").rglob("*.java"))]
-    run([JDK / "bin" / "javac.exe", "-source", "8", "-target", "8", "-nowarn",
+    run([JDK / "bin" / exe("javac"), "-source", "8", "-target", "8", "-nowarn",
          "-Xlint:-options", "-encoding", "UTF-8", "-bootclasspath",
          os.pathsep.join([str(ANDROID_JAR), str(BUILD_TOOLS / "core-lambda-stubs.jar")]),
          "-d", stage / "java", *sources], env=env)
@@ -435,9 +498,9 @@ def package(llvm: Path) -> Path:
     res = stage / "res"
     app_icon(res)
     compiled = stage / "res.zip"
-    run([BUILD_TOOLS / "aapt2.exe", "compile", "--dir", res, "-o", compiled])
+    run([BUILD_TOOLS / exe("aapt2"), "compile", "--dir", res, "-o", compiled])
     base = stage / "base.apk"
-    run([BUILD_TOOLS / "aapt2.exe", "link", "-o", base, "-I", ANDROID_JAR,
+    run([BUILD_TOOLS / exe("aapt2"), "link", "-o", base, "-I", ANDROID_JAR,
          "--manifest", stage / "AndroidManifest.xml",
          "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
          "--version-code", str(int(time.time() // 60)),  # newer builds install over older
@@ -470,7 +533,7 @@ def package(llvm: Path) -> Path:
         for lib in sorted(libs.iterdir()):
             apk.write(lib, f"lib/{ABI}/{lib.name}")
     aligned = stage / "aligned.apk"
-    run([BUILD_TOOLS / "zipalign.exe", "-P", "16", "-f", "4", unsigned, aligned])
+    run([BUILD_TOOLS / exe("zipalign"), "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     run([BUILD_TOOLS / "apksigner.bat", "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
