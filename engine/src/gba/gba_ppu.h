@@ -573,4 +573,19 @@ extern "C" bool g_hide_bg1;
 extern "C" bool g_hide_bg2;
 extern "C" bool g_hide_bg3;
 
+// The same for sprites (OBJ), which DISPCNT enables at bit 12 alongside the
+// BG layers at bits 8..11. Golden Sun draws its menu portraits and item icons
+// as sprites, so suppressing BG0 alone leaves them floating over the field;
+// this completes the picture. Identical contract: presentational only, never
+// persisted, guest memory and DISPCNT untouched.
+extern "C" bool g_hide_obj;
+
+// Selective sprite suppression by OBJ priority (attr2 bits 10..11), a bit per
+// priority: bit 0 hides priority-0 sprites, and so on. Measured in The Lost
+// Age: menu portraits and icons, and the battle cursor, are priority 0, while
+// the player, NPCs and battlers are priority 2 -- so priority separates the
+// interface from the world. 0 (default) suppresses nothing. Independent of
+// g_hide_obj, which hides every sprite regardless.
+extern "C" unsigned g_hide_obj_prio;
+
 }  // namespace gba

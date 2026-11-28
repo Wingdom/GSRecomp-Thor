@@ -86,11 +86,48 @@ extern "C" int (*g_ws_obj_park_provider)(int, std::uint16_t,
 extern "C" int (*g_ws_obj_tile_provider)(int, std::uint16_t,
                                           std::uint16_t,
                                           std::uint16_t) = nullptr;
+// GBARECOMP_HIDE_BG: seed the flags here, where they live, instead of relying
+// on the config UI's apply path (host_window.cpp pump(), which only runs it
+// when layers_changed is set). Digits 0..3 name the layers to suppress, so
+// "02" hides BG0 and BG2. Read once.
+static unsigned hide_bg_env_initial() {
+    static const unsigned mask = [] {
+        const char* value = std::getenv("GBARECOMP_HIDE_BG");
+        unsigned bits = 0;
+        for (const char* c = value; c != nullptr && *c != '\0'; ++c) {
+            if (*c >= '0' && *c <= '3') bits |= 1u << (*c - '0');
+        }
+        return bits;
+    }();
+    return mask;
+}
 // Live BG-layer visibility toggle set by the in-game F1 menu; see gba_ppu.h.
-extern "C" bool g_hide_bg0 = false;
-extern "C" bool g_hide_bg1 = false;
-extern "C" bool g_hide_bg2 = false;
-extern "C" bool g_hide_bg3 = false;
+extern "C" bool g_hide_bg0 = (hide_bg_env_initial() & 1u) != 0;
+extern "C" bool g_hide_bg1 = (hide_bg_env_initial() & 2u) != 0;
+extern "C" bool g_hide_bg2 = (hide_bg_env_initial() & 4u) != 0;
+extern "C" bool g_hide_bg3 = (hide_bg_env_initial() & 8u) != 0;
+// GBARECOMP_HIDE_OBJ: an on/off switch, so the shared env_flag rule applies
+// (empty, "0", "false", "off" and "no" are all off).
+extern "C" bool g_hide_obj = gbarecomp::env_flag("GBARECOMP_HIDE_OBJ");
+// GBARECOMP_HIDE_OBJ_PRIO: digits 0..3 naming the sprite priorities to
+// suppress, as GBARECOMP_HIDE_BG names BG layers. Read once.
+static unsigned hide_obj_prio_env_initial() {
+    static const unsigned mask = [] {
+        const char* value = std::getenv("GBARECOMP_HIDE_OBJ_PRIO");
+        unsigned bits = 0;
+        for (const char* c = value; c != nullptr && *c != '\0'; ++c) {
+            if (*c >= '0' && *c <= '3') bits |= 1u << (*c - '0');
+        }
+        return bits;
+    }();
+    return mask;
+}
+extern "C" unsigned g_hide_obj_prio = hide_obj_prio_env_initial();
+
+// True when this sprite's OBJ priority is one the caller asked to suppress.
+static inline bool hide_obj_priority(unsigned priority) {
+    return (g_hide_obj_prio & (1u << (priority & 3u))) != 0;
+}
 
 GbaPpu::GbaPpu()  = default;
 GbaPpu::~GbaPpu() = default;
@@ -558,6 +595,24 @@ void mark_obj_window_scanline(bool* mask,
 // gba_ppu.h): the layer is forced fully transparent, so the compositor's
 // backdrop/OBJ/window/blend behavior is otherwise untouched.
 bool hide_bg_layer(uint32_t layer) {
+    // Diagnostic: prove the renderer actually consults these, and report what
+    // the flags hold the first time it does. Silent unless GBARECOMP_HIDE_BG
+    // is set.
+    static const bool announced = [] {
+        const char* value = std::getenv("GBARECOMP_HIDE_BG");
+        if (value && *value) {
+            std::fprintf(stderr,
+                         "[hide-bg] first consult: env=\"%s\" "
+                         "bg0=%d bg1=%d bg2=%d bg3=%d obj=%d\n",
+                         value, static_cast<int>(g_hide_bg0),
+                         static_cast<int>(g_hide_bg1),
+                         static_cast<int>(g_hide_bg2),
+                         static_cast<int>(g_hide_bg3),
+                         static_cast<int>(g_hide_obj));
+        }
+        return true;
+    }();
+    (void)announced;
     switch (layer) {
         case 0: return g_hide_bg0;
         case 1: return g_hide_bg1;
@@ -880,7 +935,7 @@ void render_scanline_internal(uint8_t* rgb,
         render_affine_bg(2, 0x0C, 0x20);
     }
 
-    if (dispcnt & 0x1000u) {
+    if ((dispcnt & 0x1000u) && !g_hide_obj) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
@@ -899,6 +954,7 @@ void render_scanline_internal(uint8_t* rgb,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
+            if (hide_obj_priority((attr2 >> 10) & 0x3u)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
@@ -1915,7 +1971,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
         render_affine_bg(2, 0x0C, 0x20);
     }
 
-    if (dispcnt & 0x1000u) {
+    if ((dispcnt & 0x1000u) && !g_hide_obj) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
@@ -1927,6 +1983,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
+            if (hide_obj_priority((attr2 >> 10) & 0x3u)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
