@@ -1,3 +1,9 @@
+> **This is the GSRecomp-Thor fork.** Its only target is a dual-screen
+> **Android** build for the AYN Thor; see [thor/README.md](thor/README.md).
+> Upstream's Windows, Linux and Steam Deck builds are not maintained here —
+> the desktop build survives only as a research instrument. For the real
+> project, go to [Shmargus/GSRecomp](https://github.com/Shmargus/GSRecomp).
+
 # Golden Sun Recompiled
 
 Native PC ports of **Golden Sun** (The Broken Seal) and **Golden Sun: The Lost

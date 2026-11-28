@@ -3120,8 +3120,22 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     auto present_first = [&](uint64_t frame, bool view_changed) -> bool {
         view_changed = view_changed || view_redraw_pending;
         view_redraw_pending = false;
+        // GBARECOMP_HIDE_BG: the latched framebuffer was composed before the
+        // suppression flags applied -- and a savestate restores a latch from
+        // the moment it was saved -- so serving it would show layers the
+        // caller asked to hide. A static scene never refreshes the latch, so
+        // this is not a transient: re-render instead while hiding is asked
+        // for. Read once; no effect when the variable is unset.
+        static const bool hide_bg_forces_render = [] {
+            const char* v = std::getenv("GBARECOMP_HIDE_BG");
+            const char* o = std::getenv("GBARECOMP_HIDE_OBJ_PRIO");
+            return (v != nullptr && v[0] != '\0') ||
+                   (o != nullptr && o[0] != '\0') ||
+                   gbarecomp::env_flag("GBARECOMP_HIDE_OBJ");
+        }();
         if (ppu.native_raster_enabled()) {
-            if (ppu.has_latched_framebuffer() && !view_changed) {
+            if (ppu.has_latched_framebuffer() && !view_changed &&
+                !hide_bg_forces_render) {
                 std::memcpy(live_fb.data(), ppu.latched_framebuffer(),
                             ppu.render_bytes());
             } else {
@@ -3744,6 +3758,83 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                                   static_cast<unsigned long long>(frame));
                     write_png(p, live_fb.data(), ppu.render_width(),
                               ppu.render_height());
+                    // GSR_LAYER_REPORT: the PPU's layer configuration for the
+                    // frame just captured. DISPCNT says which BG layers and
+                    // sprites are enabled; each BGCNT gives that layer's
+                    // priority and where its tiles and tilemap live. Together
+                    // they are the per-scene layer map, read from the hardware
+                    // registers rather than inferred from pixels.
+                    if (gbarecomp::env_flag("GSR_LAYER_REPORT")) {
+                        const std::uint16_t dc = bus.io().read16(0x000);
+                        std::fprintf(stderr,
+                            "[layers] frame=%llu DISPCNT=0x%04X mode=%u obj=%d "
+                            "win0=%d win1=%d objwin=%d blank=%d\n",
+                            static_cast<unsigned long long>(frame), dc,
+                            static_cast<unsigned>(dc & 7u),
+                            (dc >> 12) & 1, (dc >> 13) & 1,
+                            (dc >> 14) & 1, (dc >> 15) & 1, (dc >> 7) & 1);
+                        for (unsigned bg = 0; bg < 4; ++bg) {
+                            const std::uint16_t c =
+                                bus.io().read16(0x008 + bg * 2);
+                            std::fprintf(stderr,
+                                "[layers]   BG%u %-3s cnt=0x%04X prio=%u "
+                                "charbase=%u screenbase=%u size=%u "
+                                "256col=%d mosaic=%d\n",
+                                bg, ((dc >> (8 + bg)) & 1) ? "ON" : "off", c,
+                                static_cast<unsigned>(c & 3u),
+                                static_cast<unsigned>((c >> 2) & 3u),
+                                static_cast<unsigned>((c >> 8) & 0x1Fu),
+                                static_cast<unsigned>((c >> 14) & 3u),
+                                (c >> 7) & 1, (c >> 6) & 1);
+                        }
+                    }
+                    // GSR_OAM_REPORT: a census of the sprites actually on
+                    // screen for the captured frame, grouped by priority and
+                    // palette bank. The question it exists to answer: can a
+                    // menu's sprites be told apart from the world's, so one
+                    // can be suppressed without the other?
+                    // OAM is 128 entries of 8 bytes at 0x07000000:
+                    //   attr0 +0: y 0..7, object mode 8..9 (2 = disabled)
+                    //   attr1 +2: x 0..8
+                    //   attr2 +4: tile 0..9, priority 10..11, palette 12..15
+                    if (gbarecomp::env_flag("GSR_OAM_REPORT")) {
+                        const std::uint8_t* oam = bus.oam_ptr();
+                        struct Bucket { int n = 0, x0 = 999, x1 = -1,
+                                            y0 = 999, y1 = -1; };
+                        Bucket by[4][16] = {};
+                        int visible = 0, parked = 0;
+                        for (unsigned i = 0; i < 128; ++i) {
+                            const std::uint8_t* e = oam + i * 8;
+                            const unsigned a0 = e[0] | (e[1] << 8);
+                            const unsigned a1 = e[2] | (e[3] << 8);
+                            const unsigned a2 = e[4] | (e[5] << 8);
+                            if (((a0 >> 8) & 3u) == 2u) continue;  // disabled
+                            const int y = static_cast<int>(a0 & 0xFFu);
+                            const int x = static_cast<int>(a1 & 0x1FFu);
+                            // The game parks unused sprites off-screen rather
+                            // than disabling them, so an entry being enabled
+                            // says nothing. Count only what lands on the
+                            // 240x160 screen.
+                            if (y >= 160 || x >= 240) { ++parked; continue; }
+                            Bucket& b = by[(a2 >> 10) & 3u][(a2 >> 12) & 0xFu];
+                            ++b.n; ++visible;
+                            b.x0 = std::min(b.x0, x); b.x1 = std::max(b.x1, x);
+                            b.y0 = std::min(b.y0, y); b.y1 = std::max(b.y1, y);
+                        }
+                        std::fprintf(stderr,
+                                     "[oam] frame=%llu on_screen=%d parked=%d\n",
+                                     static_cast<unsigned long long>(frame),
+                                     visible, parked);
+                        for (unsigned pr = 0; pr < 4; ++pr)
+                            for (unsigned pal = 0; pal < 16; ++pal) {
+                                const Bucket& b = by[pr][pal];
+                                if (b.n == 0) continue;
+                                std::fprintf(stderr,
+                                    "[oam]   prio=%u pal=%-2u n=%-3d "
+                                    "x=[%d..%d] y=[%d..%d]\n",
+                                    pr, pal, b.n, b.x0, b.x1, b.y0, b.y1);
+                            }
+                    }
                     if (++framedump_written >= framedump_max) host_quit = true;
                 }
                 const uint64_t fp_t2 = FramePhaseRing::now_ns();
