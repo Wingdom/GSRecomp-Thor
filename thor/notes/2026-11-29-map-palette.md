@@ -116,13 +116,68 @@ rename-only; all three dumps are byte-identical across the change.
   cheap way to ask "did the colours change?" without the rectangle's movement
   drowning the answer.
 
-## Not done here
+## Verified on the Thor
 
-Device verification on the Thor was **not** performed. The working tree had
-concurrent in-progress engine edits from another session (a layers settings
-page: `host_config_ui.cpp` was mid-edit and did not compile), and an APK built
-from it would have shipped that half-finished work onto the owner's daily
-driver. The palette is a pure host-side computation with no Android-specific
-path — it is the same `publish_from_bus` on both targets — so the desktop
-evidence above carries. Worth a confirming screencap of display
-4630946482288158084 on the next clean APK build.
+Device b063d8b9. APK built from a **clean worktree at this commit**, not from
+the working tree: another session had in-progress engine edits
+(`host_config_ui.cpp` was mid-edit and did not compile), and an APK off that
+tree would have shipped half-finished work onto the owner's daily driver.
+
+`adb logcat -s GSR_THOR_PANEL`, on the field, never having opened the map:
+
+```
+on_map=0 rows=196608 rom=19524427
+published generation=... rom_palette=1 party=0,0(0)
+```
+
+`rom_palette=1` is the ROM path being taken, `on_map=0` the game not being on
+the map screen, `rows=196608` the full 48 x 0x1000 map. The panel publishes
+roughly 6 generations a second with the game on the field.
+
+A screencap of display 4630946482288158084 confirms the pixels. The panel's
+dominant colours against the two desktop references:
+
+| region | device | correct (ROM palette) | wrong (live palette) |
+|---|---|---|---|
+| sea | (38, 17, 205) | (41, 16, 214) | (41, 181, 148) |
+| sea, 2nd band | (38, 17, 198) | (41, 16, 206) | (255, 255, 255) |
+| ice / snow | (204, 197, 243) | (206, 197, 247) | (230, 239, 247) |
+
+The device matches the ROM palette within a few units per channel, and the
+wrong palette's signature colours — the teal sea (41,181,148) and the large
+flat white — do not appear on the panel at all. The few-unit drift and the
+~82k distinct colours in the capture are the panel view scaling the bitmap
+with filtering plus the compositor, not a palette difference.
+
+So the DONE WHEN holds on the device as well: correct colours with no
+calibration visit.
+
+## One thing I got wrong
+
+Commit a588f4b swept in three TEMPORARY RAM probes (`probe_scan`,
+`probe_watch`, `probe_track`, gated on `GSR_POS_PROBE` / `GSR_POS_WATCH` /
+`GSR_POS_TRACK`) that a **concurrent session** had just written into
+`tla_map_panel.h` while hunting the live party address for the "player marker"
+item. They are not mine and the commit message does not mention them. They are
+env-gated and cannot change behaviour unless one of those variables is set, and
+that session has since replaced them with `probe_dump`, so nothing is broken —
+but the commit is untidy and the probes are still marked for removal once the
+address is measured.
+
+Not rewritten, deliberately: a588f4b is pushed and that session has committed
+on top of it and is still working in this tree. Rewriting pushed history under
+a live concurrent session would cost more than the untidiness.
+
+Lesson for the next person: in this repo a second session may be editing the
+**same files** you are. Re-read a file (or `git diff` it) immediately before
+`git add`, and stage by explicit path, never `git add -A`.
+
+## Still open, noticed while here
+
+The panel view **scales and filters** the bitmap rather than blitting it 1:1,
+and letterboxes it on the launcher's dark blue. The composed panel is already
+exactly 1240x1080, so this is pure loss — the design doc's "integer scale and
+nearest sampling only: this is pixel art and must not be filtered" is being
+violated on the Android side, not in the compose. Worth a look when someone
+is next in `ThorPanel.java`; it is a separate bug from this one and it does
+not affect the palette.
