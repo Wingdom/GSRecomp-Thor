@@ -35,6 +35,7 @@
 //   - an alpha blend is over BG1 (not measured).
 // Outside the map the margins are black.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -111,6 +112,52 @@ inline const std::vector<std::uint8_t>& map_rows(const std::uint8_t* rom,
     }
     if (out_generation) *out_generation = rows.empty() ? 0u : generation;
     return rows;
+}
+
+// The map's own colours, carried by the map file itself. Empty when the file
+// does not have this shape.
+//
+// Measured 2026-11-29 (ROM SHA-1 b500663220cb9bf56b9f8e8c0c544f1d6fa3a824,
+// against the BG palette of a savestate taken on the map): word 0 of the file
+// is both the end of the row-offset table and the start of a block of BGR555
+// colours that runs to row 0's offset -- 0xC4..0x2A4, 240 colours, at ROM
+// 0x086B174C. Those 240 halfwords equal BG palette entries 0..239 byte for
+// byte while the map is displayed, and no row of the map ever uses a palette
+// index above 223, so they are the whole of the map's colour. File 0x23 (the
+// alternate map) has the same shape: 0x5C..0x23C, also 240 colours.
+//
+// Only the file's own header is read, so this needs no new ROM address and
+// holds for every revision tla_rom::asset_offset resolves -- which is what
+// lets the host colour the map correctly from the first frame, instead of
+// waiting for the game to put the map on screen and lifting the live palette.
+inline const std::vector<std::uint16_t>& map_palette(const std::uint8_t* rom,
+                                                     std::size_t rom_bytes) {
+    static const std::uint8_t* for_rom = nullptr;
+    static std::size_t for_bytes = 0;
+    static std::vector<std::uint16_t> colours;
+    if (rom == for_rom && rom_bytes == for_bytes) return colours;
+    for_rom = rom;
+    for_bytes = rom_bytes;
+    colours.clear();
+    std::size_t at = 0;
+    std::uint32_t table_end = 0, row0 = 0;
+    if (!rom || !tla_rom::asset_offset(rom, rom_bytes, kFile, &at) ||
+        !tla_rom::word(rom, rom_bytes, std::uint32_t(0x08000000u + at), &table_end) ||
+        !tla_rom::word(rom, rom_bytes, std::uint32_t(0x08000000u + at + 4u), &row0) ||
+        table_end < 8u || (table_end & 3u) != 0u || row0 <= table_end ||
+        std::size_t(row0) > rom_bytes - at)
+        return colours;
+    // 224 colours is the least that can colour the map (index 223 is the
+    // highest any row uses); fewer means this is not the block measured, so
+    // say nothing rather than paint the map wrong.
+    const std::size_t count = (row0 - table_end) / 2u;
+    if (count < 224u) return colours;
+    colours.assign(256, 0u);
+    for (std::size_t c = 0; c < std::min<std::size_t>(count, 256u); ++c) {
+        const std::uint8_t* p = rom + at + table_end + c * 2u;
+        colours[c] = std::uint16_t(p[0] | (p[1] << 8));
+    }
+    return colours;
 }
 
 inline unsigned reg16(const std::uint8_t* io, unsigned at) {

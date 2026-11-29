@@ -30,11 +30,14 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
 
 ## Tier 1 — easy, mechanics already proven
 
-- [ ] **Fix the map palette.** Colours are wrong until the map screen is
+- [x] **Fix the map palette.** Colours were wrong until the map screen was
       visited once, because the BG palette only holds the map's own colours
-      while the map is displayed. Find the palette in the ROM and load it
-      directly. *Done when:* correct colours on the first frame after boot,
-      never calibrated by visiting a screen.
+      while the map is displayed. The map file carries its own 240 BGR555
+      colours between its header and row 0, so load those instead
+      (`tla_flat_map::map_palette`, no new ROM address). Verified: the
+      cold-boot panel is byte-identical to the field panel, and identical to
+      the map-screen panel outside the viewport rectangle and marker.
+      See `thor/notes/2026-11-29-map-palette.md`.
 - [ ] **Player marker on the map.** Measured: priority-1 sprites at
       x[103..121] y[74..96] on the R-map. Read OAM, convert to map
       coordinates with BG1HOFS/BG1VOFS. *Done when:* a marker tracks the

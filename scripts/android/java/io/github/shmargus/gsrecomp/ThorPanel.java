@@ -3,16 +3,12 @@ package io.github.shmargus.gsrecomp;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Presentation;
-import android.content.ContentProvider;
-import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.display.DisplayManager;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,16 +25,16 @@ import android.widget.TextView;
 /**
  * The AYN Thor's bottom screen.
  *
- * A ContentProvider is built before Application.onCreate, so this starts
- * itself without the game's activities knowing it exists. It runs in the
- * game's own process (android:process=":game" in the manifest), which is why
- * it can follow the game's foreground state directly.
+ * An Application subclass is instantiated in every process of the app, so
+ * the panel comes up in the launcher, the session and the game alike. A
+ * multiprocess ContentProvider does NOT do this: it is only created in a
+ * process that touches it, and nothing in the game process ever did.
  *
  * Display targeting is by SIZE, not uniqueId: Display.getUniqueId() is hidden
  * API and reflection is blocked on Android 14+. Measured on this device the
  * bottom panel is 1240x1080 and the top screen 1920x1080.
  */
-public final class ThorPanel extends ContentProvider
+public final class ThorPanel extends Application
         implements Application.ActivityLifecycleCallbacks, DisplayManager.DisplayListener {
 
     private static final String TAG = "GSR_THOR_PANEL";
@@ -49,34 +45,102 @@ public final class ThorPanel extends ContentProvider
     private Activity foreground;
     private PanelPresentation panel;
 
-    @Override public boolean onCreate() {
-        final Context context = getContext();
-        if (context == null) return true;
-        final Context app = context.getApplicationContext();
+    // Long enough for the next process to put its own panel up, short enough
+    // that nothing lingers over an unrelated app.
+    private static final long HANDOFF_GRACE_MS = 2500L;
+
+    private int started;   // activities of THIS process that are started
+
+    // show() is retried on every resume, every start and every display
+    // change, so anything that stops the panel coming up stops it over and
+    // over. The commonest one is not a fault at all: two processes of this
+    // app -- the launcher's and the game's -- both try to put a Presentation
+    // on the bottom panel, only one can own the display, and the loser's
+    // show() throws until the owner hands over (HANDOFF_GRACE_MS). Printing a
+    // stack trace for that several times a second buries everything else.
+    //
+    // So a condition is reported once and then counted. Counted, not dropped:
+    // a DIFFERENT condition reports at once with its stack trace, the next
+    // success says how many attempts it took, and one that never clears is
+    // escalated once -- at which point it is not contention.
+    private String reported;   // the condition last reported, null if none
+    private int repeats;       // attempts since, including the reported one
+
+    // Enough retries that no hand-off explains it. ~5s of resumes/display
+    // callbacks in the worst case seen, and it fires exactly once.
+    private static final int NOT_CLEARING = 50;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        final Context app = getApplicationContext();
         displays = (DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE);
         if (displays != null) displays.registerDisplayListener(this, main);
-        if (app instanceof Application) {
-            ((Application) app).registerActivityLifecycleCallbacks(this);
+        registerActivityLifecycleCallbacks(this);
+        Log.i(TAG, "bottom-screen panel registered in " + processName());
+    }
+
+    private String processName() {
+        try { return Application.getProcessName(); }
+        catch (Throwable ignored) { return "?"; }
+    }
+
+    /**
+     * Report a recurring condition the first time this process sees it, then
+     * stay quiet about it. {@code key} is what identifies the condition, so a
+     * new one is never hidden behind an old one; {@code cause} may be null.
+     */
+    private void sayOnce(String key, String message, Throwable cause) {
+        if (key.equals(reported)) {
+            if (++repeats == NOT_CLEARING) {
+                Log.e(TAG, "the bottom panel has failed " + repeats
+                           + " times running and is not clearing, so this is"
+                           + " not another process handing over: " + reported);
+            }
+            return;
         }
-        Log.i(TAG, "bottom-screen panel registered");
-        return true;
+        reported = key;
+        repeats = 1;
+        if (cause != null) Log.w(TAG, message, cause);
+        else Log.w(TAG, message);
+    }
+
+    /** What the silence cost, for the line that says the panel finally came up. */
+    private String attemptsNote() {
+        if (reported == null) return "";
+        final String note = " (after " + repeats + " refused: " + reported + ")";
+        reported = null;
+        repeats = 0;
+        return note;
     }
 
     private Display bottom(Activity activity) {
-        if (displays == null) return null;
+        final DisplayManager dm =
+            (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
+        if (dm == null) return null;
         final int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
-        Display best = null;
-        for (Display d : displays.getDisplays()) {
-            if (d.getDisplayId() == own || d.getState() == Display.STATE_OFF) continue;
+        // Match the bottom panel by its size and nothing else. There used to
+        // be a "any other display" fallback here, and when the activity
+        // itself landed on the bottom panel that fallback put the panel on
+        // the 1920x1080 TOP screen -- over the game. A wrong screen is worse
+        // than no screen.
+        for (Display d : dm.getDisplays()) {
+            if (d.getState() == Display.STATE_OFF) continue;
             final Point size = new Point();
             d.getRealSize(size);
-            final int shortSide = Math.min(size.x, size.y), longSide = Math.max(size.x, size.y);
-            if (shortSide == Math.min(PANEL_W, PANEL_H) && longSide == Math.max(PANEL_W, PANEL_H)) {
-                return d;   // the Thor's bottom panel
+            if (Math.min(size.x, size.y) != Math.min(PANEL_W, PANEL_H)) continue;
+            if (Math.max(size.x, size.y) != Math.max(PANEL_W, PANEL_H)) continue;
+            if (d.getDisplayId() == own) {
+                sayOnce("activity-on-panel-" + own,
+                        "this activity is ON the bottom panel (display " + own
+                        + "); not drawing over itself", null);
+                return null;
             }
-            if (best == null) best = d;
+            return d;
         }
-        return best;
+        sayOnce("no-panel-display",
+                "no " + PANEL_W + "x" + PANEL_H + " panel found; own display "
+                + own, null);
+        return null;
     }
 
     private void show() {
@@ -89,10 +153,21 @@ public final class ThorPanel extends ContentProvider
         try {
             panel = new PanelPresentation(activity, target);
             panel.show();
-            Log.i(TAG, "panel on display " + target.getDisplayId());
+            Log.i(TAG, "panel on display " + target.getDisplayId()
+                       + " (activity on " + activity.getWindowManager()
+                           .getDefaultDisplay().getDisplayId() + ")"
+                       + attemptsNote());
         } catch (RuntimeException problem) {
-            Log.e(TAG, "panel failed", problem);
             panel = null;
+            // Usually another process of this app still owns the display, and
+            // it will hand over; see sayOnce. The exception's class and
+            // message are the key, so a different refusal is reported at once
+            // rather than counted as more of the same.
+            sayOnce(problem.getClass().getName() + ": " + problem.getMessage(),
+                    "the bottom panel did not come up in " + processName()
+                    + ": display " + target.getDisplayId()
+                    + " refused a Presentation. Expected while another process"
+                    + " of this app still owns it; retrying quietly", problem);
         }
     }
 
@@ -106,22 +181,30 @@ public final class ThorPanel extends ContentProvider
     // The panel follows the game: up while a game activity is resumed, gone
     // when the app leaves the foreground, so it never sits over another app.
     @Override public void onActivityResumed(Activity a) { foreground = a; main.post(this::show); }
-    @Override public void onActivityPaused(Activity a) { if (foreground == a) { foreground = null; dismiss(); } }
-    @Override public void onActivityDestroyed(Activity a) { if (foreground == a) { foreground = null; dismiss(); } }
+    @Override public void onActivityPaused(Activity a) { }
+    @Override public void onActivityDestroyed(Activity a) { if (foreground == a) foreground = null; }
     @Override public void onActivityCreated(Activity a, Bundle b) { }
-    @Override public void onActivityStarted(Activity a) { }
-    @Override public void onActivityStopped(Activity a) { }
+    @Override public void onActivityStarted(Activity a) {
+        ++started;
+        foreground = a;
+        main.removeCallbacks(release);   // cancel a pending hand-off teardown
+        main.post(this::show);
+    }
+    @Override public void onActivityStopped(Activity a) {
+        if (--started > 0) return;
+        started = 0;
+        main.postDelayed(release, HANDOFF_GRACE_MS);
+    }
+
+    /** Tear down only if nothing in this process came back meanwhile. */
+    private final Runnable release = new Runnable() {
+        @Override public void run() { if (started <= 0) dismiss(); }
+    };
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
 
     @Override public void onDisplayAdded(int id) { main.post(this::show); }
     @Override public void onDisplayChanged(int id) { main.post(this::show); }
     @Override public void onDisplayRemoved(int id) { main.post(this::show); }
-
-    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
-    @Override public String getType(Uri u) { return null; }
-    @Override public Uri insert(Uri u, ContentValues v) { return null; }
-    @Override public int delete(Uri u, String s, String[] a) { return 0; }
-    @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
 
     /** The panel window itself. Stage 1 draws status; stage 2 draws the map. */
     private static final class PanelPresentation extends Presentation {

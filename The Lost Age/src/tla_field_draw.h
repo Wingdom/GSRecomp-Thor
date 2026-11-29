@@ -18,7 +18,6 @@
 #include "tla_background_margins.h"
 #include "tla_beacon_margins.h"
 #include "tla_flat_map.h"
-#include "tla_map_panel.h"
 #include "tla_kept_cells.h"
 #include "tla_line_table_margins.h"
 #include "tla_parked_characters.h"
@@ -266,20 +265,11 @@ inline bool tla_field_draw(gsr::FieldSceneRenderer& renderer, gsr::FieldScene& s
         renderer.set_scene_margins(nullptr);
         return ok;
     }
-    // GSR_MAP_PANEL: publish the bottom-screen map panel. Deliberately NOT
-    // gated on `expanded` -- the panel is a second screen, not a wider view
-    // of this one, so it must work whatever the top screen is doing.
-    if (in.rom && in.io && in.ewram &&
-        tla_flat_map::is_map_screen(in.io, 0x400u, in.ewram, in.ewram_bytes)) {
-        std::uint32_t panel_gen = 0;
-        const auto& panel_rows =
-            tla_flat_map::map_rows(in.rom, in.rom_bytes, &panel_gen);
-        tla_map_panel::publish(
-            panel_rows.empty() ? nullptr : panel_rows.data(),
-            in.room_palette, in.room_palette_entries, in.io,
-            tla_flat_map::is_trusted(scene, in.io, 0x400u, in.ewram,
-                                     in.ewram_bytes, in.rom, in.rom_bytes));
-    }
+    // The bottom-screen map panel is published once per presented frame from
+    // tla_map_panel::publish_from_bus (tla_rewind.cpp), which covers every
+    // screen the game can be on. There used to be a second call here: it only
+    // ran on the map screen, where it composed the same 1240x1080 panel a
+    // second time, and it passed the room palette, which is empty there.
 
     gsr::WorldCompose compose = in.world_compose;
     if (compose.mode == gsr::WorldComposeMode::None && expanded &&
