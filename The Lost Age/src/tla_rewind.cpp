@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <new>
+#define TLA_MAP_PANEL_JNI   // this unit emits the JNI entry point
+#include "tla_map_panel.h"
 
 #include "frame_history.h"
 #include "gpu_present.h"
@@ -28,6 +30,10 @@ gbarecomp::FrameHistory g_history("tla_rewind_");
 gbarecomp::GpuOverlayLayer g_overlay_layer;
 
 bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
+    // The Thor's bottom screen. This hook is the one place that runs every
+    // presented frame whatever the renderer is doing, so the panel does not
+    // depend on the opt-in GPU field path.
+    tla_map_panel::publish_from_bus();
     // A backwards guest clock (a state load) starts a new history in
     // FrameHistory::record; never reuse a pre-load picture for the spell
     // setup hold below.
