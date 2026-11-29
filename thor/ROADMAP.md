@@ -1,0 +1,134 @@
+# Dual-screen Golden Sun — the path, easiest first
+
+Each item is written to be spun off into its own session. Every one names
+what is already proven, what is unknown, and how you know it is done.
+
+**Templates.** [PokeDaisy](https://github.com/lidor30/pokedaisy) is the shape
+we want: game on top, a permanent companion below — map, party, items, stats,
+guide — never a popup. [Golden Sun: Dark Dawn](https://goldensunwiki.net/wiki/General_Gameplay_Concepts_and_Troubleshooting_(DS_titles))
+is the content template, and it chose differently than we did: **its map is on
+the TOP screen (Y toggles it), and the bottom screen's resting state is party
+status plus Djinn on standby**, with four element icons counting standby Djinn
+in the corner. Its menu is Settings, Travel Log, Psynergy, Djinn, Items,
+Status, Encyclopedia, Djinn Guide and Atlas; the stylus navigates menus,
+drags Djinn and party members to reorder them, and aims utility Psynergy.
+
+## Already working
+
+- [x] APK builds on Linux (`build_apk.py` ported)
+- [x] The Broken Seal builds on Linux (`gs_build.sh`; upstream ships no path)
+- [x] Panel owns display 1 from inside the game's APK, survives process handoff
+- [x] Native snapshot → JNI → `Bitmap`, live on device
+- [x] Whole 512×384 world map on the bottom screen at 2×
+- [x] Per-BG and per-sprite-priority suppression in the engine (desktop only)
+- [x] Layer map measured: menu = BG0 (93%), battle UI = BG0, R-map = BG1
+      (98.6%), shop spread across all four, field = BG3 + BG2
+- [x] Sprite priority measured: 0 = interface, 1 = map marker, 2 = actors,
+      3 = scenery — in all six scenes
+
+---
+
+## Tier 1 — easy, mechanics already proven
+
+- [ ] **Fix the map palette.** Colours are wrong until the map screen is
+      visited once, because the BG palette only holds the map's own colours
+      while the map is displayed. Find the palette in the ROM and load it
+      directly. *Done when:* correct colours on the first frame after boot,
+      never calibrated by visiting a screen.
+- [ ] **Player marker on the map.** Measured: priority-1 sprites at
+      x[103..121] y[74..96] on the R-map. Read OAM, convert to map
+      coordinates with BG1HOFS/BG1VOFS. *Done when:* a marker tracks the
+      party on the panel while walking the overworld.
+- [ ] **Panel chrome.** Location name, coins, play time in a status strip.
+      Needs the addresses below, so pair with the next item.
+- [ ] **Remove the last env-var gates.** `GSR_MAP_PANEL` etc. are unreachable
+      on Android. Replace with settings in the game's own F1/Settings page.
+- [ ] **Quieten the panel log.** `panel failed` spams when a second process
+      retries against a display another process already owns.
+
+## Tier 2 — read-only panels (the Dark Dawn resting screen)
+
+Each needs its address measured, then published through the existing
+snapshot. **Always via `gs::rom()`, never a raw USA address** — that is what
+buys Reloaded and the nine other revisions for free.
+
+- [ ] **Party status**: portraits, HP/PP, level, class. The resting state of
+      Dark Dawn's bottom screen, so this is the single highest-value panel.
+- [ ] **Djinn on standby**, four element counts in the corner, Dark Dawn's
+      exact idiom. `shared_game/djinn_tracker.h` already exists upstream.
+- [ ] **Items / inventory** list per character.
+- [ ] **Psynergy** list with PP costs.
+- [ ] **Equipment / gear**.
+- [ ] **Decide map placement.** Dark Dawn puts the map on TOP and status
+      below. We currently do the opposite. Pick deliberately; it shapes
+      everything above.
+
+## Tier 3 — hide on top, draw below (measurements done, device work left)
+
+The engine switches exist and are proven on desktop; none are reachable on
+Android yet, and each panel must be drawn before its layer is hidden.
+
+- [ ] **Make suppression reachable on device** — a real setting driving
+      `g_hide_bg*` / `g_hide_obj_prio`. Prerequisite for everything here.
+- [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
+      live field underneath, which is exactly the DS arrangement. Also hide
+      priority-0 sprites (portraits and icons).
+- [ ] **Battle UI → bottom.** BG0 again; battlers are sprites and survive.
+      Only 12.6% of the frame, so the fight stays clean.
+- [ ] **Shop → bottom.** The awkward one: no single layer owns it
+      (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
+- [ ] **Verify on The Broken Seal.** Every measurement so far is The Lost
+      Age. TBS builds now, so the same sweep can run; do not assume the
+      layer or priority conventions carry over.
+
+## Tier 4 — touch input (writes back into the game)
+
+Every item here writes to guest state, so each one can desync. Read-only
+panels cannot.
+
+- [ ] **Touch the panel to drive the real menu**, by synthesising button
+      presses rather than writing RAM — slower but far safer.
+- [ ] **Tap an item or Psynergy to use it.**
+- [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
+- [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn
+      idiom: aim utility Psynergy by touching the bottom screen.
+
+## Tier 5 — hard, possibly not worth it
+
+- [ ] **Relocate a menu wholesale** so the game's own rendering lands on the
+      bottom screen, rather than us redrawing it. Needs the layer's content
+      routed to a second render target *and* input redirected back. The
+      visual half is solved (the field renders underneath); the input half
+      is not.
+- [ ] **Battle hardware windows.** Battle is the only scene using win0+win1,
+      so its UI is clipped by window registers as well as layered.
+- [ ] **Romhack parity.** Reloaded is a first-class upstream revision, but
+      every new address we measure must exist for all 11 revisions or
+      `gs::rom()` aborts — and upstream's address-table generator is not in
+      the repository.
+
+## Out of scope
+
+- Rebuilding Dark Dawn's content that does not exist in the GBA games —
+  Encyclopedia, Djinn Guide, Atlas. The data is not in these ROMs.
+- Upstreaming. This fork is Android-only for the Thor.
+- Anything requiring the disassembly ELF (overlay regeneration): the player
+  builder reaches overlays another way, and we have no ELF.
+
+---
+
+## Notes for whoever picks one of these up
+
+- `thor/notes/` holds the measurements and the method to re-run them.
+- Build: `python3 scripts/android/build_apk.py` (full) or `--package-only`
+  (Java/manifest only, much faster).
+- **After every install, re-point the engine symlinks** or the game forces a
+  rebuild — the link targets a path containing the install hash:
+  `adb shell run-as io.github.shmargus.gsrecomp ln -sf <apkdir>/lib/arm64/libtla_engine.so 'files/collection/games/The Lost Age/libtla_engine.so'`
+- Launch with `am start --display 0`: an ordinary launch can land on the
+  bottom panel, and the panel then correctly refuses to draw over itself.
+- Measure with `GSR_LAYER_REPORT=1`, `GSR_OAM_REPORT=1`,
+  `GBARECOMP_HIDE_BG=`, `GBARECOMP_HIDE_OBJ_PRIO=` on the desktop build.
+  Set `GBARECOMP_HIDE_BG=off` for a baseline: the latch bypass only triggers
+  when the variable is non-empty, and comparing a cached frame against live
+  renders invalidates the whole measurement.
