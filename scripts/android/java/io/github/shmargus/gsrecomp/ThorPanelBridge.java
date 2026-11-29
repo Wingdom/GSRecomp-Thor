@@ -9,7 +9,21 @@ package io.github.shmargus.gsrecomp;
  * the panel degrades to its waiting state instead of taking the game down.
  */
 final class ThorPanelBridge {
-    private static boolean available = true;
+    // Never latch failure off. The panel starts polling before the game's
+    // engine library is loaded, so the first calls throw by design; giving
+    // up on the first one means never seeing the map at all.
+    private static long complained;
+
+    static {
+        // Java binds native methods only against libraries IT loaded. The
+        // game dlopen()s the engine as a plug-in, which Java cannot see, so
+        // load it here by soname: the dynamic linker returns the same object
+        // the game already has rather than a second copy.
+        for (String lib : new String[] { "tla_engine", "gs_engine" }) {
+            try { System.loadLibrary(lib); }
+            catch (Throwable notThisGame) { /* the other title */ }
+        }
+    }
 
     private ThorPanelBridge() { }
 
@@ -18,11 +32,14 @@ final class ThorPanelBridge {
 
     /** Generation of the snapshot copied into `out`, or 0 when there is none. */
     static int fetch(int[] out) {
-        if (!available) return 0;
         try {
             return nativeFetch(out);
-        } catch (UnsatisfiedLinkError absent) {
-            available = false;   // no panel in this build; stop trying
+        } catch (UnsatisfiedLinkError notLoadedYet) {
+            final long now = android.os.SystemClock.uptimeMillis();
+            if (now - complained > 5000L) {
+                complained = now;
+                android.util.Log.i("GSR_THOR_PANEL", "engine not loaded yet");
+            }
             return 0;
         }
     }
