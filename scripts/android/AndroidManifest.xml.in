@@ -90,6 +90,18 @@
                       android:value="Compiling the game on the device" />
         </service>
 
+
+        <!-- The AYN Thor's bottom screen. A ContentProvider starts before
+             Application.onCreate, so the panel comes up without the game's
+             activities knowing about it. multiprocess: an instance in each
+             of the app's processes, so the panel follows whichever is in
+             front: the collection launcher, a session, or the game. -->
+        <provider
+            android:name="io.github.shmargus.gsrecomp.ThorPanel"
+            android:authorities="@PACKAGE@.thorpanel"
+            android:multiprocess="true"
+            android:exported="false"
+            android:enabled="true" />
         <!-- The game (the PC's game program). -->
         <!-- Test builds (DEBUGGABLE in build_apk.py) let adb start the game
              directly; a shared APK keeps it closed (it loads the library

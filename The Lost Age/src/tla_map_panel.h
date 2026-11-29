@@ -20,9 +20,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <vector>
 
+#include "gba_bus.h"
 #include "tla_flat_map.h"
 #include "runtime_bus_bridge.h"   // write_png
 
@@ -55,20 +57,42 @@ inline unsigned reg(const std::uint8_t* io, unsigned at) {
     return unsigned(io[at]) | (unsigned(io[at + 1]) << 8);
 }
 
+
+// ---------------------------------------------------------------------------
+// The published snapshot. The guest thread writes it at a frame boundary; the
+// Android UI thread copies it. One mutex, no partial frames.
+inline std::mutex& snapshot_lock() { static std::mutex m; return m; }
+inline std::vector<std::uint32_t>& snapshot_pixels() {
+    static std::vector<std::uint32_t> p; return p;
+}
+inline unsigned& snapshot_generation() { static unsigned g = 0; return g; }
+
+inline void publish_snapshot(const std::vector<std::uint8_t>& rgb) {
+    std::lock_guard<std::mutex> held(snapshot_lock());
+    std::vector<std::uint32_t>& out = snapshot_pixels();
+    out.resize(std::size_t(kPanelW) * kPanelH);
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = 0xFF000000u | (std::uint32_t(rgb[i * 3 + 0]) << 16)
+                             | (std::uint32_t(rgb[i * 3 + 1]) << 8)
+                             |  std::uint32_t(rgb[i * 3 + 2]);
+    }
+    ++snapshot_generation();
+}
+
 // Compose and write one panel PNG. `rows` is tla_flat_map::map_rows(),
 // `palette` the live BG palette, `io` the 0x400 register file.
 inline void publish(const std::uint8_t* rows,
                     const std::uint16_t* palette, std::size_t palette_entries,
                     const std::uint8_t* io, bool trusted) {
-    static const char* dir = std::getenv("GSR_MAP_PANEL");
-    if (dir == nullptr || dir[0] == '\0') return;
     if (rows == nullptr || palette == nullptr || io == nullptr) return;
     if (palette_entries < 256) return;
 
     // Throttle: composing and PNG-encoding 1240x1080 every frame is wasteful
     // and this is a preview, not a renderer.
+    // The panel refreshes a few times a second: the map changes slowly and
+    // composing 1240x1080 is not free.
     static unsigned long long calls = 0;
-    if ((calls++ % 60ull) != 0ull) return;
+    if ((calls++ % 10ull) != 0ull) return;
 
     // BG1's scroll is the window's origin in map pixels: map (X, Y) shows at
     // console (X - BG1HOFS, Y - BG1VOFS). Registers are 9-bit.
@@ -115,6 +139,12 @@ inline void publish(const std::uint8_t* rows,
         }
     }
 
+    // Publish the composed panel for the Android bottom screen. Kept as
+    // ARGB_8888 so Java can hand it straight to Bitmap.setPixels.
+    publish_snapshot(panel);
+
+    const char* dir = std::getenv("GSR_MAP_PANEL");
+    if (dir == nullptr || dir[0] == '\0') return;
     char path[1024];
     std::snprintf(path, sizeof(path), "%s/panel_%06llu.png", dir,
                   static_cast<unsigned long long>(calls / 60ull));
@@ -125,4 +155,46 @@ inline void publish(const std::uint8_t* rows,
     }
 }
 
+// One frame's panel, straight from the running machine. Safe to call every
+// frame: it does nothing unless the flat map is on screen.
+inline void publish_from_bus() {
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    if (bus == nullptr) return;
+    const std::uint8_t* rom = bus->rom_ptr();
+    const std::uint8_t* ewram = bus->ewram_ptr();
+    const std::uint8_t* io = bus->io().raw();
+    if (rom == nullptr || ewram == nullptr || io == nullptr) return;
+    constexpr std::size_t kEwramBytes = 0x40000u;
+    if (!tla_flat_map::is_map_screen(io, 0x400u, ewram, kEwramBytes)) return;
+    std::uint32_t generation = 0;
+    const std::vector<std::uint8_t>& rows =
+        tla_flat_map::map_rows(rom, bus->rom_size(), &generation);
+    if (rows.empty()) return;
+    publish(rows.data(),
+            reinterpret_cast<const std::uint16_t*>(bus->pal_ptr()), 256,
+            io, true);
+}
+
 }  // namespace tla_map_panel
+
+// The JNI entry point is a single exported symbol, so exactly one
+// translation unit may emit it: the one that defines TLA_MAP_PANEL_JNI
+// before including this header (tla_rewind.cpp). Including this header
+// elsewhere stays header-only.
+#if defined(__ANDROID__) && defined(TLA_MAP_PANEL_JNI)
+#include <jni.h>
+// ThorPanelBridge.nativeFetch: copy the newest panel into a Java int[].
+// Returns the snapshot generation, or 0 when nothing has been published.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeFetch(
+        JNIEnv* env, jclass, jintArray out) {
+    using namespace tla_map_panel;
+    std::lock_guard<std::mutex> held(snapshot_lock());
+    const std::vector<std::uint32_t>& pixels = snapshot_pixels();
+    if (pixels.empty()) return 0;
+    if (env->GetArrayLength(out) < jsize(pixels.size())) return 0;
+    env->SetIntArrayRegion(out, 0, jsize(pixels.size()),
+                           reinterpret_cast<const jint*>(pixels.data()));
+    return jint(snapshot_generation());
+}
+#endif
