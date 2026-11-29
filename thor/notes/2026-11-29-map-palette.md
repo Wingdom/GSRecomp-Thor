@@ -143,6 +143,21 @@ play, not opt-in. The duplicate compose was reaching players.
   `panel_%06llu.png` keyed on `calls / 60` — roughly one per second, and a
   short run overwrites `panel_000000.png` repeatedly. Fine for a first-frame
   check; use the frame counter if you need a sequence.
+- **`timeout` does not propagate through `distrobox enter`.** `timeout 15
+  ./TLARecomp ...` inside the container ran for five minutes until killed by
+  hand. Start the binary in the background inside the container's own shell
+  and `sleep N; kill -KILL $!` there, or let a `grep -m1` close the pipe and
+  SIGPIPE it. Check for strays with `ps -eo pid,cmd | grep "[T]LARecomp"`
+  afterwards; a stray holds the GPU and skews the next timing run.
+- **Building the APK from a clean `git worktree` needs three gitignored
+  things linked in from the main checkout**, or it fails one at a time:
+  `The Lost Age/local` and `The Broken Seal/local` (the generated game code),
+  `assets/cartridge_*.png` plus `assets/ic_launcher_foreground.png`, and
+  `local/android/gsrecomp-sideload.keystore`. A fresh keystore builds fine and
+  then fails at install with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; copy the
+  main checkout's in and rebuild rather than uninstalling, which would take
+  the owner's saves with it. The APK itself contains no ROM, so no ROM is
+  needed for it.
 - Comparing panels with a mask over the viewport rectangle and marker is the
   cheap way to ask "did the colours change?" without the rectangle's movement
   drowning the answer.
