@@ -53,3 +53,5 @@ __pycache__/
 # GSRecomp-Thor: the local work area — ROMs, savestates, frame captures,
 # generated game code. None of it may ever be published (Nintendo's).
 /work/
+assets/cartridge_*.png
+assets/ic_launcher_foreground.png

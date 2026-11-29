@@ -48,6 +48,12 @@ def exe(name: str) -> str:
     return name + ".exe" if WINDOWS else name
 
 
+def bat(name: str) -> str:
+    """An SDK tool shipped as a .bat wrapper on Windows and a shell script
+    elsewhere (d8, apksigner)."""
+    return name + ".bat" if WINDOWS else name
+
+
 HOST_TAG = "windows-x86_64" if WINDOWS else "linux-x86_64"
 
 
@@ -488,7 +494,7 @@ def package(llvm: Path) -> Path:
     with zipfile.ZipFile(classes, "w") as jar:  # one jar: d8.bat's command line is short
         for cls in sorted((stage / "java").rglob("*.class")):
             jar.write(cls, cls.relative_to(stage / "java").as_posix())
-    run([BUILD_TOOLS / "d8.bat", "--release", "--min-api", str(MIN_SDK),
+    run([BUILD_TOOLS / bat("d8"), "--release", "--min-api", str(MIN_SDK),
          "--lib", ANDROID_JAR, "--output", stage, classes], env=env)
 
     manifest = (HERE / "AndroidManifest.xml.in").read_text(encoding="utf-8")
@@ -536,10 +542,10 @@ def package(llvm: Path) -> Path:
     run([BUILD_TOOLS / exe("zipalign"), "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    run([BUILD_TOOLS / "apksigner.bat", "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
+    run([BUILD_TOOLS / bat("apksigner"), "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
          "--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}",
          "--out", OUTPUT, aligned], env=env)
-    run([BUILD_TOOLS / "apksigner.bat", "verify", OUTPUT], env=env)
+    run([BUILD_TOOLS / bat("apksigner"), "verify", OUTPUT], env=env)
     return OUTPUT
 
 
