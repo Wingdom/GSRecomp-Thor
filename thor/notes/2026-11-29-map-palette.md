@@ -98,6 +98,37 @@ passes `is_map_screen()` — and it now gates only whether the viewport
 rectangle is drawn, never whether the panel is published. Comment-only and
 rename-only; all three dumps are byte-identical across the change.
 
+## The single compose, measured
+
+The grep above is structural, not behavioural, so the compose rate was
+measured too. `GSR_MAP_PANEL` names each dump `panel_%06llu.png` keyed on
+`calls / 60`, so the highest index times 60 is the number of `publish()`
+calls.
+
+On the map savestate (`tla.state7`), same binary:
+
+| | result |
+|---|---|
+| `GSR_GPU_FIELD=0`, ~312 s | index reached 310 -> ~60 publishes/sec |
+| `GSR_GPU_FIELD=1`, 20 s (`[gpu-field] on`) | index reached 19 -> ~60 publishes/sec |
+
+Identical, and one per presented frame. With both call sites live this was
+120/sec on the map screen with the GPU renderer on; the rate is now
+independent of which renderer draws the top screen, which is the whole point
+of `tla_rewind.cpp` being the seam.
+
+Both runs' panels are **byte-identical** to the reference map panel, so the
+removed call site was contributing nothing to the output.
+
+The deleted block was also provably side-effect-free: it called only
+`tla_flat_map::map_rows()` (an idempotent static cache that
+`publish_from_bus` fills every frame anyway) and `is_trusted()`, which is
+pure. Nothing the field renderer uses was lost.
+
+Worth knowing: the launcher defaults `gpu_field` and `gpu_field_only` to
+**true** (`launcher/session_environment.h`), so this path is opt-OUT in real
+play, not opt-in. The duplicate compose was reaching players.
+
 ## Method notes for the next person
 
 - **Always grep the build log for `finished: exit code 0`.** A pipe through
@@ -173,6 +204,24 @@ Lesson for the next person: in this repo a second session may be editing the
 `git add`, and stage by explicit path, never `git add -A`.
 
 ## Still open, noticed while here
+
+An **unresolved inconsistency in the device log**, worth one instrumented run
+by whoever next owns the Android panel. `publish_from_bus` logs on every 60th
+call (`seen++ % 60`). On the Thor those lines came 1.0 s apart, which implies
+60 calls/sec — but `published generation=` advanced by only **6** between
+consecutive lines. Every call that reaches the second log line has already
+completed `publish()`, and `publish_snapshot` increments the generation
+unconditionally, so 60 calls/sec should give +60. On the desktop the rate is
+confirmed at ~60/sec independently (the PNG index above).
+
+So either the panel is only composing at ~6 Hz on the device while the log
+suggests 60 calls/sec, or `seen` and `snapshot_generation` are not the same
+copies of those statics in that process (the engine is dlopen()ed as a
+plug-in, so a second copy of an inline function's statics is not far-fetched
+— and if the JNI fetch reads the other copy, the panel's refresh logic is
+reading a counter nobody increments). I did not resolve this; it needs a log
+line printing both counters side by side. It does not affect the palette,
+which is verified by the pixels, not by the counters.
 
 The panel view **scales and filters** the bitmap rather than blitting it 1:1,
 and letterboxes it on the launcher's dark blue. The composed panel is already
