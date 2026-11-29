@@ -36,6 +36,7 @@
 #include "gba_bus.h"
 #include "game_options.h"         // the PNG dump switch, game_options.ini
 #include "tla_flat_map.h"
+#include "tla_world_map.h"        // tla_world_map: the world-map map numbers
 #include "runtime_bus_bridge.h"   // write_png
 
 namespace tla_map_panel {
@@ -114,20 +115,32 @@ inline unsigned reg(const std::uint8_t* io, unsigned at) {
 }
 
 // ---------------------------------------------------------------------------
-// The party's position on the map, in map pixels, read from OAM.
+// Where the party is, in map pixels.
 //
-// Measured 2026-11-28 (thor/notes/2026-11-27-layer-registers.md, "Shop and map
-// screens"): on the map view the party marker is the PRIORITY-1 sprites and
-// nothing else is ever at that priority there. 2026-11-29, on the map
-// savestate: three of them, pixel bounding box x[103..127) y[74..97), BG1
-// scroll (153, 135). The box's centre is map pixel (268, 220), five pixels
-// from the centre of the 240x160 window the console is showing -- which is
-// where the party has to be while the scroll is away from its clamps, and is
-// the check that this reads the right sprites.
+// Two sources, because the map screen's own answer is exact but only exists
+// while that screen is up, and the panel has to keep the marker moving while
+// the player walks.
 //
-// Taking the box rather than one entry is deliberate: which OAM slot holds
-// which piece of the marker is not measured, and the box's centre is stable
-// whatever order the game assigns them in.
+// 1. THE MAP SCREEN'S MARKER, exact. The party icon is the single 16x16
+//    PRIORITY-1 sprite; it was present in all 53 map-screen frames measured
+//    (2026-11-29, tile 264, palette 0, OAM slot 8), and every other
+//    priority-1 sprite there is 8x8. The 8x8 ones are NOT the party: their
+//    map position (screen + scroll) holds constant at 272 and 258 while the
+//    party walks past, so they are fixed world icons. An earlier cut of this
+//    file took the bounding box of all priority-1 sprites and so mixed the
+//    party in with them, which put the marker up to 16 px out.
+//    The icon's hotspot is offset from its box centre by a constant (+9, -9),
+//    in 52 of the 53 frames (the 53rd was captured before the view settled).
+//
+// 2. THE PARTY'S WORLD POSITION, live. EWRAM 0x02030D5E / 0x02030D66, valid
+//    while the game is on the world map. The flat map is a linear projection
+//    of it; see project_world below.
+//
+// Why the window centre is the party: BG1's scroll clamps at x <= 512-240 and
+// y <= 384-160, i.e. "centre the 240x160 window on the party, then keep it
+// inside the map". So away from the clamps the party is at (BG1HOFS + 120,
+// BG1VOFS + 80) -- which the game also writes to EWRAM 0x0202A006/0x0202A00A,
+// and which agrees with the icon's hotspot everywhere it was measured.
 struct Marker {
     bool valid = false;
     int x = 0, y = 0;      // map pixels
@@ -140,14 +153,14 @@ inline Marker read_marker(const std::uint8_t* oam, const std::uint8_t* io) {
     static const int kH[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
     Marker out;
     if (oam == nullptr || io == nullptr) return out;
-    int x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);
+    int found = 0, sx = 0, sy = 0;
     for (unsigned i = 0; i < 128; ++i) {
         const std::uint8_t* e = oam + i * 8;
         const unsigned a0 = unsigned(e[0]) | (unsigned(e[1]) << 8);
         const unsigned a1 = unsigned(e[2]) | (unsigned(e[3]) << 8);
         const unsigned a2 = unsigned(e[4]) | (unsigned(e[5]) << 8);
         if (((a0 >> 8) & 3u) == 2u) continue;            // disabled
-        if (((a2 >> 10) & 3u) != 1u) continue;           // not the marker
+        if (((a2 >> 10) & 3u) != 1u) continue;           // not the party icon
         const unsigned shape = (a0 >> 14) & 3u;
         if (shape == 3u) continue;                       // forbidden
         const int x = int(a1 & 0x1FFu), y = int(a0 & 0xFFu);
@@ -156,123 +169,66 @@ inline Marker read_marker(const std::uint8_t* oam, const std::uint8_t* io) {
         // the 240x160 screen (the engine's own OAM census does the same).
         if (x >= kViewW || y >= kViewH) continue;
         const int w = kW[shape][(a1 >> 14) & 3u], h = kH[shape][(a1 >> 14) & 3u];
-        x0 = std::min(x0, x); x1 = std::max(x1, x + w);
-        y0 = std::min(y0, y); y1 = std::max(y1, y + h);
+        if (w != 16 || h != 16) continue;                // a fixed world icon
+        ++found;
+        sx = x; sy = y;
     }
-    if (x1 < x0 || y1 < y0) return out;
-    // Map pixel (X, Y) shows at console (X - BG1HOFS, Y - BG1VOFS).
-    out.x = (x0 + x1) / 2 + int(reg(io, 0x14) & 0x1FFu);
-    out.y = (y0 + y1) / 2 + int(reg(io, 0x16) & 0x1FFu);
+    // More than one 16x16 at this priority was never measured; take it as a
+    // scene this does not understand rather than guess which one is ours.
+    if (found != 1) return out;
+    // Map pixel (X, Y) shows at console (X - BG1HOFS, Y - BG1VOFS), so the
+    // icon's box centre is at (sx + 8 + HOFS, sy + 8 + VOFS); + (9, -9) is
+    // its hotspot.
+    out.x = sx + 17 + int(reg(io, 0x14) & 0x1FFu);
+    out.y = sy - 1 + int(reg(io, 0x16) & 0x1FFu);
     out.valid = out.x >= 0 && out.y >= 0 && out.x < kMapW && out.y < kMapH;
     return out;
 }
 
+// The party's world position, and the flat map's projection of it.
+//
+// Measured 2026-11-29 from 28 anchors: every one is a frame where the map
+// screen was up (so the exact map pixel is known) paired with the world
+// position live in RAM at that moment, gathered by walking out of five
+// savestates under GBARECOMP_INPUT_REPLAY and reopening the map.
+//
+//   map x = (world x - 5192) / 19.15
+//   map y = (world y - 2892) / 25.5333
+//
+// Worst residual 0.47 px in x and 0.40 px in y -- sub-pixel, so the
+// projection is linear in both axes. The two scales are not independent:
+// their ratio came out 1.337, and fixing it at exactly 4/3 fit BETTER than
+// letting it float. 512 / 384 is 4/3, so the map is a 512x384 rendering of a
+// SQUARE piece of world, and the implied span confirms it -- 9786 units
+// across against 9779 down.
+//
+// Honest limit: the anchors cover map x 255..290 and y 199..220, a few per
+// cent of Weyard, because the party can only walk so far before a town or a
+// coast stops it. The scale is therefore measured locally and extrapolated;
+// re-anchoring off the map screen (see publish_from_bus) is what keeps that
+// from mattering.
+constexpr double kWorldToMapX = 19.15;
+constexpr double kWorldToMapY = kWorldToMapX * 4.0 / 3.0;   // 512 / 384
+constexpr int kWorldOriginX = 5192, kWorldOriginY = 2892;
+constexpr std::size_t kWorldPosX = 0x30D5Eu, kWorldPosY = 0x30D66u;
 
-// ---------------------------------------------------------------------------
-// TEMPORARY probe (GSR_POS_PROBE): find a live party position in RAM.
-// Removed once the address is measured.
-inline void probe_scan(const std::uint8_t* ewram, const std::uint8_t* iwram,
-                       int mx, int my) {
-    struct Region { const char* name; const std::uint8_t* p; std::size_t n; std::uint32_t base; };
-    const Region regions[2] = {
-        {"ewram", ewram, 0x40000u, 0x02000000u},
-        {"iwram", iwram, 0x08000u, 0x03000000u},
+// Off the world map the game reuses these words -- a town reads 0 there -- so
+// the map number has to agree before they mean anything.
+inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
+    Marker out;
+    if (ewram == nullptr || ewram_bytes < kWorldPosY + 2u) return out;
+    auto u16 = [&](std::size_t at) {
+        return int(unsigned(ewram[at]) | (unsigned(ewram[at + 1]) << 8));
     };
-    std::fprintf(stderr, "[probe] marker map pixel %d,%d\n", mx, my);
-    for (const Region& r : regions) {
-        if (r.p == nullptr) continue;
-        for (int k = 0; k <= 5; ++k) {
-            for (int d = 2; d <= 4; d += 2) {
-                for (std::size_t a = 0; a + 4 + std::size_t(d) <= r.n; a += 2) {
-                    const unsigned vx = unsigned(r.p[a]) | (unsigned(r.p[a + 1]) << 8);
-                    const unsigned vy = unsigned(r.p[a + d]) | (unsigned(r.p[a + d + 1]) << 8);
-                    if (int(vx >> k) != mx || int(vy >> k) != my) continue;
-                    std::fprintf(stderr, "[probe] %s+0x%05zx (0x%08x) k=%d d=%d  x=%u y=%u\n",
-                                 r.name, a, unsigned(r.base + a), k, d, vx, vy);
-                }
-            }
-        }
-    }
-    // The world-map state struct, for context: [0x03000020].
-    if (iwram) {
-        const std::uint32_t sp = std::uint32_t(iwram[0x20]) | (std::uint32_t(iwram[0x21]) << 8)
-                               | (std::uint32_t(iwram[0x22]) << 16) | (std::uint32_t(iwram[0x23]) << 24);
-        std::fprintf(stderr, "[probe] world state pointer = 0x%08x\n", sp);
-    }
+    if (!tla_world_map(unsigned(u16(0x428u)))) return out;
+    const int wx = u16(kWorldPosX), wy = u16(kWorldPosY);
+    if (wx == 0 && wy == 0) return out;
+    out.x = int((double(wx - kWorldOriginX) / kWorldToMapX) + 0.5);
+    out.y = int((double(wy - kWorldOriginY) / kWorldToMapY) + 0.5);
+    out.valid = out.x >= 0 && out.y >= 0 && out.x < kMapW && out.y < kMapH;
+    return out;
 }
 
-// TEMPORARY probe (GSR_POS_WATCH=<hex guest address>): dump a few halfwords
-// there every 30 frames, so walking shows which ones move.
-inline void probe_watch(const std::uint8_t* ewram, const std::uint8_t* iwram) {
-    const char* env = std::getenv("GSR_POS_WATCH");
-    if (env == nullptr || env[0] == '\0') return;
-    static unsigned long long n = 0;
-    if ((n++ % 30ull) != 0ull) return;
-    const std::uint32_t at = std::uint32_t(std::strtoul(env, nullptr, 16));
-    const std::uint8_t* p = nullptr;
-    std::size_t avail = 0;
-    if (at >= 0x02000000u && at < 0x02040000u) { p = ewram + (at - 0x02000000u); avail = 0x02040000u - at; }
-    else if (at >= 0x03000000u && at < 0x03008000u) { p = iwram + (at - 0x03000000u); avail = 0x03008000u - at; }
-    if (p == nullptr) return;
-    std::fprintf(stderr, "[watch] 0x%08x:", at);
-    for (std::size_t i = 0; i < 16 && (i + 1) * 2 <= avail; ++i)
-        std::fprintf(stderr, " %5u", unsigned(p[i * 2]) | (unsigned(p[i * 2 + 1]) << 8));
-    std::fprintf(stderr, "\n");
-}
-// TEMPORARY probe (GSR_POS_TRACK): sample every RAM halfword while the party
-// walks, then report the ones that move like a coordinate. Removed once the
-// address is measured.
-inline void probe_track(const std::uint8_t* ewram, const std::uint8_t* iwram) {
-    if (std::getenv("GSR_POS_TRACK") == nullptr) return;
-    constexpr std::size_t kIw = 0x08000u, kEw = 0x40000u;
-    constexpr std::size_t kHalf = (kIw + kEw) / 2u;
-    constexpr int kSamples = 40, kEvery = 20;
-    static std::vector<std::uint16_t> log;
-    static int taken = 0;
-    static unsigned long long frame = 0;
-    if (taken >= kSamples) return;
-    if ((frame++ % unsigned(kEvery)) != 0ull) return;
-    if (log.empty()) log.resize(kHalf * kSamples);
-    for (std::size_t i = 0; i < kIw / 2u; ++i)
-        log[std::size_t(taken) * kHalf + i] =
-            std::uint16_t(iwram[i * 2] | (unsigned(iwram[i * 2 + 1]) << 8));
-    for (std::size_t i = 0; i < kEw / 2u; ++i)
-        log[std::size_t(taken) * kHalf + kIw / 2u + i] =
-            std::uint16_t(ewram[i * 2] | (unsigned(ewram[i * 2 + 1]) << 8));
-    if (++taken < kSamples) return;
-
-    std::fprintf(stderr, "[track] %d samples every %d frames\n", kSamples, kEvery);
-    int printed = 0;
-    for (std::size_t i = 0; i < kHalf; ++i) {
-        int changes = 0, up = 0, down = 0, biggest = 0, lo = 1 << 20, hi = -(1 << 20);
-        for (int t = 0; t < kSamples; ++t) {
-            const int v = int(log[std::size_t(t) * kHalf + i]);
-            lo = std::min(lo, v); hi = std::max(hi, v);
-            if (t == 0) continue;
-            const int d = v - int(log[std::size_t(t - 1) * kHalf + i]);
-            if (d != 0) ++changes;
-            if (d > 0) ++up;
-            if (d < 0) ++down;
-            biggest = std::max(biggest, d < 0 ? -d : d);
-        }
-        // A coordinate moves often, by small steps, over a bounded range, and
-        // REVERSES when the walker reverses -- which is what rules out the
-        // frame timers (monotone throughout) and the noise (huge jumps).
-        if (changes < 10 || biggest > 48 || hi - lo > 8192 || up == 0 || down == 0)
-            continue;
-        if (++printed > 48) break;
-        const bool is_iw = i < kIw / 2u;
-        std::fprintf(stderr, "[track] %s0x%08x up=%d down=%d max|d|=%d range=%d..%d :",
-                     is_iw ? "iwram " : "ewram ",
-                     unsigned((is_iw ? 0x03000000u + i * 2u
-                                     : 0x02000000u + (i - kIw / 2u) * 2u)),
-                     up, down, biggest, lo, hi);
-        for (int t = 0; t < kSamples; t += 2)
-            std::fprintf(stderr, " %d", int(log[std::size_t(t) * kHalf + i]));
-        std::fprintf(stderr, "\n");
-    }
-    std::fprintf(stderr, "[track] %d candidates printed\n", printed);
-}
 
 // ---------------------------------------------------------------------------
 // The published snapshot. The guest thread writes it at a frame boundary; the
@@ -460,22 +416,41 @@ inline void publish_from_bus() {
         palette = live_palette.data();
     }
 
-    // The party marker exists in OAM only while the game is drawing the map,
-    // so hold the last position: the panel then still says where the party is
-    // in a dungeon or a shop, instead of losing the marker the moment the map
-    // view closes.
+    // The marker, in order of how much the game itself tells us:
+    //
+    // 1. the map screen's own party icon, when that screen is up: exact, and
+    //    right even against the scroll's clamps, where the party is no longer
+    //    at the centre of the window;
+    // 2. otherwise the live world position, projected. This is the one that
+    //    makes the marker MOVE while the player walks, which is the whole
+    //    point -- the icon in (1) exists for a handful of frames per visit;
+    // 3. otherwise the last position we knew.
+    //
+    // (3) is deliberate. Inside a town, a dungeon or a battle the party is
+    // still somewhere on Weyard, and that somewhere is exactly the town you
+    // walked into, so dropping the marker there would throw away a true fact
+    // and leave the panel saying less than it knows. A marker that vanishes
+    // whenever you step indoors is the popup behaviour this panel exists to
+    // avoid. It is held, never invented: before the first world-map frame of
+    // a session there is no position and nothing is drawn.
+    //
+    // Whenever (1) and (2) are both available the projection is re-anchored
+    // on the exact answer, so the scale measured over a few per cent of the
+    // world cannot accumulate into a visible error far away from there.
     static Marker party;
-    if (on_map) {
-        const Marker now = read_marker(bus->oam_ptr(), io);
-        if (now.valid) party = now;
+    static int correct_x = 0, correct_y = 0;
+    const Marker projected = project_world(ewram, kEwramBytes);
+    const Marker exact = on_map ? read_marker(bus->oam_ptr(), io) : Marker{};
+    if (exact.valid && projected.valid) {
+        correct_x = exact.x - projected.x;
+        correct_y = exact.y - projected.y;
     }
-
-    probe_watch(ewram, bus->iwram_ptr());
-    probe_track(ewram, bus->iwram_ptr());
-    if (on_map && std::getenv("GSR_POS_PROBE") != nullptr) {
-        static bool once = false;
-        const Marker now = read_marker(bus->oam_ptr(), io);
-        if (!once && now.valid) { once = true; probe_scan(ewram, bus->iwram_ptr(), now.x, now.y); }
+    if (exact.valid) {
+        party = exact;
+    } else if (projected.valid) {
+        party = projected;
+        party.x = std::clamp(party.x + correct_x, 0, kMapW - 1);
+        party.y = std::clamp(party.y + correct_y, 0, kMapH - 1);
     }
 
     publish(rows.data(), palette, 256u, io, party, on_map);
