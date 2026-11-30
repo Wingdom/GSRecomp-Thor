@@ -3120,22 +3120,37 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     auto present_first = [&](uint64_t frame, bool view_changed) -> bool {
         view_changed = view_changed || view_redraw_pending;
         view_redraw_pending = false;
-        // GBARECOMP_HIDE_BG: the latched framebuffer was composed before the
-        // suppression flags applied -- and a savestate restores a latch from
-        // the moment it was saved -- so serving it would show layers the
-        // caller asked to hide. A static scene never refreshes the latch, so
-        // this is not a transient: re-render instead while hiding is asked
-        // for. Read once; no effect when the variable is unset.
-        static const bool hide_bg_forces_render = [] {
-            const char* v = std::getenv("GBARECOMP_HIDE_BG");
-            const char* o = std::getenv("GBARECOMP_HIDE_OBJ_PRIO");
-            return (v != nullptr && v[0] != '\0') ||
-                   (o != nullptr && o[0] != '\0') ||
-                   gbarecomp::env_flag("GBARECOMP_HIDE_OBJ");
-        }();
+        // Layer/sprite suppression: the latched framebuffer was composed
+        // before the suppression flags applied -- and a savestate restores a
+        // latch from the moment it was saved -- so serving it would show
+        // layers the caller asked to hide. A static scene never refreshes the
+        // latch, so this is not a transient: re-render instead while hiding
+        // is asked for.
+        //
+        // Asked EVERY frame, not once at startup: F1 > Video > Layers turns
+        // suppression on mid-session, and a once-only environment read cannot
+        // see that. gba_ppu.h's helper still answers true for a startup
+        // environment variable that hides nothing, which is what makes
+        // GBARECOMP_HIDE_BG=off a valid measurement baseline.
+        const bool hide_forces_render = gba::hide_suppression_requested();
+        // One line the first time suppression is asked for, naming how this
+        // frame reaches the screen. "The layer did not disappear" has several
+        // possible causes -- the console compositor switched off, a game-owned
+        // painter replacing the picture, a stale latch -- and this is the one
+        // question that separates them.
+        static bool said_present = false;
+        if (!said_present && hide_forces_render) {
+            said_present = true;
+            std::fprintf(stderr,
+                         "[layers] present: native_raster=%d latched=%d "
+                         "view_changed=%d\n",
+                         static_cast<int>(ppu.native_raster_enabled()),
+                         static_cast<int>(ppu.has_latched_framebuffer()),
+                         static_cast<int>(view_changed));
+        }
         if (ppu.native_raster_enabled()) {
             if (ppu.has_latched_framebuffer() && !view_changed &&
-                !hide_bg_forces_render) {
+                !hide_forces_render) {
                 std::memcpy(live_fb.data(), ppu.latched_framebuffer(),
                             ppu.render_bytes());
             } else {
@@ -3152,6 +3167,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         // frame; otherwise interpolation proceeds on the untouched image.
         const bool overridden = gbarecomp::invoke_frame_present_override_hook(
             live_fb.data(), ppu.render_width(), ppu.render_height());
+        static bool said_override = false;
+        if (!said_override && hide_forces_render) {
+            said_override = true;
+            std::fprintf(stderr, "[layers] present: override=%d\n",
+                         static_cast<int>(overridden));
+        }
         if (!ppu.native_raster_enabled() && !overridden) {
             ppu.render(live_fb.data(), bus.io().read16(0x000),
                        bus.io().raw(), bus.vram_ptr(), bus.oam_ptr(),

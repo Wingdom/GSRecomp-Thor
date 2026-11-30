@@ -220,13 +220,25 @@ struct ConfigUiState {
     // temporal_blend.h (not included here). The default (3) must match
     // kTemporalBlendDefaultIndex.
     int   temporal_blend_index = 3;
-    // Live per-BG-layer visibility toggle, applied when layers_changed is set
-    // (no page in this menu sets it). Render-only, session-only (never
-    // persisted). Default false = all layers visible.
+    // Live per-BG-layer visibility toggle, applied when layers_changed is
+    // set. Render-only and session-only: never persisted, so every launch
+    // starts with the whole picture visible and nothing a player leaves on
+    // can follow them into the next session. Video > Layers owns these.
     bool  hide_bg0 = false;
     bool  hide_bg1 = false;
     bool  hide_bg2 = false;
     bool  hide_bg3 = false;
+    // The same for sprites: every sprite, and then per OBJ priority
+    // (hide_obj_prio[N] suppresses priority N). Measured in The Lost Age,
+    // priority 0 is the interface and 1..3 are world content, so
+    // hide_obj_prio[0] is "hide the sprite-drawn interface".
+    bool  hide_obj = false;
+    bool  hide_obj_prio[4] = {};
+    // GBARECOMP_HIDE_BG / _OBJ / _OBJ_PRIO were set at startup, so the
+    // environment owns the flags and the page draws its controls disabled.
+    // That is what keeps a scripted measurement run reproducible whatever
+    // the menu was last used for.
+    bool  layers_env_locked = false;
 
     // --- cheats (explicitly separate from optional enhancements) ------------
     // Gameplay-changing options are opt-in and default OFF.

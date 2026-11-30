@@ -1178,10 +1178,90 @@ float display_group_min_width() {
         style.ItemInnerSpacing.x;
 }
 
+// Video > Layers: hide parts of the picture the console drew.
+//
+// Each switch drives one of the render-only flags in gba_ppu.h -- g_hide_bg0
+// to g_hide_bg3, g_hide_obj, g_hide_obj_prio -- and nothing else. Guest
+// memory and DISPCNT are untouched, the game does not know, and nothing here
+// is written to disk, so a restart always comes back with the whole picture.
+//
+// The point of the page is the dual-screen work: a layer cannot be moved to a
+// second screen until it can be taken off the first one, and until now these
+// flags were reachable only through GBARECOMP_HIDE_* -- which an Android app
+// launched from the home screen can never be given. This is the same
+// capability, reachable by hand on the device.
+//
+// What the layers carry is measured, not guessed, in The Lost Age
+// (thor/notes/2026-11-27-layer-registers.md): the pause menu and the battle
+// interface are BG0 alone, the R-button overworld map is BG1 alone, and the
+// field is BG3 terrain under a BG2 overlay. Sprite priority 0 was the
+// interface in all six scenes measured and nothing else ever sat there, while
+// priorities 1 to 3 are world content -- map markers, actors, scenery. So
+// "Hide interface sprites" is a general switch, not a per-scene trick. The
+// captions say all this in the player's words rather than the register's.
+void draw_layers_page(ConfigUiState* st) {
+    const bool locked = st->layers_env_locked;
+    if (locked) {
+        ImGui::TextWrapped("%s", ui_text(
+            "GBARECOMP_HIDE_BG, GBARECOMP_HIDE_OBJ or GBARECOMP_HIDE_OBJ_PRIO "
+            "was set when the game started, so those choices are in force and "
+            "cannot be changed here. Clear them and restart to use this page."));
+        ImGui::BeginDisabled();
+    }
+    section("Background layers");
+    bool* const backgrounds[4] = {&st->hide_bg0, &st->hide_bg1,
+                                  &st->hide_bg2, &st->hide_bg3};
+    static const char* const kBackgroundLabels[4] = {
+        "Hide layer 1 (BG0)", "Hide layer 2 (BG1)",
+        "Hide layer 3 (BG2)", "Hide layer 4 (BG3)"};
+    static const char* const kBackgroundHelp[4] = {
+        "Hides the layer the pause menu, the shops and the battle interface "
+        "are drawn on. The game keeps running underneath.",
+        "Hides the layer the R-button overworld map is drawn on.",
+        "Hides the layer drawn over the ground outdoors.",
+        "Hides the ground itself outdoors.",
+    };
+    for (int i = 0; i < 4; ++i) {
+        if (setting_checkbox(kBackgroundLabels[i], backgrounds[i]))
+            st->layers_changed = true;
+        caption(kBackgroundHelp[i]);
+    }
+    section("Sprites");
+    // "Interface sprites" rather than "priority 0": priority is how the
+    // hardware says it, and the measurement above is what makes the plain
+    // words true. The remaining three stay numbered -- no single word covers
+    // markers, actors and scenery, and whoever needs them is reading OAM.
+    static const char* const kPriorityLabels[4] = {
+        "Hide interface sprites (priority 0)",
+        "Hide marker sprites (priority 1)",
+        "Hide character sprites (priority 2)",
+        "Hide scenery sprites (priority 3)"};
+    static const char* const kPriorityHelp[4] = {
+        "Hides the character portraits, item icons, the map's place name and "
+        "the battle cursor. Characters and scenery stay.",
+        "Hides the player marker on the overworld map.",
+        "Hides characters: the party, the people you meet, and battlers.",
+        "Hides sprite scenery, such as a shop's shelves.",
+    };
+    for (int i = 0; i < 4; ++i) {
+        if (setting_checkbox(kPriorityLabels[i], &st->hide_obj_prio[i]))
+            st->layers_changed = true;
+        caption(kPriorityHelp[i]);
+    }
+    if (setting_checkbox("Hide every sprite", &st->hide_obj))
+        st->layers_changed = true;
+    caption("Hides all four groups at once, whatever the boxes above say.");
+    if (locked) ImGui::EndDisabled();
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", ui_text(
+        "These change only what is drawn. The game is unaffected and nothing "
+        "is saved, so everything comes back next time you start."));
+}
+
 void draw_video_page(ConfigUiState* st) {
-    const char* names[] = {"Display", "Colours", "Effects"};
+    const char* names[] = {"Display", "Colours", "Effects", "Layers"};
     const int previous = g_video_section;
-    tab_strip("VideoSections", names, 3, g_video_section);
+    tab_strip("VideoSections", names, 4, g_video_section);
     if (previous != g_video_section) g_context_help = "Choose a setting for help.";
     if (g_video_section == 0) {
         // Two groups only when both can show their longest label and value.
@@ -1366,7 +1446,7 @@ void draw_video_page(ConfigUiState* st) {
             }
             caption("Adjusts colours to help distinguish them. Deuteranopia: red-green; tritanopia: blue-yellow. Works with all colour profiles and filters.");
         }
-    } else {
+    } else if (g_video_section == 2) {
         section("Screen filter");
         {
             const bool filters_available = st->screen_filters_supported && st->screen_filters_available;
@@ -1425,6 +1505,8 @@ void draw_video_page(ConfigUiState* st) {
             ImGui::PopID();
         }
 
+    } else if (g_video_section == 3) {
+        draw_layers_page(st);
     }
 }
 

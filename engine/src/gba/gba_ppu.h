@@ -564,7 +564,7 @@ inline std::uint32_t ws_obj_tile(int oam_index, std::uint16_t attr0,
 }
 
 // Live BG-layer visibility toggle, driven by the in-game F1 menu
-// (Enhancements > Visual > Layers). Purely presentational: forces a
+// (Video > Layers). Purely presentational: forces a
 // regular/affine BG layer fully transparent without touching guest memory
 // or DISPCNT. false (default) = layer renders normally. Session-only, never
 // persisted or serialized into a save state.
@@ -587,5 +587,36 @@ extern "C" bool g_hide_obj;
 // interface from the world. 0 (default) suppresses nothing. Independent of
 // g_hide_obj, which hides every sprite regardless.
 extern "C" unsigned g_hide_obj_prio;
+
+// Did the environment ask for suppression at startup? True whenever any of
+// GBARECOMP_HIDE_BG, GBARECOMP_HIDE_OBJ or GBARECOMP_HIDE_OBJ_PRIO was set to
+// a non-empty value, *whatever* it asked for. Two callers need exactly that
+// question, and neither can ask "is anything hidden right now" instead:
+//
+//   - the F1 Layers page shows its controls frozen, so a scripted measurement
+//     run keeps the configuration it was given no matter what the menu last
+//     said. The environment is the override.
+//   - hide_suppression_requested() below. GBARECOMP_HIDE_BG=off is the
+//     documented measurement baseline: it names no layer, so it hides
+//     nothing, but it must still force a live render or the baseline compares
+//     a cached frame against live renders and silently invalidates the whole
+//     comparison (thor/notes/2026-11-27-layer-registers.md).
+//
+// Read once, on the first call.
+bool hide_suppression_env_set();
+
+// Is anything being suppressed, or was the environment asked at startup?
+//
+// runtime.cpp's present_first() consults this every frame. The latched
+// framebuffer was composed before the request -- and a savestate restores a
+// latch from the moment it was saved -- so serving it would show layers the
+// caller asked to hide, and a static scene never refreshes the latch, so it
+// is not a transient. This was once a read-the-environment-once check; the
+// Layers page can turn suppression on mid-session, which such a check cannot
+// see, so it asks the live flags as well.
+inline bool hide_suppression_requested() {
+    return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
+           g_hide_obj || g_hide_obj_prio != 0u || hide_suppression_env_set();
+}
 
 }  // namespace gba

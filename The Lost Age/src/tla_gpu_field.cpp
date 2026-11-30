@@ -373,13 +373,26 @@ void capture() {
     if (!bus || !ppu) return;
     tla_trackers_sample();
     if (g_only) {
-        static bool applied = false;
-        if (!applied) {
-            applied = true;
-            ppu->set_native_raster_enabled(false);
-            std::fprintf(stderr,
-                         "[gpu-field] console compositor off: the graphics card "
-                         "draws every frame, refused frames go magenta\n");
+        // "Graphics card only" switches the console's own compositor off, and
+        // that compositor is the only thing the layer and sprite switches act
+        // on (gba_ppu.h g_hide_bg0..3, g_hide_obj, g_hide_obj_prio). Every
+        // launcher-started session runs with GSR_GPU_FIELD_ONLY=1, so until
+        // this was measured on the Thor the F1 > Video > Layers page set the
+        // flags and nothing on screen ever changed.
+        //
+        // So the card yields while anything is being hidden: the compositor
+        // comes back, and tla_gpu_field_present() declines the frame so the
+        // console's picture is what reaches the screen. It costs the card's
+        // speed, which is the right trade for a switch the player turned on
+        // deliberately, and it is given straight back when they turn it off.
+        const bool want_console = gba::hide_suppression_requested();
+        if (ppu->native_raster_enabled() != want_console) {
+            ppu->set_native_raster_enabled(want_console);
+            std::fprintf(stderr, want_console
+                ? "[gpu-field] console compositor on: a layer or sprite group "
+                  "is hidden, so the card stands down\n"
+                : "[gpu-field] console compositor off: the graphics card "
+                  "draws every frame, refused frames go magenta\n");
         }
     }
 
@@ -726,6 +739,9 @@ bool tla_gpu_field_present(std::uint8_t* rgb, std::uint32_t width,
                            bool direct_ok, const gbarecomp::SceneSnapshot* held) {
     gbarecomp::gpu_present_withdraw();
     if (!g_enabled) { g_readback.invalidate(); return false; }
+    // Hiding a layer or a sprite group is a console-compositor effect; see
+    // capture(). Decline the frame so that picture is the one presented.
+    if (gba::hide_suppression_requested()) { g_readback.invalidate(); return false; }
     const std::shared_ptr<const Capture> held_capture = snapshot_capture(held);
     ++g_presented;
     if (g_check && g_presented % 300u == 0u)

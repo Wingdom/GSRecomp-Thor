@@ -90,6 +90,11 @@ extern "C" int (*g_ws_obj_tile_provider)(int, std::uint16_t,
 // on the config UI's apply path (host_window.cpp pump(), which only runs it
 // when layers_changed is set). Digits 0..3 name the layers to suppress, so
 // "02" hides BG0 and BG2. Read once.
+//
+// F1 > Video > Layers now sets the same flags, which is the only way to reach
+// them on Android. Setting the variable keeps precedence: host_window freezes
+// the menu's controls while hide_suppression_env_set() is true, so a scripted
+// measurement run gets exactly the configuration it asked for.
 static unsigned hide_bg_env_initial() {
     static const unsigned mask = [] {
         const char* value = std::getenv("GBARECOMP_HIDE_BG");
@@ -123,6 +128,21 @@ static unsigned hide_obj_prio_env_initial() {
     return mask;
 }
 extern "C" unsigned g_hide_obj_prio = hide_obj_prio_env_initial();
+
+// See gba_ppu.h. Deliberately asks whether the variables were SET, not what
+// they resolved to: "off" names no layer and so hides nothing, which is
+// exactly how a measurement baseline forces a live render.
+bool hide_suppression_env_set() {
+    static const bool set = [] {
+        for (const char* name : {"GBARECOMP_HIDE_BG", "GBARECOMP_HIDE_OBJ",
+                                 "GBARECOMP_HIDE_OBJ_PRIO"}) {
+            const char* v = std::getenv(name);
+            if (v != nullptr && v[0] != '\0') return true;
+        }
+        return false;
+    }();
+    return set;
+}
 
 // True when this sprite's OBJ priority is one the caller asked to suppress.
 static inline bool hide_obj_priority(unsigned priority) {
@@ -596,23 +616,28 @@ void mark_obj_window_scanline(bool* mask,
 // backdrop/OBJ/window/blend behavior is otherwise untouched.
 bool hide_bg_layer(uint32_t layer) {
     // Diagnostic: prove the renderer actually consults these, and report what
-    // the flags hold the first time it does. Silent unless GBARECOMP_HIDE_BG
-    // is set.
-    static const bool announced = [] {
+    // the flags hold the first time anything is being hidden. One line per
+    // session, and silent in an ordinary one, because nothing is hidden then.
+    //
+    // It used to be gated on GBARECOMP_HIDE_BG, which answered the question
+    // only for a scripted run. The F1 Layers page can turn hiding on at any
+    // moment, and when a layer refuses to disappear the first thing worth
+    // knowing is whether the renderer ever saw the flag -- so the trigger is
+    // the flags themselves, not the environment.
+    static bool announced = false;
+    if (!announced && (g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
+                       g_hide_obj || g_hide_obj_prio != 0u)) {
+        announced = true;
         const char* value = std::getenv("GBARECOMP_HIDE_BG");
-        if (value && *value) {
-            std::fprintf(stderr,
-                         "[hide-bg] first consult: env=\"%s\" "
-                         "bg0=%d bg1=%d bg2=%d bg3=%d obj=%d\n",
-                         value, static_cast<int>(g_hide_bg0),
-                         static_cast<int>(g_hide_bg1),
-                         static_cast<int>(g_hide_bg2),
-                         static_cast<int>(g_hide_bg3),
-                         static_cast<int>(g_hide_obj));
-        }
-        return true;
-    }();
-    (void)announced;
+        std::fprintf(stderr,
+                     "[hide-bg] first consult: env=\"%s\" "
+                     "bg0=%d bg1=%d bg2=%d bg3=%d obj=%d prio=0x%x\n",
+                     value ? value : "", static_cast<int>(g_hide_bg0),
+                     static_cast<int>(g_hide_bg1),
+                     static_cast<int>(g_hide_bg2),
+                     static_cast<int>(g_hide_bg3),
+                     static_cast<int>(g_hide_obj), g_hide_obj_prio);
+    }
     switch (layer) {
         case 0: return g_hide_bg0;
         case 1: return g_hide_bg1;

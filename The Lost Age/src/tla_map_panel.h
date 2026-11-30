@@ -4,8 +4,9 @@
 //
 // Step 1 of work/notes/2026-11-27-map-panel-design.md: prove the map
 // extraction, palette conversion and viewport maths on the desktop, before
-// any of it has to work on the Thor. Gated by GSR_MAP_PANEL (a directory);
-// silent and zero-cost when unset.
+// any of it has to work on the Thor. The panel itself is always published;
+// the optional PNG dump of it is off unless asked for, by GSR_MAP_PANEL (a
+// directory) or by F1 > Game > "Save bottom panel frames" -- see Dump below.
 //
 // The point of the feature, and why it is worth doing at all: the flat world
 // map is 512x384, but the console only ever shows a 256x192 window of it --
