@@ -27,8 +27,12 @@ final class ThorPanelBridge {
 
     private ThorPanelBridge() { }
 
-    static int width()  { return 1240; }
-    static int height() { return 1080; }
+    // The composed map, 512x384 at integer 2x and nothing else; the panel
+    // scales it to the screen. Must match kPanelW/kPanelH in
+    // tla_map_panel.h -- nativeFetch refuses an array that is too small, so a
+    // mismatch leaves the panel waiting rather than showing a torn picture.
+    static int width()  { return 1024; }
+    static int height() { return 768; }
 
     /** Generation of the snapshot copied into `out`, or 0 when there is none. */
     static int fetch(int[] out) {

@@ -13,9 +13,26 @@
 // holds more. A second screen can therefore show the WHOLE map at once,
 // which the GBA physically cannot.
 //
-// Panel geometry: 512x384 at integer 2x is 1024x768, centred on the Thor's
-// 1240x1080 bottom panel. Integer scale and nearest sampling only: this is
-// pixel art and must not be filtered.
+// Panel geometry: the snapshot is the map and NOTHING else -- 512x384 at
+// integer 2x, so 1024x768, with no padding. It used to be padded out to the
+// Thor's full 1240x1080 and centred there, which baked a black border into
+// the picture and then had the Android side letterbox that again inside a
+// caption's leftovers; the map ended up a good deal smaller than the screen
+// it had to itself.
+//
+// Letting the panel scale the bare map to its own screen is better in every
+// direction: 41% fewer pixels composed and pushed through JNI, the dumped
+// PNG stays a clean integer 2x (which is what the panel-diffing workflow in
+// 2026-11-29-map-palette.md wants), and the map fills the width.
+//
+// It cannot fill BOTH axes. The map is 4:3 and the bottom screen is
+// 1240x1080, which is 1.148:1, so a uniform scale is limited by width:
+// 1240/512 = 2.42, giving 1240x930 and 75 px of background above and below.
+// The alternatives are to stretch (wrong aspect) or crop (losing map), and
+// neither is worth 75 px.
+//
+// Integer scale and nearest sampling here; the final 1.21x to the screen is
+// the panel's, also unfiltered, so the map stays blocky rather than blurred.
 
 #include <algorithm>
 #include <cstdint>
@@ -90,7 +107,11 @@ inline void set_dump_enabled(bool on) {
 constexpr int kMapW = tla_flat_map::kWidth;    // 512
 constexpr int kMapH = tla_flat_map::kHeight;   // 384
 constexpr int kScale = 2;
-constexpr int kPanelW = 1240, kPanelH = 1080;  // the Thor's bottom panel
+// The published picture is exactly the map at kScale, no border. The Thor's
+// own screen is 1240x1080 and the panel scales this up to it.
+// ThorPanelBridge.width()/height() must agree; they are checked, and a
+// mismatch shows the panel's waiting state rather than a torn picture.
+constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;   // 1024x768
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
 // BGR555 -> RGB888 exactly as the graphics card does it (tla_flat_map.h).
@@ -244,8 +265,10 @@ inline void publish(const std::uint8_t* rows,
         p[0] = r; p[1] = g; p[2] = b;
     };
 
-    const int x0 = (kPanelW - kMapW * kScale) / 2;   // 108
-    const int y0 = (kPanelH - kMapH * kScale) / 2;   // 156
+    // The map is the whole picture now, so it starts at the origin. Kept as
+    // named offsets because the viewport rectangle and the marker below are
+    // placed relative to them.
+    constexpr int x0 = 0, y0 = 0;
 
     for (int y = 0; y < kMapH; ++y) {
         for (int x = 0; x < kMapW; ++x) {

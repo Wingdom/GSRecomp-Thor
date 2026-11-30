@@ -188,3 +188,55 @@ fix: `settings put system user_rotation 0` +
 
 `adb exec-out screencap -p -d <PHYSICAL id>` — 4630946441858561667 (top),
 4630946482288158084 (bottom). Logical ids are rejected.
+
+---
+
+# The map fills the bottom screen — 2026-11-29
+
+The panel was showing the map a good deal smaller than the screen it has to
+itself, with three separate black borders stacked up. All three are gone.
+
+They were, from the outside in:
+
+1. **A permanent caption**, `map — frame N`, in a vertical `LinearLayout`
+   below the image. It took height of its own.
+2. **A second letterbox.** Because the caption had taken that height, the
+   `ImageView` was shorter than the screen, and `FIT_CENTER` scaled the
+   1240x1080 bitmap down to fit the shorter box — adding bars left and right
+   of a picture that was already the screen's exact size.
+3. **A border baked into the bitmap.** The composer drew the 512x384 map at
+   integer 2x (1024x768) and padded it out to the Thor's 1240x1080, so 108 px
+   of black each side and 156 px top and bottom travelled through JNI as
+   picture every single frame.
+
+Now the snapshot is the bare map — 1024x768, `kPanelW/kPanelH` are the map at
+`kScale` — and the panel scales it to its own screen. 41% fewer pixels
+composed and copied, and the dumped PNG stays a clean integer 2x, which is
+what the panel-diffing workflow in 2026-11-29-map-palette.md wants.
+
+`ThorPanelBridge.width()/height()` must match `kPanelW/kPanelH`. They are
+checked: `nativeFetch` refuses an array smaller than the snapshot and returns
+0, so a mismatch leaves the panel in its waiting state rather than showing a
+torn picture.
+
+## Measured on the device
+
+Map content `x[0..1239] y[75..1004]` of the 1240x1080 panel: **1240x930, full
+width, 75 px of background above and below, nothing left or right.**
+
+Those 75 px cannot be removed. The map is 4:3 and the bottom screen is
+1240x1080, which is 1.148:1, so a uniform scale is limited by width:
+1240/512 = 2.42. Filling the height too would mean stretching (wrong aspect)
+or `CENTER_CROP` (cutting the edges off a whole-world map). Against the old
+layout this is still a 31% linear gain.
+
+The final 1024 -> 1240 is 1.21x, so it is not an integer scale and some
+source columns double. It is drawn through a `BitmapDrawable` with
+`setFilterBitmap(false)` and `setAntiAlias(false)`, wrapped ONCE and then
+updated in place with `setPixels` + `invalidate` — `setImageBitmap` on every
+tick hands the view a fresh drawable and the flags are lost, which smooths
+the map.
+
+The waiting message survives as a centred overlay in a `FrameLayout`, hidden
+the moment the first map arrives, so there is feedback before the engine is
+loaded without a caption sitting there forever.

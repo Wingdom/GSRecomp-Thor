@@ -7,6 +7,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Point;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
@@ -18,8 +19,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
@@ -232,41 +233,59 @@ public final class ThorPanel extends Application
                     View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                   | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
             }
-            final LinearLayout root = new LinearLayout(getContext());
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setGravity(Gravity.CENTER);
+            // The map gets the whole screen. It used to share a vertical
+            // LinearLayout with a permanent "map — frame N" caption, which
+            // both stole height and, because the image box was then shorter
+            // than the screen, made FIT_CENTER letterbox the picture a second
+            // time inside its own black border.
+            //
+            // Now: the image fills the panel, and the caption is only the
+            // waiting message, hidden the moment a map arrives.
+            final FrameLayout root = new FrameLayout(getContext());
             root.setBackgroundColor(Color.rgb(8, 14, 32));
             view = new ImageView(getContext());
+            // The map is 4:3 and this screen is 1240x1080, so FIT_CENTER
+            // fills the width and leaves ~75 px of background top and bottom.
+            // CENTER_CROP would fill it completely by cutting the map's edges
+            // off, which is the one thing a whole-world map must not do.
             view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            root.addView(view, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            root.addView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
             status = new TextView(getContext());
             status.setTextColor(Color.rgb(170, 200, 255));
             status.setTextSize(22);
             status.setGravity(Gravity.CENTER);
-            status.setPadding(0, 16, 0, 32);
-            status.setText("Golden Sun — bottom panel ready");
-            root.addView(status);
+            status.setText("Golden Sun — waiting for the map");
+            root.addView(status, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             setContentView(root);
             tick.post(poll);
         }
 
         private final Runnable poll = new Runnable() {
             @Override public void run() {
-                final int[] pixels = new int[ThorPanelBridge.width() * ThorPanelBridge.height()];
+                final int w = ThorPanelBridge.width(), h = ThorPanelBridge.height();
+                final int[] pixels = new int[w * h];
                 final int generation = ThorPanelBridge.fetch(pixels);
                 if (generation > 0) {
                     if (frame == null) {
-                        frame = Bitmap.createBitmap(ThorPanelBridge.width(),
-                                                    ThorPanelBridge.height(),
-                                                    Bitmap.Config.ARGB_8888);
+                        frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        // Wrapped once, so the nearest-neighbour setting
+                        // survives: setImageBitmap would hand the view a
+                        // fresh drawable each tick and the map would be
+                        // smoothed on its way up to the screen. This is
+                        // pixel art; it should stay blocky.
+                        final BitmapDrawable d =
+                            new BitmapDrawable(getContext().getResources(), frame);
+                        d.setFilterBitmap(false);
+                        d.setAntiAlias(false);
+                        view.setImageDrawable(d);
+                        status.setVisibility(View.GONE);
                     }
-                    frame.setPixels(pixels, 0, ThorPanelBridge.width(), 0, 0,
-                                    ThorPanelBridge.width(), ThorPanelBridge.height());
-                    view.setImageBitmap(frame);
-                    status.setText("map — frame " + generation);
-                } else {
-                    status.setText("Golden Sun — waiting for the map screen");
+                    frame.setPixels(pixels, 0, w, 0, 0, w, h);
+                    view.invalidate();
                 }
                 tick.postDelayed(this, 100);   // 10 Hz; the map changes slowly
             }
