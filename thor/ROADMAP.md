@@ -38,10 +38,14 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
       cold-boot panel is byte-identical to the field panel, and identical to
       the map-screen panel outside the viewport rectangle and marker.
       See `thor/notes/2026-11-29-map-palette.md`.
-- [ ] **Player marker on the map.** Measured: priority-1 sprites at
-      x[103..121] y[74..96] on the R-map. Read OAM, convert to map
-      coordinates with BG1HOFS/BG1VOFS. *Done when:* a marker tracks the
-      party on the panel while walking the overworld.
+- [x] **Player marker on the map.** Not from OAM in the end: the priority-1
+      sprite on the R-map is the CURSOR the player steers, not the party —
+      it only starts on the party. The marker comes from the party's live
+      world position (EWRAM 0x02030D5E/0x02030D66) projected onto the map,
+      `map = (world - origin) / scale` measured from 28 anchors to within
+      half a pixel; off the world map the last position is held. Verified on
+      the Thor: walking moves it, dragging the map cursor does not.
+      See `thor/notes/2026-11-29-player-marker.md`.
 - [ ] **Panel chrome.** Location name, coins, play time in a status strip.
       Needs the addresses below, so pair with the next item.
 - [ ] **Remove the last env-var gates.** `GSR_MAP_PANEL` etc. are unreachable
