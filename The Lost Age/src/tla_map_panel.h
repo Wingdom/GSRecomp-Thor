@@ -115,81 +115,38 @@ inline unsigned reg(const std::uint8_t* io, unsigned at) {
 }
 
 // ---------------------------------------------------------------------------
-// Where the party is, in map pixels.
+// Where the party is, in map pixels: from its live world position, projected.
 //
-// Two sources, because the map screen's own answer is exact but only exists
-// while that screen is up, and the panel has to keep the marker moving while
-// the player walks.
+// There is no second source. The obvious candidate -- the thing the map
+// screen draws on the map -- is NOT the party, and this cost a correction:
 //
-// 1. THE MAP SCREEN'S MARKER, exact. The party icon is the single 16x16
-//    PRIORITY-1 sprite; it was present in all 53 map-screen frames measured
-//    (2026-11-29, tile 264, palette 0, OAM slot 8), and every other
-//    priority-1 sprite there is 8x8. The 8x8 ones are NOT the party: their
-//    map position (screen + scroll) holds constant at 272 and 258 while the
-//    party walks past, so they are fixed world icons. An earlier cut of this
-//    file took the bounding box of all priority-1 sprites and so mixed the
-//    party in with them, which put the marker up to 16 px out.
-//    The icon's hotspot is offset from its box centre by a constant (+9, -9),
-//    in 52 of the 53 frames (the 53rd was captured before the view settled).
+//   On the map screen the single 16x16 PRIORITY-1 sprite (tile 264, palette
+//   0, usually OAM slot 8; every other priority-1 sprite there is 8x8) is
+//   the CURSOR the player steers with the d-pad, not the party. Holding
+//   RIGHT on that screen walks it to the map's right edge -- the sprite
+//   moves, the scroll moves, and the word at EWRAM 0x0202A006 counts up to
+//   511 -- while the party's world position below does not change at all.
+//   It only looks like the party because it is INITIALISED on the party
+//   when the screen opens, which is also what makes it a sound calibration
+//   anchor (see below) and what made it read correctly on a desktop capture
+//   taken the moment the map appeared.
 //
-// 2. THE PARTY'S WORLD POSITION, live. EWRAM 0x02030D5E / 0x02030D66, valid
-//    while the game is on the world map. The flat map is a linear projection
-//    of it; see project_world below.
+//   Reading it live is wrong twice over: it answers "where is the cursor",
+//   and on the Thor it duly reported the party 6 px from where it was after
+//   a few d-pad presses. The 8x8 sprites beside it are fixed world icons:
+//   their map position holds constant at 272 and 258 while the party walks
+//   past them.
 //
-// Why the window centre is the party: BG1's scroll clamps at x <= 512-240 and
-// y <= 384-160, i.e. "centre the 240x160 window on the party, then keep it
-// inside the map". So away from the clamps the party is at (BG1HOFS + 120,
-// BG1VOFS + 80) -- which the game also writes to EWRAM 0x0202A006/0x0202A00A,
-// and which agrees with the icon's hotspot everywhere it was measured.
-struct Marker {
-    bool valid = false;
-    int x = 0, y = 0;      // map pixels
-};
-
-inline Marker read_marker(const std::uint8_t* oam, const std::uint8_t* io) {
-    // Sprite pixel size: attr0 bits 14..15 are the shape, attr1 bits 14..15
-    // the size. Shape 3 is forbidden.
-    static const int kW[3][4] = {{8, 16, 32, 64}, {16, 32, 32, 64}, {8, 8, 16, 32}};
-    static const int kH[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
-    Marker out;
-    if (oam == nullptr || io == nullptr) return out;
-    int found = 0, sx = 0, sy = 0;
-    for (unsigned i = 0; i < 128; ++i) {
-        const std::uint8_t* e = oam + i * 8;
-        const unsigned a0 = unsigned(e[0]) | (unsigned(e[1]) << 8);
-        const unsigned a1 = unsigned(e[2]) | (unsigned(e[3]) << 8);
-        const unsigned a2 = unsigned(e[4]) | (unsigned(e[5]) << 8);
-        if (((a0 >> 8) & 3u) == 2u) continue;            // disabled
-        if (((a2 >> 10) & 3u) != 1u) continue;           // not the party icon
-        const unsigned shape = (a0 >> 14) & 3u;
-        if (shape == 3u) continue;                       // forbidden
-        const int x = int(a1 & 0x1FFu), y = int(a0 & 0xFFu);
-        // The game parks unused sprites off-screen rather than disabling
-        // them, so an enabled entry says nothing: count only what lands on
-        // the 240x160 screen (the engine's own OAM census does the same).
-        if (x >= kViewW || y >= kViewH) continue;
-        const int w = kW[shape][(a1 >> 14) & 3u], h = kH[shape][(a1 >> 14) & 3u];
-        if (w != 16 || h != 16) continue;                // a fixed world icon
-        ++found;
-        sx = x; sy = y;
-    }
-    // More than one 16x16 at this priority was never measured; take it as a
-    // scene this does not understand rather than guess which one is ours.
-    if (found != 1) return out;
-    // Map pixel (X, Y) shows at console (X - BG1HOFS, Y - BG1VOFS), so the
-    // icon's box centre is at (sx + 8 + HOFS, sy + 8 + VOFS); + (9, -9) is
-    // its hotspot.
-    out.x = sx + 17 + int(reg(io, 0x14) & 0x1FFu);
-    out.y = sy - 1 + int(reg(io, 0x16) & 0x1FFu);
-    out.valid = out.x >= 0 && out.y >= 0 && out.x < kMapW && out.y < kMapH;
-    return out;
-}
-
-// The party's world position, and the flat map's projection of it.
+// So the marker comes from the party's own world position, EWRAM
+// 0x02030D5E / 0x02030D66, which is live on every world-map frame -- which
+// is what makes the marker move while the player walks, the whole point of
+// the thing.
 //
-// Measured 2026-11-29 from 28 anchors: every one is a frame where the map
-// screen was up (so the exact map pixel is known) paired with the world
-// position live in RAM at that moment, gathered by walking out of five
+// The projection was measured from 28 anchors. Each is a frame captured
+// shortly after the map screen opened, before any d-pad input could move the
+// cursor, so the cursor still sat on the party and the exact map pixel is
+// known from 0x0202A006/0x0202A00A; paired with the world position live in
+// RAM at that same moment. They were gathered by walking out of five
 // savestates under GBARECOMP_INPUT_REPLAY and reopening the map.
 //
 //   map x = (world x - 5192) / 19.15
@@ -202,11 +159,18 @@ inline Marker read_marker(const std::uint8_t* oam, const std::uint8_t* io) {
 // SQUARE piece of world, and the implied span confirms it -- 9786 units
 // across against 9779 down.
 //
+// A floor() model does not fit these anchors at all: one pair forces the
+// scale below 18.1 and another above 18.6. The quantiser is a round.
+//
 // Honest limit: the anchors cover map x 255..290 and y 199..220, a few per
-// cent of Weyard, because the party can only walk so far before a town or a
-// coast stops it. The scale is therefore measured locally and extrapolated;
-// re-anchoring off the map screen (see publish_from_bus) is what keeps that
-// from mattering.
+// cent of Weyard, because the party cannot walk far before a coast or a town
+// stops it. The scale is measured locally and extrapolated, so a 1% error is
+// about 5 px at the far side of the map.
+struct Marker {
+    bool valid = false;
+    int x = 0, y = 0;      // map pixels
+};
+
 constexpr double kWorldToMapX = 19.15;
 constexpr double kWorldToMapY = kWorldToMapX * 4.0 / 3.0;   // 512 / 384
 constexpr int kWorldOriginX = 5192, kWorldOriginY = 2892;
@@ -416,42 +380,19 @@ inline void publish_from_bus() {
         palette = live_palette.data();
     }
 
-    // The marker, in order of how much the game itself tells us:
+    // The party's world position while it is on the world map, and otherwise
+    // the last position we knew.
     //
-    // 1. the map screen's own party icon, when that screen is up: exact, and
-    //    right even against the scroll's clamps, where the party is no longer
-    //    at the centre of the window;
-    // 2. otherwise the live world position, projected. This is the one that
-    //    makes the marker MOVE while the player walks, which is the whole
-    //    point -- the icon in (1) exists for a handful of frames per visit;
-    // 3. otherwise the last position we knew.
-    //
-    // (3) is deliberate. Inside a town, a dungeon or a battle the party is
+    // Holding is deliberate. Inside a town, a dungeon or a battle the party is
     // still somewhere on Weyard, and that somewhere is exactly the town you
     // walked into, so dropping the marker there would throw away a true fact
     // and leave the panel saying less than it knows. A marker that vanishes
     // whenever you step indoors is the popup behaviour this panel exists to
     // avoid. It is held, never invented: before the first world-map frame of
     // a session there is no position and nothing is drawn.
-    //
-    // Whenever (1) and (2) are both available the projection is re-anchored
-    // on the exact answer, so the scale measured over a few per cent of the
-    // world cannot accumulate into a visible error far away from there.
     static Marker party;
-    static int correct_x = 0, correct_y = 0;
     const Marker projected = project_world(ewram, kEwramBytes);
-    const Marker exact = on_map ? read_marker(bus->oam_ptr(), io) : Marker{};
-    if (exact.valid && projected.valid) {
-        correct_x = exact.x - projected.x;
-        correct_y = exact.y - projected.y;
-    }
-    if (exact.valid) {
-        party = exact;
-    } else if (projected.valid) {
-        party = projected;
-        party.x = std::clamp(party.x + correct_x, 0, kMapW - 1);
-        party.y = std::clamp(party.y + correct_y, 0, kMapH - 1);
-    }
+    if (projected.valid) party = projected;
 
     publish(rows.data(), palette, 256u, io, party, on_map);
     if (say) TLA_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
