@@ -48,10 +48,13 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
       See `thor/notes/2026-11-29-player-marker.md`.
 - [ ] **Panel chrome.** Location name, coins, play time in a status strip.
       Needs the addresses below, so pair with the next item.
-- [ ] **Remove the last env-var gates.** `GSR_MAP_PANEL` etc. are unreachable
-      on Android. Replace with settings in the game's own F1/Settings page.
-- [ ] **Quieten the panel log.** `panel failed` spams when a second process
-      retries against a display another process already owns.
+- [x] **Remove the last env-var gates.** `GSR_MAP_PANEL` and
+      `GBARECOMP_HIDE_BG` / `_OBJ` / `_OBJ_PRIO` are now F1 settings
+      (Video > Layers, and Game > "Save bottom panel frames"); the variables
+      still override when set. Verified hiding a layer on the Thor.
+      See `thor/notes/2026-11-29-layers-settings.md`.
+- [x] **Quieten the panel log.** `panel failed` is reported once per process
+      and then counted; a different failure still reports at once.
 
 ## Tier 2 — read-only panels (the Dark Dawn resting screen)
 
@@ -75,8 +78,15 @@ buys Reloaded and the nine other revisions for free.
 The engine switches exist and are proven on desktop; none are reachable on
 Android yet, and each panel must be drawn before its layer is hidden.
 
-- [ ] **Make suppression reachable on device** — a real setting driving
-      `g_hide_bg*` / `g_hide_obj_prio`. Prerequisite for everything here.
+- [x] **Make suppression reachable on device** — F1 > Video > Layers drives
+      `g_hide_bg*`, `g_hide_obj` and `g_hide_obj_prio`, verified on the Thor.
+      **Read the note first:** every launcher session runs with
+      `GSR_GPU_FIELD_ONLY=1`, which switches the console compositor off, and
+      the switches act on that compositor and nothing else. The Lost Age now
+      makes the card stand down while anything is hidden; **The Broken Seal
+      does not** (`src/runner_main.cpp:7400`, same two edits, untested).
+      Every layer measurement in the notes was taken without the launcher,
+      so it describes the raster, not necessarily what a player sees.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons).

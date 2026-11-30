@@ -63,6 +63,7 @@
 #include "../../shared_game/enemy_hp_bar.h"
 #include "../../shared_game/trackers.h"
 #include "tla.h"
+#include "tla_map_panel.h"
 #include "../../shared_game/quality_of_life.h"
 
 namespace {
@@ -215,6 +216,11 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
 #endif
     {gsr::select_menu::kSwitchLabel, gsr::select_menu::kSwitchCaption,
      gsr::select_menu::kOptionKey},
+    // The bottom-screen panel's PNG dump. It used to be GSR_MAP_PANEL alone,
+    // which an Android app can never be given -- and the Thor's bottom screen
+    // is the only reason the panel exists. The variable still wins when set.
+    {tla_map_panel::kDumpSwitchLabel, tla_map_panel::kDumpSwitchCaption,
+     tla_map_panel::kDumpOptionKey},
     {gbarecomp::walk_through_walls::kSwitchLabel,
      gbarecomp::walk_through_walls::kSwitchCaption,
      gbarecomp::walk_through_walls::kOptionKey}};

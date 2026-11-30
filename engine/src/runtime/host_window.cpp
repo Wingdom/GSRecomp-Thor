@@ -39,7 +39,7 @@
 #include "temporal_blend.h"
 // runtime_set_overclock_factor / runtime_get_overclock_factor (TURBO-B2-UI).
 #include "../armv4t/runtime_arm.h"
-// gba::g_hide_bg0..g_hide_bg3: live BG-layer visibility toggle.
+// gba::g_hide_bg0..3, g_hide_obj, g_hide_obj_prio: F1 > Video > Layers.
 #include "../gba/gba_ppu.h"
 #include "../gba/file_replace.h"
 
@@ -2539,6 +2539,22 @@ void HostWindow::load_input_config(const char* dir) {
             b->cfg.debug_overlay = SDL_strcasecmp(val, "true") == 0 ||
                                    std::strcmp(val, "1") == 0;
     });
+    // Video > Layers reads nothing from config.ini on purpose: layer and
+    // sprite suppression is session-only, so a launch always shows the whole
+    // picture and a toggle left on cannot follow the player into tomorrow.
+    //
+    // The environment is the exception, and the one override that matters:
+    // gba_ppu.cpp has already seeded the flags from GBARECOMP_HIDE_BG /
+    // _OBJ / _OBJ_PRIO for scripted measurement. Show what they asked for,
+    // and freeze the controls so the menu cannot argue with the script.
+    b->cfg.layers_env_locked = gba::hide_suppression_env_set();
+    b->cfg.hide_bg0 = gba::g_hide_bg0;
+    b->cfg.hide_bg1 = gba::g_hide_bg1;
+    b->cfg.hide_bg2 = gba::g_hide_bg2;
+    b->cfg.hide_bg3 = gba::g_hide_bg3;
+    b->cfg.hide_obj = gba::g_hide_obj;
+    for (int i = 0; i < 4; ++i)
+        b->cfg.hide_obj_prio[i] = (gba::g_hide_obj_prio & (1u << i)) != 0;
 }
 
 void HostWindow::set_fullscreen(bool on) {
@@ -4226,11 +4242,37 @@ HostWindow::Events HostWindow::pump() {
         if (b->cfg.layers_changed) {
             // Applied live immediately, like logging_changed below. Render-
             // only; never persisted (session-only, defaults unchecked).
-            gba::g_hide_bg0 = b->cfg.hide_bg0;
-            gba::g_hide_bg1 = b->cfg.hide_bg1;
-            gba::g_hide_bg2 = b->cfg.hide_bg2;
-            gba::g_hide_bg3 = b->cfg.hide_bg3;
+            //
+            // A startup GBARECOMP_HIDE_* variable owns the flags outright, so
+            // a scripted measurement run cannot be contaminated by whatever
+            // the menu was last used for. The page draws its controls
+            // disabled in that case, so this is belt and braces.
             b->cfg.layers_changed = false;
+            if (!b->cfg.layers_env_locked) {
+                gba::g_hide_bg0 = b->cfg.hide_bg0;
+                gba::g_hide_bg1 = b->cfg.hide_bg1;
+                gba::g_hide_bg2 = b->cfg.hide_bg2;
+                gba::g_hide_bg3 = b->cfg.hide_bg3;
+                gba::g_hide_obj = b->cfg.hide_obj;
+                unsigned prio = 0;
+                for (int i = 0; i < 4; ++i)
+                    if (b->cfg.hide_obj_prio[i]) prio |= 1u << i;
+                gba::g_hide_obj_prio = prio;
+                // One line per deliberate change, so a report of "the layer
+                // did not disappear" can be told apart at a glance: this line
+                // present and [hide-bg] absent means the renderer never saw
+                // it; both present means the picture came from somewhere
+                // other than the console's own raster.
+                std::fprintf(stderr,
+                             "[layers] applied bg0=%d bg1=%d bg2=%d bg3=%d "
+                             "obj=%d prio=0x%x\n",
+                             static_cast<int>(gba::g_hide_bg0),
+                             static_cast<int>(gba::g_hide_bg1),
+                             static_cast<int>(gba::g_hide_bg2),
+                             static_cast<int>(gba::g_hide_bg3),
+                             static_cast<int>(gba::g_hide_obj),
+                             gba::g_hide_obj_prio);
+            }
         }
         if (b->cfg.cheats_changed) {
             runtime_set_infinite_hp(b->cfg.infinite_hp ? 1 : 0);
