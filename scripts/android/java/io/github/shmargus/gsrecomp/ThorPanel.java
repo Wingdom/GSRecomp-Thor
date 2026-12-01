@@ -270,6 +270,12 @@ public final class ThorPanel extends Application
                 final int[] pixels = new int[w * h];
                 final int generation = ThorPanelBridge.fetch(pixels);
                 if (generation > 0) {
+                    // Re-made if the size changes: the engine reports it (the
+                    // two games' panels differ), and the first answer can
+                    // arrive after the first bitmap.
+                    if (frame != null && (frame.getWidth() != w || frame.getHeight() != h)) {
+                        frame = null;
+                    }
                     if (frame == null) {
                         frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                         // Wrapped once, so the nearest-neighbour setting

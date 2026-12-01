@@ -27,12 +27,40 @@ final class ThorPanelBridge {
 
     private ThorPanelBridge() { }
 
-    // The composed map, 512x384 at integer 2x and nothing else; the panel
-    // scales it to the screen. Must match kPanelW/kPanelH in
-    // tla_map_panel.h -- nativeFetch refuses an array that is too small, so a
-    // mismatch leaves the panel waiting rather than showing a torn picture.
-    static int width()  { return 1024; }
-    static int height() { return 768; }
+    // The composed map at an integer scale and nothing else; the panel scales
+    // it to the screen. The two games' maps are not the same size -- The Lost
+    // Age's is 512x384 at 2x, The Broken Seal's 240x160 at 5x -- so the size
+    // comes from the engine rather than being a constant here. nativeFetch
+    // refuses an array that is too small, so a mismatch leaves the panel
+    // waiting rather than showing a torn picture.
+    //
+    // Cached once a real size arrives: the snapshot is a fixed size for the
+    // life of a game process, and an engine that has not composed its first
+    // frame yet answers 0.
+    private static int cached;   // (width << 16) | height, 0 until known
+
+    private static int size() {
+        if (cached != 0) return cached;
+        try {
+            final int packed = nativeSize();
+            if (packed > 0) cached = packed;
+            return packed > 0 ? packed : FALLBACK;
+        } catch (UnsatisfiedLinkError notLoadedYet) {
+            // Never latched, for the same reason fetch() does not latch: the
+            // panel polls before the engine library is loaded, so the first
+            // calls throw by design. Latching here would pin the fallback
+            // size and The Broken Seal's panel would never be read at all.
+            return FALLBACK;
+        }
+    }
+
+    // What to ask for while the engine has not answered: The Lost Age's
+    // 1024x768. fetch() refuses a short array, so guessing wrong costs a tick
+    // of the waiting state, not a torn picture.
+    private static final int FALLBACK = (1024 << 16) | 768;
+
+    static int width()  { return size() >>> 16; }
+    static int height() { return size() & 0xFFFF; }
 
     /** Generation of the snapshot copied into `out`, or 0 when there is none. */
     static int fetch(int[] out) {
@@ -49,4 +77,7 @@ final class ThorPanelBridge {
     }
 
     private static native int nativeFetch(int[] out);
+
+    /** (width << 16) | height of the composed panel, or 0 before the first. */
+    private static native int nativeSize();
 }
