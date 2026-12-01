@@ -252,15 +252,26 @@ pattern, over tens of thousands of frames, while a controller passes it on the f
 Do not read that as a broken build; it is the edge of what can be driven from a script.
 
 So the savestates come from the owner playing, which is where `work/states/tla.state1..7`
-came from. The recipe:
+came from. The recipe, in full:
 
 ```sh
-GBARECOMP_STATE_BASE=/var/home/wingdom/workspace/gs-dualscreen/work/states/tbs \
-  ./GoldenSunRecomp --rom "…/The Broken Seal.gba"
+cp thor/keybinds.ini "The Broken Seal/build/gs-linux2/"     # ONCE per build dir
+cd "The Broken Seal/build/gs-linux2"
+GBARECOMP_STATE_BASE=…/work/states/tbs ./GoldenSunRecomp --rom "…/The Broken Seal.gba"
 ```
+
+**The `keybinds.ini` step is not optional.** The engine's defaults put A on `X` and B on
+`Z` (`kDefaultBinds`), and on this machine letter scancodes never reach the guest while
+arrows, Return and the function keys do — so a default build lets you walk around and
+talk to nobody. `thor/keybinds.ini` moves A to `Space`, B to `Backspace`, L/R to
+`PageUp`/`PageDown`. The engine reads the file from the directory holding the binary, and
+build directories are gitignored, so the tracked copy is the one that survives; each
+game's build dir needs its own. This has cost two sessions now.
+
 `Shift+F2`..`Shift+F10` write slots 1..9 as `<base>.stateN`; plain `F2`..`F10` load them.
-Launch it from a normal terminal, never from the Claude desktop terminal (§8). One
-play-through yields every scene a sweep wants.
+Those are handled ahead of the rebindable path on the raw keycode, so `keybinds.ini` does
+not affect them. Launch from a normal terminal, never from the Claude desktop terminal
+(§8). One play-through yields every scene a sweep wants.
 
 **THE BASELINE TRAP.** For a no-suppression baseline pass `GBARECOMP_HIDE_BG=off`, never
 an empty value. A savestate restores a *latched framebuffer*, and `present_first()` serves
@@ -425,6 +436,10 @@ be recognised.
   meaningless exit code. Run it in the foreground of a background task instead.
 - **Gitignored files do not travel into a git worktree.** `/work/` — ROMs, savestates,
   build scripts — will not be in a fresh worktree. Reference the main checkout.
+- **Letter keys do not reach the guest.** A and B default to `X` and `Z`, and neither
+  arrives; arrows, Return and F-keys do. Copy `thor/keybinds.ini` next to each game's
+  binary before playing — see §5. The same symptom is worse from the Claude desktop
+  terminal (below), but it is not limited to it.
 - **Don't launch GUI apps from the Claude desktop terminal.** It sets `argv[0]` to the
   AppImage (so anything resolving paths from its own executable looks in the wrong
   place — GSRecomp reads its config dir from `argv[0]`) and injects `GDK_BACKEND=x11`,
