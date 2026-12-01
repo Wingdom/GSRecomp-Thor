@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <new>
-#define TLA_MAP_PANEL_JNI   // this unit emits the JNI entry point
+#define GSR_MAP_PANEL_JNI   // this unit emits the JNI entry point
 #include "tla_map_panel.h"
 
 #include "frame_history.h"
