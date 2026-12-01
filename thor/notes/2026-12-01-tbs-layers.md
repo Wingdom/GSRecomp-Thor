@@ -1,14 +1,15 @@
-# The Broken Seal: the same two edits, and how far the sweep got — 2026-12-01
+# The Broken Seal: the same two edits, the sweep, and a limit that applies to both games — 2026-12-01
 
 Follow-up to 15d8794, which fixed layer suppression for The Lost Age and named
 three things it had not done: the same two edits for The Broken Seal, a
 decision on the three diagnostics, and the layer/sprite sweep for TBS.
 
-The first two are done. The third is **deferred**: it needs TBS savestates,
-and savestates for this project are made by hand by the owner (§3). Five of
-the six scenes the sweep wants are waiting on that. What *could* be measured
-is here, including the one result that matters most — whether hiding a layer
-under the launcher looks the same as hiding it bare. It does, byte for byte.
+All three are done. The sweep also turned up a limit in the measurement method
+itself that applies to **The Lost Age's committed tables as much as to these**,
+and that is the most important thing in this note (§4).
+
+Savestates: `work/states/tbs.state1..6`, made by the owner. A session like this
+cannot play the game — see §6.
 
 ## 1. The fix (`The Broken Seal/src/runner_main.cpp`)
 
@@ -28,306 +29,257 @@ Identical in shape to `tla_gpu_field.cpp`'s, different in names:
 
 TBS's present path paints the frame **magenta** through
 `gpu_field_paint_refused(...)` whenever `gpu_field_only_enabled()` is set and
-nothing was captured — three such branches follow in the same function. The
-new check must return false on its own and must sit ahead of all of them.
-Routed through `gpu_field_paint_refused` instead, the symptom would not be a
-missing layer: it would be a **magenta screen every time a switch is on**.
+nothing was captured — three such branches follow in the same function. The new
+check must return false on its own and sit ahead of all of them. Routed through
+`gpu_field_paint_refused` instead, the symptom would not be a missing layer: it
+would be a **magenta screen every time a switch is on**. Verified: 0 magenta
+pixels across all 120 sweep captures.
 
-Verified: 0 magenta pixels in all 20 sweep captures, both modes, and in the
-card-draws-everything capture.
+### Before and after, under the launcher's own variables
 
-### Measured before and after, on the desktop build, under the launcher's own
-### variables
-
-`launcher/session_environment.h`'s `add_common_environment()` in full
-(`GSR_GPU_FIELD=1`, `GSR_GPU_FIELD_ONLY=1`, `GBARECOMP_PRESENT_IN_PLACE=0`,
-`GBARECOMP_AUDIO_STEREO=1`, `GBARECOMP_EXPERIMENTAL_FIXES=1`,
-`GSR_HOST_EFFECTS=1`, `GSR_FRAME_REWIND=1`, `GSR_SCREEN_FILTERS=1`,
-`GSR_UNPACKER_CATCH=1`), on the one savestate the build can produce:
+`add_common_environment()` in full, on the name-entry savestate:
 
 | | hide BG0 | hide every sprite | hide priority 0 |
 |---|---|---|---|
 | **before the fix** | identical | identical | identical |
 | **after the fix** | **33.47%** | **3.62%** | **3.62%** |
 
-Before the fix the log says `[gsr] console compositor off` in all ten runs and
-the switches change nothing whatsoever — exactly the TLA bug, reproduced on
-TBS. The before column was taken by stashing the two edits and rebuilding, not
-by inference.
+The before column was taken by stashing the two edits and rebuilding, not by
+inference. Verified on the Thor in both directions, with the whole chain in the
+session log — compositor off, `[layers] applied bg0=1`, compositor on,
+`[layers] first consult env=""` (so the flag came from the menu, not a
+variable), `applied bg0=0`, compositor off.
 
-## 2. Launcher versus bare — the question that validates the TLA tables
+## 2. The sweep
 
-**While suppression is active, the two are byte-identical.** Every capture in
-the table below has the same MD5 in both modes: `base`, `bg0`, `bg1`, `bg2`,
-`bg3`, `obj`, `prio0`. That is the answer the roadmap's Tier 3 caveat was
-waiting for: once a switch is on, the card is out of the picture entirely and
-what reaches the screen is the console compositor's own raster. **The existing
-Lost Age tables therefore describe what a player sees once suppression is
-active, and they stand.**
+Six scenes, ten captures each, in both rendering modes: 120 frames.
+`GBARECOMP_HIDE_BG=off` for every baseline (§5's trap). The soundness tell
+holds: the mode-2 scene reads **0.00** on BG0 and BG1, layers that do not exist
+in mode 2.
 
-The other half matters too, and is *not* the same:
+### Layer attribution, The Broken Seal (% of frame changed when hidden)
 
-- **launcher, nothing suppressed:** the card draws, and its picture differs
-  from the console's by **4.08%** (`x[25..214] y[10..113]`) on the same scene.
-  So "what a player sees" and "the raster" are different pictures — but only
-  while nothing is hidden, which is precisely when the difference cannot
-  matter to a layer measurement.
+| scene | mode | windows | BG0 | BG1 | BG2 | BG3 |
+|---|---|---|---|---|---|---|
+| overworld | 2 | — | 0.00 | 0.00 | 56.48 | 39.20 |
+| overworld + menu | 0 | — | 15.30 | **74.12** | 0.00 | 0.00 |
+| town | 0 | — | 0.00 | 4.14 | 24.20 | **64.48** |
+| shop | 0 | — | **58.32** | 2.74 | 10.58 | 20.99 |
+| battle | 1 | **win0+win1** | 10.61 | 0.00 | 68.69 | 0.00 |
+| map screen | 0 | — | 0.00 | **98.60** | 0.00 | 0.00 |
 
-One consequence of this worth keeping: `GBARECOMP_HIDE_BG=off`, the documented
-baseline, is non-empty, so `hide_suppression_env_set()` is true and the
-compositor is on for the **baseline** run as well. Baseline and hidden run are
-therefore compared on the same renderer. A baseline that left the card drawing
-would differ from its own hidden runs by that 4.08% before any layer was
-touched.
+Measured **bare**. Every row is byte-identical under launcher conditions except
+the overworld — see §3. The overworld row under the launcher reads BG2 36.93 /
+BG3 59.16 instead; §4 says why neither is authoritative.
 
-## 3. What could be swept, and what could not
+### Sprite priority, The Broken Seal
 
-### The blocker: nobody in this session can play the game
+| scene | on screen | all sprites | prio 0 | prio 1 | prio 2 | prio 3 |
+|---|---|---|---|---|---|---|
+| overworld | 4 | 3.70 | — | — | 3.70 (party) | — |
+| overworld + menu | 8 | 10.15 | 6.45 (menu) | — | 3.70 (party) | — |
+| town | 5 | 2.29 | — | — | 2.29 (actors) | — |
+| shop | 22 | 7.66 | 7.00 (UI) | — | 0.66 (actor) | — |
+| battle | 4 | 6.37 | 0.18 (cursor) | — | 6.18 (battlers) | — |
+| map screen | 12 | 1.43 | 0.95 (label) | 0.48 (marker) | — | — |
 
-A bare boot lands on Isaac's name-entry screen with the cursor on **End**.
-Pressing A confirms the name and the game moves to the one-line message window
-reading "Name each of the other heroes now, one after another." with a
-**Name the other characters? / Yes / No** prompt below. Nothing I could inject
-moved it:
+Each row's "all sprites" equals the sum of its priorities to two decimals,
+which is the census checking itself. TBS parks unused sprites at exactly
+**(192,192)**, the same coordinates as The Lost Age.
 
-- A single clean press of A, B, Start or Down at frame 3000, long after the
-  prompt is drawn, gives four **byte-identical** frames at 3400.
-- A held, A tapped every 60 frames, Down-then-A every 180, and Start tapped
-  every 60, each for 6 000 frames and each under the launcher's full
-  environment: all four **byte-identical** to one another.
-- The engine's own campaign masher track, replayed for 24 000 frames
-  (6.7 minutes), leaves the same prompt with the message still scrolling.
+### What carries over from The Lost Age, and what does not
 
-**This is not a fault in the game, and I was wrong to write that it was.** The
-owner passed the same prompt on the Thor with the controller on the first try.
-The build is fine; *scripted input is not a substitute for playing*, and the
-earlier draft of this note blamed `gs_build.sh`'s unreplicated recompile gates
-for a wall that is really just the edge of what a session like this can do.
+- **Priority 0 is the interface in The Broken Seal too**, in every scene that
+  has one, and nothing else ever occupies it. The convention holds across both
+  games, so `GBARECOMP_HIDE_OBJ_PRIO=0` is a general "hide the sprite-drawn UI"
+  switch for the pair.
+- **The map screen is the same construction as The Lost Age's R-map, to the
+  decimal.** `DISPCNT 0x1340`, BG2/BG3 off, BG1 256-colour, and BG1 owns
+  **98.60%** against TLA's 98.6%. Its sprites: label at priority 0 (0.95% vs
+  TLA's 0.93%), marker at priority 1 (0.48% vs TLA's 0.49%). Whatever
+  `tla_flat_map.h` documents about TLA's map screen is worth trying verbatim
+  on TBS.
+- **Battle matches in structure**: mode 1, and **the only scene in either game
+  using both hardware windows**. UI on BG0 (10.61% vs TLA's 12.6%), battlers
+  priority 2, cursor priority 0.
+- **The shop is the holdout in both**, spread across all four layers
+  (58/3/11/21 against TLA's 53/4/5/18) with its sprites cleanly priority 0.
+- **The menu does NOT carry over.** TLA's in-game menu is **BG0 at 93.0%**.
+  TBS's overworld menu is **BG1 at 74.12%**, with BG0 holding a further 15.30%.
+  This is exactly what the roadmap warned against assuming. Caveat: TBS slot 2
+  is the menu opened *on the overworld*, not the full in-town main menu TLA
+  slot 2 captured, so part of the gap may be the scene rather than the game.
+  The in-town menu is unmeasured.
 
-**The standing arrangement for this project is that the owner makes the
-savestates by hand.** That is where `work/states/tla.state1..7` came from —
-`GBARECOMP_STATE_BASE` set to the states directory, play to the scene, and
-`Shift+F2`..`Shift+F10` to write slots 1..9 (plain `F2`..`F10` loads them). It
-is the only route past anything that needs a human at the controls, and it is
-cheap: one play-through produces every scene the sweep wants.
+### Scene equivalence
 
-So field, in-game menu, shop, battle and world map are unmeasured **pending
-TBS savestates**, not unreachable.
+TBS has no second map screen, so TLA's split of "world map (L)" and "overworld
+map (R)" has no counterpart: TBS's single map screen corresponds to TLA's
+**R-map**, by register configuration and by sprite layout. TBS's "overworld"
+(walking the world, mode 2 affine) corresponds to TLA's **field** and **world
+map (L)**, which share that configuration. "Town" is a second TBS field scene
+with no counterpart in the TLA set.
 
-### The two scenes that exist
+## 3. Launcher versus bare
 
-Both are mode 0, no hardware windows, `DISPCNT 0x1540` — BG0 (prio 0) and BG2
-(prio 1, 256-colour) enabled, BG1 and BG3 off.
+**Five of the six scenes are byte-identical in both modes, across all ten
+captures each.** While suppression is active the card stands down, so the
+console compositor's own raster is what reaches the screen, and it does not
+matter which way the session was started.
 
-**Layer attribution, The Broken Seal** (% of frame changed when that layer is
-hidden). Identical in both modes; the mode column says which, and both were
-taken.
+The exception is the **mode-2 overworld**, where the two differ by up to
+94.17%. That is the scene the card exists to render, and §4 is the reason.
 
-| scene | mode measured | BG0 | BG1 | BG2 | BG3 |
-|---|---|---|---|---|---|
-| name entry | bare **and** launcher | **33.5** | 0.0 | 0.0 | 0.0 |
-| intro prompt | bare **and** launcher | 0.0 | 0.0 | 0.0 | 0.0 |
+With *nothing* hidden the card is drawing and the pictures differ on every
+scene it touches — but that is exactly the case where no layer is being
+attributed.
 
-**Sprite priority, The Broken Seal**
+## 4. The limit this sweep found, which applies to both games
 
-| scene | on screen | prio 0 | prio 1 | prio 2 | prio 3 |
-|---|---|---|---|---|---|
-| name entry | 6 | portrait + cursor + text (6), 3.62% `x[28..176] y[12..117]` | — | — | — |
-| intro prompt | 0 | — | — | — | — |
+**Suppression only works through the frame-at-once render, and that render
+cannot reproduce an affine scene.**
 
-- **BG0 alone carries the name entry**, and `prio0` is byte-identical to
-  hiding every sprite — so on the one TBS scene available, **priority 0 is the
-  interface**, exactly as in all six Lost Age scenes. One scene is not a
-  convention, but it is not evidence against one either.
-- **BG2 reads ON and is entirely occluded, not empty.** Hiding BG2 alone is
-  byte-identical to the baseline, which on its own reads as "an enable bit
-  with no pixels". The device run settled it: hiding **BG0** reveals the
-  Golden Sun logo sitting on BG2 underneath, full size. So BG0 covers BG2
-  completely on this screen, exactly the way hiding BG0 in The Lost Age's
-  menu reveals the live field. Subtraction cannot tell "no content" from
-  "content behind something opaque"; only lifting the layer above can.
-- **The intro prompt is immune to everything.** Hiding all four BG layers and
-  every sprite at once (`GBARECOMP_HIDE_BG=0123 GBARECOMP_HIDE_OBJ=1`) leaves
-  that frame **byte-identical**, with `[layers] first consult` confirming the
-  renderer did see the flags. The same all-hidden run on the name entry at the
-  same frame index (3400, so not a frame-index artefact) changes 35.2%. The
-  picture on the prompt screen does not come from the BG/OBJ compositor and I
-  cannot say what draws it. The game is also wedged on that screen, so treat
-  this row as an artefact of the wedge, not as a scene measurement.
+Hiding a layer requires `ppu.render()` — the whole-frame compositor, the only
+path that consults `hide_bg_layer()`. Ordinary play does not use it:
+`present_first()` serves `ppu.latched_framebuffer()`, which the **per-scanline**
+rasteriser built with each row's own registers. For a mode-0 scene the two
+agree exactly. For an affine scene whose registers change per scanline they
+cannot.
 
-**OAM parking: TBS parks at exactly (192,192)**, the same coordinates as The
-Lost Age — 122 of 128 entries on the name entry, none disabled. So the census
-caveat carries over unchanged: an enabled entry means nothing, count only what
-lands inside 240x160.
+A savestate carries that latch, so it carries the exact frame that was on
+screen when it was saved. Comparing it against a forced live render of the same
+state measures the gap directly:
 
-## 3a. Verified on the Thor (b063d8b9, odin2thor)
+| The Lost Age | mode | saved frame vs forced live render |
+|---|---|---|
+| state1 field | 2 | **84.91%** |
+| state2 menu | 0 | identical |
+| state4 shop | 0 | 0.35% |
+| state5 battle | 1 | **62.59%** |
+| state6 world map (L) | 2 | **89.31%** |
+| state7 overworld map (R) | 0 | identical |
 
-A full `build_apk.py`, installed, both engine symlinks re-pointed, launched
-with `am start --display 0`, The Broken Seal built on the device from the
-launcher's "Only this game".
+| The Broken Seal | mode | |
+|---|---|---|
+| slot 1 overworld | 2 | **85.67%** |
+| slot 3 town | 0 | identical |
+| slot 6 map screen | 0 | identical |
 
-TBS lands on the **same name-entry screen** as the desktop build, which is
-worth recording on its own: the intro blocker is in the recompiled game, not
-in the desktop runner.
+**It does not settle.** Letting the overworld run before capturing — +1, +30,
++120, +300, +600 frames — gives 85.67, 88.35, 88.35, 89.68, 89.66%. It is not
+a restore artefact waiting to heal; it is the two render paths disagreeing.
 
-F1 > Video > Layers renders for TBS with every switch enabled (no environment
-variable set, so nothing is frozen). Ticking **Hide layer 1 (BG0)** and
-resuming removes every window frame, the alphabet grid and the blue panels,
-and reveals the Golden Sun logo on BG2 underneath. The portrait, the name and
-the cursor stay — they are sprites. Unticking restores the screen exactly. No
-magenta in either direction.
+This is also why the owner saw no artefacting while making the savestates and
+this session did: playing shows the scanline-accurate latch, and only a capture
+that forces a live render shows the other picture.
 
-The session log carries the whole chain, in order:
+### What this does and does not invalidate
 
-    [gsr] console compositor off: the graphics card draws every frame, ...
-    [layers] applied bg0=1 bg1=0 bg2=0 bg3=0 obj=0 prio=0x0
-    [gsr] console compositor on: a layer or sprite group is hidden, so the
-          card stands down
-    [layers] first consult: env="" bg0=1 bg1=0 bg2=0 bg3=0 obj=0 prio=0x0
-    [layers] present: native_raster=1 latched=1 view_changed=0
-    [layers] present: override=0
-    [layers] applied bg0=0 bg1=0 bg2=0 bg3=0 obj=0 prio=0x0
-    [gsr] console compositor off: the graphics card draws every frame, ...
+The sweep compares a live-rendered baseline against live-rendered hidden runs,
+so it is internally consistent either way, and the mode-2 sanity check still
+passes. But the picture being attributed is only the real one for mode-0
+scenes.
 
-That is the fix working in both directions on a real launcher session, and
-`env=""` in the consult line proves the flag came from the menu rather than
-from a variable. The device menu reopened straight onto the Layers page, as
-15d8794's note said it would — it remembers the Video *section*.
+- **Exact**: every mode-0 row in both games — TBS's overworld+menu, town, shop
+  and map screen; TLA's menu, shop and overworld map (R).
+- **Approximate**: the affine-mode rows — TBS's overworld (2) and battle (1);
+  **TLA's field, battle and world map (L)**, which are committed in
+  `thor/README.md` §6 and were measured this same way.
+- Within an affine-mode scene, a *regular* layer is still drawn correctly by
+  the frame-at-once path; it is the affine layer's own number that is suspect.
+  So TBS battle's **BG0 = 10.61% (the UI)** is likely sound while **BG2 =
+  68.69% (the backdrop)** is not, and the same reasoning applies to TLA's
+  battle BG0 = 12.6%. That is inference from how the two paths differ, not a
+  measurement.
 
-## 3b. The world map on the Thor — the fix works and the picture does not
+This matters well beyond bookkeeping: **hiding a background layer on a field,
+overworld or battle-backdrop scene cannot currently produce a correct picture
+in either game**, because the only path that can hide it is the one that cannot
+draw it. Menus, shops and map screens are unaffected, and those are most of
+what Tier 3 wants.
 
-With the owner's session live on the TBS world map, every switch on the Layers
-page was toggled in turn and the top screen captured (`adb exec-out screencap`,
-cropped to the guest picture, diffed). The fix behaves exactly as designed —
-and the result is still not usable on this scene.
+### The Thor, and what it adds
 
-| capture | vs the card's picture |
-|---|---|
-| nothing hidden, twice | **0.21%** (the noise floor: idle animation) |
-| hide BG0 | 89.40% |
-| hide BG1 | 90.51% |
-| hide BG2 | 92.29% |
-| hide BG3 | 93.76% |
-| hide priority-0 sprites | 89.59% |
-| hide priority-1 sprites | 87.29% |
-| everything unticked again | **0.00%** |
+Driving the owner's live session on the TBS overworld, every switch toggled in
+turn: nothing hidden is reproducible to a **0.21%** noise floor, while **hiding
+BG0 twice gives two pictures 81.69% different from each other**, torn into
+displaced scanlines below the midline.
 
-Every switch changes about 90% of the screen, which cannot be four layers each
-owning 90%. **Hiding BG0 twice gives two pictures 81.69% different from each
-other.** Nothing hidden is reproducible to the noise floor; anything hidden is
-not reproducible at all.
+On the desktop the same scene with the same layer hidden is **identical across
+runs**. The difference is *when* the card stands down: on desktop the variable
+is set at startup so the card never takes over, while on the Thor it had been
+drawing for minutes and handed the scene back mid-flight. So there are two
+separate problems — the frame-at-once render cannot draw the scene, and handing
+it back mid-session is additionally non-deterministic.
 
-Looking at the frames says why: above the midline the scene is intact, below it
-the rows are **torn** — bands of displaced scanlines that differ every frame.
-The console compositor cannot render this scene. The world map is the case the
-card exists for (per-row affine, `world_rows_mixed` / `ShutterRows` in
-`gpu_field_present_override`), and when the card stands down the console's
-raster is not an equivalent substitute for it.
-
-So the fix is mechanically right — the card does stand down, the console does
-take over, no magenta anywhere — and on this scene the picture it hands back is
-broken. **Hiding a layer on the TBS world map is not usable as it stands.**
-
-### This qualifies section 2
-
-Section 2's "launcher and bare are byte-identical while suppression is active"
-was measured on the **name entry**, where the card contributes only 4.08% —
-a screen it barely touches. The world map is the opposite: the card is doing
-the work, and the console raster behind it is torn. The claim stands for what
-it was measured on and must not be generalised to scenes the card renders.
-
-**The question the savestates will settle**, and the first thing to run when
-they exist: capture the world map bare and under the launcher with the same
-layer hidden. If bare is clean and the launcher is torn, the fault is in
-handing the scene back mid-session and the fix needs more than a flag. If bare
-is torn too, the console compositor simply cannot draw this scene and the
-honest answer for field-like scenes is to suppress inside the card instead.
-
-## 4. The diagnostics (15d8794 left this open)
+## 5. The diagnostics (15d8794 left this open)
 
 **Kept, with one rename.** The argument for keeping them is good and nothing
-here weakened it — `[layers] first consult` is what proved the renderer saw
-the flags on the immune prompt screen, which is exactly the "separate the
-possible causes" job they were defended for.
+here weakened it — `[layers] first consult` is what proved the renderer had
+seen the flags, more than once in this session.
 
 What was an accident is the tagging. The engine's convention is a
 per-subsystem kebab-case tag — `[cost]`, `[unpacker-slot]`, `[gpu-fault]`,
-`[present-cadence]` — and `[gsr]` is a *game-side* house prefix (6 uses in
-TBS's runner, 0 engine-wide significance; The Lost Age's runner uses
-`[gpu-field]`). So the engine's three diagnostics should not take `[gsr]`;
-they should share one subsystem tag, and `[layers]` already is one — it is
-what `GSR_LAYER_REPORT` prints. `[hide-bg]` was the sole outlier, so:
+`[present-cadence]` — while `[gsr]` is a *game-side* house prefix (The Lost
+Age's runner uses `[gpu-field]`). So the engine's three should share one
+subsystem tag, and `[layers]` already is one: it is what `GSR_LAYER_REPORT`
+prints. `[hide-bg]` was the sole outlier:
 
 - `[hide-bg] first consult` → **`[layers] first consult`** (`gba_ppu.cpp`).
 - `[layers] applied` and `[layers] present` unchanged.
-- One `grep layers` now finds all three, and the gaps between them, which is
-  how the set is meant to be read.
+- One `grep layers` now finds all three, and the gaps between them.
 
-Not gated behind a verbose setting: they are one-shot, and the launcher
-session on the device is exactly the situation they exist for — the one where
-no environment variable can be set to turn them on.
+Not gated behind a verbose setting: they are one-shot, and a launcher session
+on the device — where no environment variable can be set — is exactly the
+situation they exist for. The new TBS line keeps `[gsr]`, matching its
+neighbours, as the TLA edit kept `[gpu-field]`.
 
-The new TBS line keeps `[gsr]`, matching its neighbours in `runner_main.cpp`,
-the same way the TLA edit kept `[gpu-field]`.
+## 6. Tooling, and what a session cannot do
 
-The old tag appears in `2026-11-28-layer-registers.md` and
-`2026-11-29-layers-settings.md`; those are a record of what was true then and
-are left alone.
+**A session like this cannot play the game.** Scripted input through
+`GBARECOMP_INPUT_REPLAY` or the `--tcp` channel drives some screens and is
+ignored by others: TBS's intro prompt took nothing at all — four buttons at
+frame 3000, four held and tapped patterns for 6 000 frames each, 24 000 frames
+of the engine's own masher track, all byte-identical — while the owner passed
+it with a controller on the first try. An earlier draft of this note called
+that a broken build. It is not; it is the edge of what a script can drive.
 
-## 5. New tooling, and why it had to exist
+**So the savestates are made by hand**, as TLA's were. README §5 has the
+recipe, including the `keybinds.ini` step without which A and B never arrive.
 
 **`GBARECOMP_STATE_OUT=<path>` with `GBARECOMP_STATE_AT=<frame>`**
-(`runtime.cpp`, beside the framedump). Writes one savestate at that presented
-guest frame and stops. Same shape as `GBARECOMP_WINDOW_SHOT` / `_AT`, and the
-counterpart of `GBARECOMP_FRAMEDUMP_*` — placed after it so one run records
-both the picture and the state that produced it.
+(`runtime.cpp`, beside the framedump) writes one savestate at a presented frame
+and stops — the same shape as `GBARECOMP_WINDOW_SHOT` / `_AT`. Verified against
+the engine's own parked save over `--tcp`: byte-identical restores. It is the
+right tool whenever a *reachable* frame needs pinning; it is not a substitute
+for playing.
 
-It had to exist because savestates could only be written **from the keyboard**
-(`ev.save_slot`), which a scripted run cannot press, and TBS has no battery
-save and no savestates at all. Verified against the engine's own parked save
-over the `--tcp` channel: at the same moment, the two states restore to
-byte-identical frames.
+Three traps worth keeping, each of which cost real time:
 
-Three things learned building the rig, each of which cost real time:
+- **`--tcp` cannot drive a game.** Its game thread only calls `step_frame()`;
+  the present hooks are installed after the TCP block returns, so a game-side
+  runner never runs and the game stalls on the first screen the runner takes
+  part in. Still the right tool for *observation* — `read_oam`, `read_io`.
+- **The TCP `screenshot` renders from the PPU only**, so it cannot show a
+  runner-painted screen. Capture with `GBARECOMP_FRAMEDUMP_DIR`, which writes
+  `live_fb` after the present override.
+- **A savestate is not automatically restorable.** One saved mid-dialogue in
+  TBS's intro restores into a wedge that looks like a plausible screen. All six
+  of the owner's in-game states restore cleanly; the intro ones did not.
+  Compare a reload against the direct run at the same frame before trusting a
+  new one.
 
-- **`--tcp` cannot drive the game.** Its game thread calls `step_frame()` only;
-  the present hooks are installed *after* the TCP block returns, so a
-  game-side runner never runs. The symptom is subtle and misleading: the game
-  accepts input on PPU-drawn screens and then stalls forever on the first
-  screen the runner takes part in. Several hours went into "the title card is
-  a hang" before that was separated out. The channel is still the right tool
-  for *observation* — `read_oam`, `read_io`, `screenshot` — and the parking
-  census above came from it.
-- **The TCP `screenshot` command renders from the PPU only**, so it cannot
-  show a runner-painted screen. Capture through `GBARECOMP_FRAMEDUMP_DIR`,
-  which writes `live_fb` after the present override — what actually reaches
-  the screen.
-- **A savestate saved during the intro's dialogue restores into a wedge.**
-  Saved on the stable name-entry screen it round-trips perfectly; saved at the
-  "name the others" prompt, the first presented frame after restore is already
-  wrong and the guest never recovers. The direct run and the reload diverge at
-  the very first frame, which is how it was caught — the reload looked exactly
-  like a plausible screen, which is why it was believed for so long. **Compare
-  a reload against the direct run at the same frame before trusting any new
-  savestate.**
+## 7. Still unknown
 
-Scripts are in `work/tmp/` (gitignored): `gsdrive.py` (TCP), `tbsnav.py` and
-`tbs-trace-run.sh` (replay + checkpoint), `demo_trace.py` (the engine's demo
-track as a replay trace), `tbs-sweep.sh` and `diffpng.py` (the sweep).
-
-## 6. Still unknown
-
-- **Why no injected input moves the intro prompt**, when a controller moves it
-  immediately. Worth knowing, because it bounds what any future session can
-  drive on its own; not worth blocking on, because the hand-made savestate
-  route goes around it entirely.
-- **What draws the intro prompt**, given that suppressing all four layers and
-  every sprite leaves it untouched. Likely related to the above.
-- **Whether TBS's layer and priority conventions hold in play.** One scene
-  agrees with The Lost Age on both counts. Five scenes are waiting on TBS
-  savestates.
-- **Why a savestate taken during the dialogue cannot be restored**, and
-  whether the same is true of in-game scenes. Worth re-testing on the first
-  hand-made TBS state: compare a reload against the direct run at the same
-  frame before trusting it. If in-game states round-trip, the sweep runs
-  exactly as The Lost Age's did.
+- **How wrong the affine rows are.** §4 shows the render differs; it does not
+  say by how much the *attribution* does. Settling it needs suppression inside
+  the scanline path — hiding a layer in `render_scanline` rather than in
+  `ppu.render()` — which would also be what makes hiding layers on field scenes
+  work at all. That is now the highest-value engine item.
+- **TBS's in-town main menu**, the true counterpart of TLA slot 2. Slot 2 here
+  is the overworld menu, so "the menu moved from BG0 to BG1 between the games"
+  is suggestive, not settled.
+- **Why no injected input moves the intro prompt** when a controller does.
+  It bounds what a future session can drive on its own.
+- **Why handing the scene back mid-session is non-deterministic** on the
+  device, over and above the render disagreement.

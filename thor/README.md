@@ -291,6 +291,10 @@ This cost a full 30-capture sweep before it was caught. The tell: mode-2 scenes 
 
 ### Layer attribution, The Lost Age (% of frame changed when that layer is hidden)
 
+**Read "The affine limit" below before trusting the field, battle or world-map (L) rows:
+those three scenes are mode 1 or 2, and the render used to measure them is not the one a
+player sees. The menu, shop and overworld-map (R) rows are exact.**
+
 | scene | BG0 | BG1 | BG2 | BG3 |
 |---|---|---|---|---|
 | field | 0.0 | 0.0 | 12.9 | **86.4** |
@@ -343,66 +347,97 @@ off-screen rather than disabling them — a field frame has 126 entries at exact
 
 ### Bare raster versus what a player sees — settled
 
-Every table above was taken by running the binary directly, with no launcher. A
+Every Lost Age table above was taken by running the binary directly, with no launcher. A
 launcher session sets `GSR_GPU_FIELD_ONLY=1`, which switches the console compositor off
-and lets the graphics card draw instead, so for a year the open question was whether
-those numbers describe the screen or only the raster.
+and lets the graphics card draw instead, so the open question was whether those numbers
+describe the screen or only the raster.
 
-**On a screen the card barely touches, they are the same picture, byte for byte.**
-Measured on The Broken Seal's name entry with the full `add_common_environment()` set:
-baseline and every per-layer and per-priority capture has an identical MD5 in both modes.
-Hiding anything makes the card stand down (that is the 15d8794 / 2026-12-01 fix), so the
-console's own raster is what reaches the screen. With *nothing* hidden the two differ by
-4.08% — the card's rendering against the console's — but that is exactly the case where no
-layer is being attributed.
+**While suppression is active they are the same picture.** Measured across six Broken Seal
+scenes, ten captures each, with the full `add_common_environment()` set: five of the six
+are byte-identical in both modes, every capture. Hiding anything makes the card stand down
+(15d8794 / 2026-12-01), so the console's own raster is what reaches the screen.
 
-**Do not generalise that to scenes the card actually renders.** On The Broken Seal's world
-map, standing the card down produces a **torn, non-deterministic** picture: hiding BG0
-twice gives two frames 81.69% different from each other, while nothing-hidden is
-reproducible to a 0.21% noise floor. The world map is what the card exists for (per-row
-affine, `world_rows_mixed` / `ShutterRows`), and the console compositor cannot stand in for
-it. Hiding a layer there is not usable as it stands — see
-`notes/2026-12-01-tbs-layers.md` §3b, which names the experiment that decides whether the
-fault is the hand-back or the compositor.
+The exception is the **mode-2 overworld**, which differs by up to 94.17% — and for the
+reason in the next heading, neither of its two numbers is authoritative.
 
-### The Broken Seal — measured 2026-12-01, and mostly blocked
+### The affine limit — read this before trusting any field-scene row
 
-TBS gets the same two edits as The Lost Age and they are verified on the Thor: F1 > Video
-> Layers now changes the picture in a launcher session, both ways, with no magenta.
+**Hiding a layer only works through `ppu.render()`, the frame-at-once compositor, and that
+path cannot reproduce a scene whose affine registers change per scanline.** Ordinary play
+never uses it: `present_first()` serves the latched framebuffer the *per-scanline*
+rasteriser built. A savestate carries that latch, so it carries the exact frame that was on
+screen — and comparing it against a forced live render measures the gap:
 
-The sweep is **deferred, waiting on TBS savestates**. Nothing a scripted session can
-inject moves the intro's "Name the other characters?" prompt (four buttons at frame 3000,
-four held/tapped patterns for 6 000 frames each under the launcher environment, and
-24 000 frames of the engine's own masher track all give byte-identical frames) — but a
-controller moves it immediately. **Savestates for this project are made by hand**, which
-is where `work/states/tla.state1..7` came from; see "Savestates are made by hand" in §5.
-Field, menu, shop, battle and world map are unmeasured, not unreachable.
+| scene | mode | saved frame vs forced live render |
+|---|---|---|
+| TLA menu / shop / overworld map (R) | 0 | identical (shop 0.35%) |
+| TBS town / map screen | 0 | identical |
+| TLA battle | 1 | **62.59%** |
+| TLA field | 2 | **84.91%** |
+| TBS overworld | 2 | **85.67%** |
+| TLA world map (L) | 2 | **89.31%** |
 
-What the two reachable scenes give, in **both** modes, with identical numbers:
+It does not settle: +1 to +600 frames of running first gives 85.67 → 89.66%.
 
-| scene | mode | BG0 | BG1 | BG2 | BG3 | sprites |
+So the sweep is internally consistent (baseline and hidden runs render the same way, and
+the mode-2 sanity check still passes), but the picture it attributes is the real one only
+for **mode-0** scenes. The mode-1 and mode-2 rows in *both* games — TLA's **field, battle
+and world map (L)** above, and TBS's overworld and battle below — are approximations.
+Within such a scene a *regular* layer is still drawn correctly, so TLA's battle BG0 = 12.6%
+(the UI) is likely sound while an affine layer's own number is not.
+
+The practical consequence: **hiding a background layer on a field, overworld or
+battle-backdrop scene cannot currently give a correct picture in either game.** Menus,
+shops and map screens are unaffected, which is most of what Tier 3 wants. The fix is
+suppression inside the scanline path rather than in `ppu.render()`.
+
+### The Broken Seal — measured 2026-12-01
+
+Savestates `work/states/tbs.state1..6`, made by hand (§5). Measured bare; every row is
+byte-identical under launcher conditions except the overworld.
+
+| scene | mode | windows | BG0 | BG1 | BG2 | BG3 |
 |---|---|---|---|---|---|---|
-| name entry | 0 | **33.5** | 0.0 | 0.0 | 0.0 | 3.62, all priority 0 (6 on screen) |
-| intro prompt | 0 | 0.0 | 0.0 | 0.0 | 0.0 | none on screen |
+| overworld | 2 | — | 0.0 | 0.0 | 56.5 | 39.2 |
+| overworld + menu | 0 | — | 15.3 | **74.1** | 0.0 | 0.0 |
+| town | 0 | — | 0.0 | 4.1 | 24.2 | **64.5** |
+| shop | 0 | — | **58.3** | 2.7 | 10.6 | 21.0 |
+| battle | 1 | **win0+win1** | 10.6 | 0.0 | 68.7 | 0.0 |
+| map screen | 0 | — | 0.0 | **98.6** | 0.0 | 0.0 |
 
-- Both scenes are `DISPCNT 0x1540`: BG0 (prio 0) and BG2 (prio 1, 256-colour) enabled,
-  BG1 and BG3 off, **no hardware windows**.
-- **BG0 alone carries the name entry**, and hiding priority 0 is byte-identical to hiding
-  every sprite — so as far as one scene can show it, TBS agrees with The Lost Age that
-  **priority 0 is the interface**.
-- **BG2 is occluded, not empty.** Hiding BG2 alone changes nothing, but hiding BG0 reveals
-  the Golden Sun logo on BG2 underneath. Subtraction cannot tell "no content" from
-  "content behind something opaque".
-- **TBS parks unused sprites at exactly (192,192)**, the same as The Lost Age — 122 of 128
-  entries on the name entry, none disabled. The census caveat carries over unchanged.
-- The intro prompt is immune to hiding *everything* at once while `[layers] first consult`
-  confirms the renderer saw the flags. The game is also wedged on that screen; treat the
-  row as an artefact rather than a scene.
+| scene | on screen | prio 0 | prio 1 | prio 2 |
+|---|---|---|---|---|
+| overworld | 4 | — | — | party (3.70) |
+| overworld + menu | 8 | menu (6.45) | — | party (3.70) |
+| town | 5 | — | — | actors (2.29) |
+| shop | 22 | UI (7.00) | — | actor (0.66) |
+| battle | 4 | cursor (0.18) | — | battlers (6.18) |
+| map screen | 12 | label (0.95) | marker (0.48) | — |
 
-`thor/notes/2026-12-01-tbs-layers.md` has the method, the before/after, and the three
-tooling traps that cost the most time.
+**What carries over:**
 
----
+- **Priority 0 is the interface in both games**, in every scene that has one, and nothing
+  else ever occupies it. `GBARECOMP_HIDE_OBJ_PRIO=0` is a general "hide the sprite-drawn
+  UI" switch for the pair.
+- **The map screen is the same construction as TLA's R-map, to the decimal**: `DISPCNT
+  0x1340`, BG1 256-colour owning **98.6%** against TLA's 98.6%, label at priority 0 (0.95
+  vs 0.93), marker at priority 1 (0.48 vs 0.49). `tla_flat_map.h`'s documentation is worth
+  trying verbatim on TBS.
+- **Battle matches in structure** and is the only scene in either game using both hardware
+  windows. **The shop is the holdout in both**, spread across all four layers.
+- **TBS parks unused sprites at exactly (192,192)**, same as TLA — the census caveat
+  carries over unchanged.
+
+**What does not:** TLA's in-game menu is **BG0 at 93.0%**; TBS's overworld menu is **BG1 at
+74.1%**. The layer conventions are not shared. (Caveat: TBS slot 2 is the menu opened on
+the overworld, not the in-town main menu TLA slot 2 captured; the in-town menu is
+unmeasured.)
+
+**Scene equivalence:** TBS has no second map screen, so its single map screen corresponds
+to TLA's **R-map**. Its "overworld" shares the mode-2 configuration of TLA's **field** and
+**world map (L)**. "Town" is a second TBS field scene with no counterpart in the TLA set.
+
+`thor/notes/2026-12-01-tbs-layers.md` has the method and the before/after.
 
 ## 7. Rules that are not negotiable
 

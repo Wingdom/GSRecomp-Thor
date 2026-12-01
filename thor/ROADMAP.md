@@ -105,28 +105,31 @@ hidden up top.
       Only 12.6% of the frame, so the fight stays clean.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
-- [~] **Verify on The Broken Seal** — the suppression fix is verified on the
-      Thor. The **sweep is waiting on savestates**: no scripted input moves
-      TBS's intro prompt, though a controller passes it at once, so a session
-      cannot play the game to the scenes. Savestates for this project are
-      made by hand (README §5, "Savestates are made by hand") — that is where
-      `work/states/tla.state1..7` came from. The two scenes that do exist
-      agree with The Lost Age on both conventions: BG0 carries the interface,
-      priority 0 is the interface, sprites park at exactly (192,192).
-- [ ] **Decide what to do about field scenes.** Hiding a layer on a scene the
-      graphics card renders (world map, field) hands back a torn picture, so
-      the card standing down is not enough there. First experiment, as soon
-      as a world-map savestate exists: capture it bare and under the launcher
-      with the same layer hidden. Bare clean + launcher torn means the
-      hand-back is at fault; both torn means the console compositor cannot
-      draw the scene and suppression has to happen inside the card instead.
-      This gates "Menu -> bottom" far less than it gates anything field-like.
-- [ ] **Make TBS savestates**, one per scene, matching the TLA set as closely
-      as the game allows: field, in-game menu, shop, battle, world map. Say
-      where a scene has no equivalent rather than forcing one — TBS has no
-      second world map in the same sense. `GBARECOMP_STATE_BASE=work/states/tbs`,
-      then `Shift+F2`..`Shift+F10`. Everything else for the sweep is built
-      and tested; this is the only missing input.
+- [x] **Verify on The Broken Seal** — done. Fix verified on the Thor; six
+      scenes swept in both rendering modes from the owner's savestates
+      (`work/states/tbs.state1..6`). **Priority 0 is the interface in both
+      games**, and TBS's map screen is TLA's R-map to the decimal (`DISPCNT
+      0x1340`, BG1 98.6% vs 98.6%, label prio 0, marker prio 1) — so
+      `tla_flat_map.h` is worth trying verbatim on TBS. Battle matches in
+      structure and is still the only scene using both hardware windows; the
+      shop is the holdout in both. **The menu does not carry over**: TLA's is
+      BG0 at 93.0%, TBS's overworld menu is BG1 at 74.1%. Sprites park at
+      (192,192) in both. See `thor/notes/2026-12-01-tbs-layers.md`.
+- [ ] **Suppress inside the scanline path.** The highest-value engine item,
+      and it gates every field-like scene. `hide_bg_layer()` is only consulted
+      by `ppu.render()`, the frame-at-once compositor — but ordinary play
+      presents the latched framebuffer the *per-scanline* rasteriser built,
+      and the two cannot agree on a scene whose affine registers change per
+      scanline. Measured: the saved frame and a forced live render differ by
+      62-89% on every mode-1 and mode-2 scene in both games, and it does not
+      settle with time. So hiding a layer on a field, overworld or
+      battle-backdrop scene cannot currently give a correct picture, and the
+      mode-1/2 rows in README §6 are approximations for the same reason.
+      Moving suppression into `render_scanline` fixes the feature and the
+      measurement together. Menus, shops and map screens are unaffected.
+- [ ] **Measure TBS's in-town main menu.** Slot 2 is the menu opened on the
+      overworld, so "the menu moved from BG0 to BG1 between the games" is
+      suggestive rather than settled. One more savestate decides it.
 
 ## Tier 4 — touch input (writes back into the game)
 
