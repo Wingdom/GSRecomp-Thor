@@ -337,15 +337,22 @@ launcher session sets `GSR_GPU_FIELD_ONLY=1`, which switches the console composi
 and lets the graphics card draw instead, so for a year the open question was whether
 those numbers describe the screen or only the raster.
 
-**While suppression is active they are the same picture, byte for byte.** Measured on The
-Broken Seal with the full `add_common_environment()` set: baseline and every per-layer and
-per-priority capture has an identical MD5 in both modes. Hiding anything makes the card
-stand down (that is the 15d8794 / 2026-12-01 fix), so the console's own raster is what
-reaches the screen. **The Lost Age tables above therefore stand as measurements of what a
-player sees once a switch is on.**
+**On a screen the card barely touches, they are the same picture, byte for byte.**
+Measured on The Broken Seal's name entry with the full `add_common_environment()` set:
+baseline and every per-layer and per-priority capture has an identical MD5 in both modes.
+Hiding anything makes the card stand down (that is the 15d8794 / 2026-12-01 fix), so the
+console's own raster is what reaches the screen. With *nothing* hidden the two differ by
+4.08% — the card's rendering against the console's — but that is exactly the case where no
+layer is being attributed.
 
-With *nothing* hidden the two differ by 4.08% on the same scene — the card's rendering
-against the console's — but that is exactly the case where no layer is being attributed.
+**Do not generalise that to scenes the card actually renders.** On The Broken Seal's world
+map, standing the card down produces a **torn, non-deterministic** picture: hiding BG0
+twice gives two frames 81.69% different from each other, while nothing-hidden is
+reproducible to a 0.21% noise floor. The world map is what the card exists for (per-row
+affine, `world_rows_mixed` / `ShutterRows`), and the console compositor cannot stand in for
+it. Hiding a layer there is not usable as it stands — see
+`notes/2026-12-01-tbs-layers.md` §3b, which names the experiment that decides whether the
+fault is the hand-back or the compositor.
 
 ### The Broken Seal — measured 2026-12-01, and mostly blocked
 

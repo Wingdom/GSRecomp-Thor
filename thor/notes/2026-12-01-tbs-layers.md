@@ -194,6 +194,55 @@ That is the fix working in both directions on a real launcher session, and
 from a variable. The device menu reopened straight onto the Layers page, as
 15d8794's note said it would — it remembers the Video *section*.
 
+## 3b. The world map on the Thor — the fix works and the picture does not
+
+With the owner's session live on the TBS world map, every switch on the Layers
+page was toggled in turn and the top screen captured (`adb exec-out screencap`,
+cropped to the guest picture, diffed). The fix behaves exactly as designed —
+and the result is still not usable on this scene.
+
+| capture | vs the card's picture |
+|---|---|
+| nothing hidden, twice | **0.21%** (the noise floor: idle animation) |
+| hide BG0 | 89.40% |
+| hide BG1 | 90.51% |
+| hide BG2 | 92.29% |
+| hide BG3 | 93.76% |
+| hide priority-0 sprites | 89.59% |
+| hide priority-1 sprites | 87.29% |
+| everything unticked again | **0.00%** |
+
+Every switch changes about 90% of the screen, which cannot be four layers each
+owning 90%. **Hiding BG0 twice gives two pictures 81.69% different from each
+other.** Nothing hidden is reproducible to the noise floor; anything hidden is
+not reproducible at all.
+
+Looking at the frames says why: above the midline the scene is intact, below it
+the rows are **torn** — bands of displaced scanlines that differ every frame.
+The console compositor cannot render this scene. The world map is the case the
+card exists for (per-row affine, `world_rows_mixed` / `ShutterRows` in
+`gpu_field_present_override`), and when the card stands down the console's
+raster is not an equivalent substitute for it.
+
+So the fix is mechanically right — the card does stand down, the console does
+take over, no magenta anywhere — and on this scene the picture it hands back is
+broken. **Hiding a layer on the TBS world map is not usable as it stands.**
+
+### This qualifies section 2
+
+Section 2's "launcher and bare are byte-identical while suppression is active"
+was measured on the **name entry**, where the card contributes only 4.08% —
+a screen it barely touches. The world map is the opposite: the card is doing
+the work, and the console raster behind it is torn. The claim stands for what
+it was measured on and must not be generalised to scenes the card renders.
+
+**The question the savestates will settle**, and the first thing to run when
+they exist: capture the world map bare and under the launcher with the same
+layer hidden. If bare is clean and the launcher is torn, the fault is in
+handing the scene back mid-session and the fix needs more than a flag. If bare
+is torn too, the console compositor simply cannot draw this scene and the
+honest answer for field-like scenes is to suppress inside the card instead.
+
 ## 4. The diagnostics (15d8794 left this open)
 
 **Kept, with one rename.** The argument for keeping them is good and nothing

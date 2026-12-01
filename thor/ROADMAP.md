@@ -90,11 +90,14 @@ hidden up top.
       nothing is. The Broken Seal's edits landed 2026-12-01, measured before
       and after (hiding BG0 under launcher conditions: identical before,
       33.5% after) and verified on the device both ways with no magenta.
-      **The raster-versus-screen question is settled:** while suppression is
-      active the launcher and bare pictures are byte-identical, so the
-      existing Lost Age tables describe what a player sees. With nothing
-      hidden they differ by 4.08%, which is the case where nothing is being
-      attributed. See `thor/notes/2026-12-01-tbs-layers.md`.
+      **The raster-versus-screen question is settled for UI scenes:** on a
+      screen the card barely touches, launcher and bare are byte-identical
+      while suppression is active, so the Lost Age menu/battle/shop tables
+      describe what a player sees. **It is not settled for field scenes** —
+      on TBS's world map, standing the card down yields a torn,
+      non-deterministic picture (hiding BG0 twice differs from itself by
+      81.69%), because that is the scene the card exists to render.
+      See `thor/notes/2026-12-01-tbs-layers.md`.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons).
@@ -110,6 +113,14 @@ hidden up top.
       `work/states/tla.state1..7` came from. The two scenes that do exist
       agree with The Lost Age on both conventions: BG0 carries the interface,
       priority 0 is the interface, sprites park at exactly (192,192).
+- [ ] **Decide what to do about field scenes.** Hiding a layer on a scene the
+      graphics card renders (world map, field) hands back a torn picture, so
+      the card standing down is not enough there. First experiment, as soon
+      as a world-map savestate exists: capture it bare and under the launcher
+      with the same layer hidden. Bare clean + launcher torn means the
+      hand-back is at fault; both torn means the console compositor cannot
+      draw the scene and suppression has to happen inside the card instead.
+      This gates "Menu -> bottom" far less than it gates anything field-like.
 - [ ] **Make TBS savestates**, one per scene, matching the TLA set as closely
       as the game allows: field, in-game menu, shop, battle, world map. Say
       where a scene has no equivalent rather than forcing one — TBS has no
