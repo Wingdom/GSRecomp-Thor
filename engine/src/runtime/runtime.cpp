@@ -2255,6 +2255,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         framedump_start = std::strtoull(e, nullptr, 0);
     if (const char* e = std::getenv("GBARECOMP_FRAMEDUMP_COUNT"))
         framedump_max = std::atoi(e);
+    // GBARECOMP_STATE_OUT / _AT: see the write site beside the framedump.
+    const char* state_out = std::getenv("GBARECOMP_STATE_OUT");
+    uint64_t state_at_frame = 0;
+    bool state_written = false;
+    if (const char* e = std::getenv("GBARECOMP_STATE_AT"))
+        state_at_frame = std::strtoull(e, nullptr, 0);
     // ── HP-002 frame-phase ring ─────────────────────────────────────────
     // An always-on ring that records, for every presented frame, where the
     // wall time went between two consecutive presents:
@@ -3857,6 +3863,41 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                             }
                     }
                     if (++framedump_written >= framedump_max) host_quit = true;
+                }
+                // GBARECOMP_STATE_OUT=<path> with GBARECOMP_STATE_AT=<frame>:
+                // write one savestate at that presented guest frame, then
+                // stop. The same shape as GBARECOMP_WINDOW_SHOT / _AT, and
+                // the counterpart of GBARECOMP_FRAMEDUMP_* -- placed after it
+                // so one run can record both the picture and the state that
+                // produced it.
+                //
+                // Why it exists: savestates could only be written from the
+                // keyboard (ev.save_slot above), which a scripted measurement
+                // run has no way to press, and the --tcp control channel
+                // cannot stand in because its game thread never installs the
+                // present hooks a game-side runner needs. The Broken Seal has
+                // no battery save and no savestates at all, so the per-scene
+                // sweep in thor/README.md section 6 had no starting points
+                // until this existed. Pairs with GBARECOMP_INPUT_REPLAY,
+                // which supplies the deterministic input.
+                //
+                // This is the same call pump_host_input() makes from this
+                // very hook for a hotkey save, so it is no less safe a point.
+                if (state_out && *state_out && !state_written &&
+                    frame >= state_at_frame) {
+                    state_written = true;
+                    std::string e;
+                    if (do_savestate_save(state_out, e)) {
+                        std::fprintf(stderr,
+                                     "[state] wrote \"%s\" at frame %llu\n",
+                                     state_out,
+                                     static_cast<unsigned long long>(frame));
+                    } else {
+                        std::fprintf(stderr,
+                                     "[state] could not write \"%s\": %s\n",
+                                     state_out, e.c_str());
+                    }
+                    host_quit = true;
                 }
                 const uint64_t fp_t2 = FramePhaseRing::now_ns();
                 const uint64_t fp_t3 = FramePhaseRing::now_ns();

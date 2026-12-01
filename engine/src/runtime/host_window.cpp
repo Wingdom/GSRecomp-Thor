@@ -4260,9 +4260,11 @@ HostWindow::Events HostWindow::pump() {
                 gba::g_hide_obj_prio = prio;
                 // One line per deliberate change, so a report of "the layer
                 // did not disappear" can be told apart at a glance: this line
-                // present and [hide-bg] absent means the renderer never saw
-                // it; both present means the picture came from somewhere
-                // other than the console's own raster.
+                // present and "[layers] first consult" absent means the
+                // renderer never saw it; both present means the picture came
+                // from somewhere other than the console's own raster. All
+                // three diagnostics share the [layers] tag so one grep finds
+                // the set and the gaps in it.
                 std::fprintf(stderr,
                              "[layers] applied bg0=%d bg1=%d bg2=%d bg3=%d "
                              "obj=%d prio=0x%x\n",

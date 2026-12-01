@@ -630,7 +630,7 @@ bool hide_bg_layer(uint32_t layer) {
         announced = true;
         const char* value = std::getenv("GBARECOMP_HIDE_BG");
         std::fprintf(stderr,
-                     "[hide-bg] first consult: env=\"%s\" "
+                     "[layers] first consult: env=\"%s\" "
                      "bg0=%d bg1=%d bg2=%d bg3=%d obj=%d prio=0x%x\n",
                      value ? value : "", static_cast<int>(g_hide_bg0),
                      static_cast<int>(g_hide_bg1),
