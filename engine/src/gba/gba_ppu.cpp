@@ -196,6 +196,10 @@ void GbaPpu::deserialize(gbarecomp::debug::SnapshotReader& r) {
     line_io_valid_.fill(false);
     latched_native_line_io_valid_.fill(false);
     latched_native_affine_line_ref_valid_.fill(false);
+    // The snapshot carries latched_fb_ and has_latched_fb_ but not what it
+    // was drawn with, so a restored latch must never claim to match the
+    // suppression in force now.
+    latched_fb_hide_state_ = kLatchHideUnknown;
     wide_margin_diagnostics_ = {};
     wide_margin_diagnostics_callback_ = nullptr;
     wide_margin_diagnostics_active_ = false;
@@ -234,6 +238,7 @@ void GbaPpu::reset() {
     vcount_ = 0;
     frame_count_ = 0;
     has_latched_fb_ = false;
+    latched_fb_hide_state_ = kLatchHideUnknown;
     has_latched_native_state_ = false;
     affine_ref_valid_ = false;
     affine_line_ref_valid_.fill(false);
@@ -2463,6 +2468,43 @@ void GbaPpu::render_captured_scene(uint8_t* rgb,
     }
 }
 
+// GoldenSunRecomp edit. See the header for why the latch is worth keeping.
+namespace {
+// Everything hide_bg_layer() and the OBJ gates consult, in one word.
+uint32_t hide_state_now() {
+    return (g_hide_bg0 ? 1u : 0u) | (g_hide_bg1 ? 2u : 0u) |
+           (g_hide_bg2 ? 4u : 0u) | (g_hide_bg3 ? 8u : 0u) |
+           (g_hide_obj ? 16u : 0u) |
+           ((g_hide_obj_prio & 0xFu) << 5);
+}
+}  // namespace
+
+bool GbaPpu::latched_framebuffer_matches_suppression() const {
+    return has_latched_fb_ && latched_fb_hide_state_ == hide_state_now();
+}
+
+bool GbaPpu::render_current_lines(uint8_t* rgb,
+                                  const uint8_t* vram,
+                                  const uint8_t* oam,
+                                  const uint8_t* pal) const {
+    if (!rgb || !vram || !oam || !pal) return false;
+    // The expanded view's margin rows are render()'s own work; this path
+    // only reproduces the authentic 160.
+    if (view_expanded()) return false;
+    for (uint32_t y = 0; y < kScreenHeight; ++y) {
+        if (!line_io_valid_[y] || !affine_line_ref_valid_[y]) return false;
+    }
+    for (uint32_t y = 0; y < kScreenHeight; ++y) {
+        const uint8_t* io = line_io_[y].data();
+        const uint16_t dispcnt = static_cast<uint16_t>(
+            io[0] | (static_cast<uint16_t>(io[1]) << 8));
+        render_scanline_internal(rgb, y, dispcnt, io, vram, oam, pal,
+                                 kScreenWidth, kScreenHeight,
+                                 &affine_line_ref_[y][0][0]);
+    }
+    return true;
+}
+
 void GbaPpu::render_scanline(uint32_t y,
                              uint16_t dispcnt,
                              const uint8_t* io,
@@ -2583,6 +2625,7 @@ void GbaPpu::latch_framebuffer(uint16_t dispcnt,
     render(latched_fb_.data(), dispcnt, io, vram, oam, pal);
     latch_native_scene_state(dispcnt, io, vram, oam, pal);
     has_latched_fb_ = true;
+    latched_fb_hide_state_ = hide_state_now();
 }
 
 void GbaPpu::mark_framebuffer_latched() {
@@ -2598,6 +2641,9 @@ void GbaPpu::mark_framebuffer_latched() {
         }
     }
     has_latched_fb_ = true;
+    // The 160 rows were drawn by render_scanline(), which consults
+    // hide_bg_layer(); record what they were drawn with.
+    latched_fb_hide_state_ = hide_state_now();
     if (wide_margin_diagnostics_active_ &&
         wide_margin_diagnostics_callback_ != nullptr) {
         wide_margin_diagnostics_callback_(wide_margin_diagnostics_);
