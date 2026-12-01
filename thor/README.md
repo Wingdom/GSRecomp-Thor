@@ -29,12 +29,12 @@ Measurements and method: [thor/notes/](notes/).
   screen rather than only the map screen. The GBA can only ever show 256×192 of that
   map, so this is something the hardware cannot do.
 - **Layer and sprite attribution is measured** for six scenes of The Lost Age.
-- **Per-BG and per-sprite-priority suppression exists in the engine** — desktop only;
-  it is still env-var gated and therefore unreachable on Android.
+- **Per-BG and per-sprite-priority suppression works on the device**, for both games,
+  through F1 > Video > Layers.
 
-Known-wrong or unfinished: the map's palette is wrong until the player opens the
-in-game map once; there is no player marker; everything except the map is missing;
-suppression cannot be reached on device.
+Known-wrong or unfinished: everything except the map is missing from the bottom
+screen; **The Broken Seal cannot be played past its opening naming ceremony**, so every
+in-game measurement is The Lost Age's (see §6).
 
 ---
 
@@ -221,8 +221,27 @@ GBARECOMP_HIDE_OBJ=1        suppress every sprite
 GBARECOMP_HIDE_OBJ_PRIO=0   suppress sprites by OBJ priority
 GSR_MAP_PANEL=<dir>         dump the composed panel as PNG
 GBARECOMP_FRAMEDUMP_DIR=<dir> GBARECOMP_FRAMEDUMP_START=2 GBARECOMP_FRAMEDUMP_COUNT=1
+GBARECOMP_STATE_OUT=<path> GBARECOMP_STATE_AT=<frame>   write one savestate, then stop
+GBARECOMP_INPUT_REPLAY=<trace>   frame-indexed KEYINPUT, "<frame>,0x3ff" per line
 --load-state <path>         load a savestate
 ```
+
+`GBARECOMP_STATE_OUT` / `_AT` and `GBARECOMP_INPUT_REPLAY` are how a game with no
+savestates gets one: savestates are otherwise only writable from the keyboard, which a
+scripted run cannot press. Three traps, each of which cost real time (details in
+`notes/2026-12-01-tbs-layers.md`):
+
+- **`--tcp` cannot drive a game.** Its game thread only calls `step_frame()`; the present
+  hooks are installed after the TCP block returns, so a game-side runner never runs and
+  the game stalls on the first screen the runner takes part in. It is still the right
+  tool for *observation* (`read_oam`, `read_io`, `screenshot`).
+- **The TCP `screenshot` renders from the PPU only**, so it cannot show a runner-painted
+  screen. Capture with `GBARECOMP_FRAMEDUMP_DIR`, which writes `live_fb` after the
+  present override — what actually reaches the screen.
+- **A savestate is not automatically restorable.** On TBS, one saved on a stable screen
+  round-trips perfectly while one saved mid-dialogue restores into a wedge that looks
+  like a plausible screen. **Compare a reload against the direct run at the same frame
+  before trusting a new savestate.**
 
 **THE BASELINE TRAP.** For a no-suppression baseline pass `GBARECOMP_HIDE_BG=off`, never
 an empty value. A savestate restores a *latched framebuffer*, and `present_first()` serves
@@ -291,7 +310,60 @@ off-screen rather than disabling them — a field frame has 126 entries at exact
   believes its menu is on screen and still takes D-pad and A for it.
 - **The shop is the holdout**: no single BG layer owns it, though its sprites are cleanly
   priority 0.
-- Everything above is **The Lost Age only**. TBS builds now; do not assume it carries over.
+
+### Bare raster versus what a player sees — settled
+
+Every table above was taken by running the binary directly, with no launcher. A
+launcher session sets `GSR_GPU_FIELD_ONLY=1`, which switches the console compositor off
+and lets the graphics card draw instead, so for a year the open question was whether
+those numbers describe the screen or only the raster.
+
+**While suppression is active they are the same picture, byte for byte.** Measured on The
+Broken Seal with the full `add_common_environment()` set: baseline and every per-layer and
+per-priority capture has an identical MD5 in both modes. Hiding anything makes the card
+stand down (that is the 15d8794 / 2026-12-01 fix), so the console's own raster is what
+reaches the screen. **The Lost Age tables above therefore stand as measurements of what a
+player sees once a switch is on.**
+
+With *nothing* hidden the two differ by 4.08% on the same scene — the card's rendering
+against the console's — but that is exactly the case where no layer is being attributed.
+
+### The Broken Seal — measured 2026-12-01, and mostly blocked
+
+TBS gets the same two edits as The Lost Age and they are verified on the Thor: F1 > Video
+> Layers now changes the picture in a launcher session, both ways, with no magenta.
+
+The sweep could not be completed. **The TBS build cannot be played past the opening
+naming ceremony** — the "Name the other characters?" prompt never becomes interactive
+(A, B, Start and Down at frame 3000 give four byte-identical frames; 24 000 frames of the
+engine's own masher track change nothing; the guest idles at one SWI per frame with no
+dispatch misses). Field, menu, shop, battle and world map are unreachable, and there is no
+TBS battery save to skip the intro with. The likely cause is §3's caveat — `gs_build.sh`
+does not replicate `gs.ps1`'s recompile gates — and it is not confirmed.
+
+What the two reachable scenes give, in **both** modes, with identical numbers:
+
+| scene | mode | BG0 | BG1 | BG2 | BG3 | sprites |
+|---|---|---|---|---|---|---|
+| name entry | 0 | **33.5** | 0.0 | 0.0 | 0.0 | 3.62, all priority 0 (6 on screen) |
+| intro prompt | 0 | 0.0 | 0.0 | 0.0 | 0.0 | none on screen |
+
+- Both scenes are `DISPCNT 0x1540`: BG0 (prio 0) and BG2 (prio 1, 256-colour) enabled,
+  BG1 and BG3 off, **no hardware windows**.
+- **BG0 alone carries the name entry**, and hiding priority 0 is byte-identical to hiding
+  every sprite — so as far as one scene can show it, TBS agrees with The Lost Age that
+  **priority 0 is the interface**.
+- **BG2 is occluded, not empty.** Hiding BG2 alone changes nothing, but hiding BG0 reveals
+  the Golden Sun logo on BG2 underneath. Subtraction cannot tell "no content" from
+  "content behind something opaque".
+- **TBS parks unused sprites at exactly (192,192)**, the same as The Lost Age — 122 of 128
+  entries on the name entry, none disabled. The census caveat carries over unchanged.
+- The intro prompt is immune to hiding *everything* at once while `[layers] first consult`
+  confirms the renderer saw the flags. The game is also wedged on that screen; treat the
+  row as an artefact rather than a scene.
+
+`thor/notes/2026-12-01-tbs-layers.md` has the method, the before/after, and the three
+tooling traps that cost the most time.
 
 ---
 

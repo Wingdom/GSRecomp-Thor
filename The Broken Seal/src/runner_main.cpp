@@ -7393,14 +7393,29 @@ void gpu_field_capture_hook() {
     // holds the PPU, and it costs one bool test per frame afterwards. The
     // per-row register recording in render_scanline is NOT affected -- the
     // capture below depends on it.
+    //
+    // But that compositor is the only thing the layer and sprite switches act
+    // on (gba_ppu.h g_hide_bg0..3, g_hide_obj, g_hide_obj_prio), and every
+    // launcher-started session runs with GSR_GPU_FIELD_ONLY=1
+    // (launcher/session_environment.h). So with the card switched on for good,
+    // F1 > Video > Layers set the flags and nothing on screen ever changed --
+    // measured on The Lost Age and fixed there in 15d8794; this is the same
+    // fix for The Broken Seal.
+    //
+    // The card therefore yields while anything is being hidden: the
+    // compositor comes back, and gpu_field_present_override() declines the
+    // frame so the console's picture is what reaches the screen. It costs the
+    // card's speed for exactly as long as a switch the player turned on
+    // deliberately is on, and gives it back the moment they turn it off.
     if (gpu_field_only_enabled()) {
-        static bool applied = false;
-        if (!applied) {
-            applied = true;
-            ppu->set_native_raster_enabled(false);
-            std::fprintf(stderr,
-                "[gsr] console compositor off: the graphics card draws every "
-                "frame, refused frames go magenta\n");
+        const bool want_console = gba::hide_suppression_requested();
+        if (ppu->native_raster_enabled() != want_console) {
+            ppu->set_native_raster_enabled(want_console);
+            std::fprintf(stderr, want_console
+                ? "[gsr] console compositor on: a layer or sprite group is "
+                  "hidden, so the card stands down\n"
+                : "[gsr] console compositor off: the graphics card draws every "
+                  "frame, refused frames go magenta\n");
         }
     }
 
@@ -7665,6 +7680,18 @@ bool gpu_field_present_override(std::uint8_t* rgb, std::uint32_t width,
                                 std::shared_ptr<const gsr::GpuFieldCapture> held = nullptr) {
     gbarecomp::gpu_present_withdraw();
     if (!gpu_field_enabled()) { g_gpu_readback.invalidate(); return false; }
+    // Hiding a layer or a sprite group is a console-compositor effect; see
+    // gpu_field_capture_hook(), which has just put that compositor back on.
+    // Decline the frame so its picture is the one presented.
+    //
+    // Plainly false, NOT through gpu_field_paint_refused() below: this is not
+    // a refusal to be reported, it is the card standing aside, and painting
+    // the frame magenta would turn every hidden layer into a magenta screen.
+    // Hence also the position -- ahead of every paint_refused() branch.
+    if (gba::hide_suppression_requested()) {
+        g_gpu_readback.invalidate();
+        return false;
+    }
     if (!held && !gpu_field_capture_valid()) {
         g_gpu_readback.invalidate();
         if (gpu_field_only_enabled())

@@ -20,9 +20,11 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
 - [x] Panel owns display 1 from inside the game's APK, survives process handoff
 - [x] Native snapshot → JNI → `Bitmap`, live on device
 - [x] Whole 512×384 world map on the bottom screen at 2×
-- [x] Per-BG and per-sprite-priority suppression in the engine (desktop only)
+- [x] Per-BG and per-sprite-priority suppression, reachable on the device in
+      both games (F1 > Video > Layers)
 - [x] Layer map measured: menu = BG0 (93%), battle UI = BG0, R-map = BG1
-      (98.6%), shop spread across all four, field = BG3 + BG2
+      (98.6%), shop spread across all four, field = BG3 + BG2 — and
+      confirmed to describe the player's screen, not just the raster
 - [x] Sprite priority measured: 0 = interface, 1 = map marker, 2 = actors,
       3 = scenery — in all six scenes
 
@@ -75,18 +77,24 @@ buys Reloaded and the nine other revisions for free.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
-The engine switches exist and are proven on desktop; none are reachable on
-Android yet, and each panel must be drawn before its layer is hidden.
+The engine switches exist and are reachable on the device in both games.
+What is left is the drawing: each panel must exist below before its layer is
+hidden up top.
 
 - [x] **Make suppression reachable on device** — F1 > Video > Layers drives
-      `g_hide_bg*`, `g_hide_obj` and `g_hide_obj_prio`, verified on the Thor.
-      **Read the note first:** every launcher session runs with
+      `g_hide_bg*`, `g_hide_obj` and `g_hide_obj_prio`, verified on the Thor
+      for **both games**. Every launcher session runs with
       `GSR_GPU_FIELD_ONLY=1`, which switches the console compositor off, and
-      the switches act on that compositor and nothing else. The Lost Age now
-      makes the card stand down while anything is hidden; **The Broken Seal
-      does not** (`src/runner_main.cpp:7400`, same two edits, untested).
-      Every layer measurement in the notes was taken without the launcher,
-      so it describes the raster, not necessarily what a player sees.
+      the switches act on that compositor and nothing else; both games now
+      make the card stand down while anything is hidden and take it back when
+      nothing is. The Broken Seal's edits landed 2026-12-01, measured before
+      and after (hiding BG0 under launcher conditions: identical before,
+      33.5% after) and verified on the device both ways with no magenta.
+      **The raster-versus-screen question is settled:** while suppression is
+      active the launcher and bare pictures are byte-identical, so the
+      existing Lost Age tables describe what a player sees. With nothing
+      hidden they differ by 4.08%, which is the case where nothing is being
+      attributed. See `thor/notes/2026-12-01-tbs-layers.md`.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons).
@@ -94,9 +102,22 @@ Android yet, and each panel must be drawn before its layer is hidden.
       Only 12.6% of the frame, so the fight stays clean.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
-- [ ] **Verify on The Broken Seal.** Every measurement so far is The Lost
-      Age. TBS builds now, so the same sweep can run; do not assume the
-      layer or priority conventions carry over.
+- [x] **Verify on The Broken Seal** — done as far as the build allows, and
+      the limit is the finding. The suppression fix is verified on the Thor.
+      The **sweep is blocked**: TBS cannot be played past its opening naming
+      ceremony, because the "Name the other characters?" prompt never becomes
+      interactive (four buttons at frame 3000 give byte-identical frames;
+      24 000 frames of the engine's masher change nothing; the guest idles at
+      one SWI per frame with no dispatch misses). Field, menu, shop, battle
+      and world map are unreachable and there is no TBS battery save.
+      The two scenes that do exist agree with The Lost Age on both
+      conventions — BG0 carries the interface, priority 0 is the interface,
+      sprites park at exactly (192,192). See the note.
+- [ ] **Unblock The Broken Seal's intro.** The one thing standing between us
+      and every remaining TBS measurement. Prime suspect: `gs_build.sh` does
+      not replicate `gs.ps1`'s recompile gates, which check that specific
+      hook call sites appear in the generated shards — read those gates and
+      check the shards for what they look for. Unconfirmed.
 
 ## Tier 4 — touch input (writes back into the game)
 
