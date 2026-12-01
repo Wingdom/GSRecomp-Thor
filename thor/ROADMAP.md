@@ -102,22 +102,20 @@ hidden up top.
       Only 12.6% of the frame, so the fight stays clean.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
-- [x] **Verify on The Broken Seal** — done as far as the build allows, and
-      the limit is the finding. The suppression fix is verified on the Thor.
-      The **sweep is blocked**: TBS cannot be played past its opening naming
-      ceremony, because the "Name the other characters?" prompt never becomes
-      interactive (four buttons at frame 3000 give byte-identical frames;
-      24 000 frames of the engine's masher change nothing; the guest idles at
-      one SWI per frame with no dispatch misses). Field, menu, shop, battle
-      and world map are unreachable and there is no TBS battery save.
-      The two scenes that do exist agree with The Lost Age on both
-      conventions — BG0 carries the interface, priority 0 is the interface,
-      sprites park at exactly (192,192). See the note.
-- [ ] **Unblock The Broken Seal's intro.** The one thing standing between us
-      and every remaining TBS measurement. Prime suspect: `gs_build.sh` does
-      not replicate `gs.ps1`'s recompile gates, which check that specific
-      hook call sites appear in the generated shards — read those gates and
-      check the shards for what they look for. Unconfirmed.
+- [~] **Verify on The Broken Seal** — the suppression fix is verified on the
+      Thor. The **sweep is waiting on savestates**: no scripted input moves
+      TBS's intro prompt, though a controller passes it at once, so a session
+      cannot play the game to the scenes. Savestates for this project are
+      made by hand (README §5, "Savestates are made by hand") — that is where
+      `work/states/tla.state1..7` came from. The two scenes that do exist
+      agree with The Lost Age on both conventions: BG0 carries the interface,
+      priority 0 is the interface, sprites park at exactly (192,192).
+- [ ] **Make TBS savestates**, one per scene, matching the TLA set as closely
+      as the game allows: field, in-game menu, shop, battle, world map. Say
+      where a scene has no equivalent rather than forcing one — TBS has no
+      second world map in the same sense. `GBARECOMP_STATE_BASE=work/states/tbs`,
+      then `Shift+F2`..`Shift+F10`. Everything else for the sweep is built
+      and tested; this is the only missing input.
 
 ## Tier 4 — touch input (writes back into the game)
 

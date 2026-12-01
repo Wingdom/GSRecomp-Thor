@@ -33,8 +33,8 @@ Measurements and method: [thor/notes/](notes/).
   through F1 > Video > Layers.
 
 Known-wrong or unfinished: everything except the map is missing from the bottom
-screen; **The Broken Seal cannot be played past its opening naming ceremony**, so every
-in-game measurement is The Lost Age's (see §6).
+screen; every in-game measurement is still The Lost Age's, because The Broken Seal has no
+savestates yet (see §5 and §6).
 
 ---
 
@@ -243,6 +243,25 @@ scripted run cannot press. Three traps, each of which cost real time (details in
   like a plausible screen. **Compare a reload against the direct run at the same frame
   before trusting a new savestate.**
 
+### Savestates are made by hand
+
+**A session like this cannot play the game.** Scripted input through
+`GBARECOMP_INPUT_REPLAY` or the `--tcp` channel drives some screens and is ignored by
+others — The Broken Seal's intro prompt takes nothing at all, from any button, in any
+pattern, over tens of thousands of frames, while a controller passes it on the first try.
+Do not read that as a broken build; it is the edge of what can be driven from a script.
+
+So the savestates come from the owner playing, which is where `work/states/tla.state1..7`
+came from. The recipe:
+
+```sh
+GBARECOMP_STATE_BASE=/var/home/wingdom/workspace/gs-dualscreen/work/states/tbs \
+  ./GoldenSunRecomp --rom "…/The Broken Seal.gba"
+```
+`Shift+F2`..`Shift+F10` write slots 1..9 as `<base>.stateN`; plain `F2`..`F10` load them.
+Launch it from a normal terminal, never from the Claude desktop terminal (§8). One
+play-through yields every scene a sweep wants.
+
 **THE BASELINE TRAP.** For a no-suppression baseline pass `GBARECOMP_HIDE_BG=off`, never
 an empty value. A savestate restores a *latched framebuffer*, and `present_first()` serves
 that latch instead of re-rendering whenever one exists and the view has not changed — so a
@@ -333,13 +352,13 @@ against the console's — but that is exactly the case where no layer is being a
 TBS gets the same two edits as The Lost Age and they are verified on the Thor: F1 > Video
 > Layers now changes the picture in a launcher session, both ways, with no magenta.
 
-The sweep could not be completed. **The TBS build cannot be played past the opening
-naming ceremony** — the "Name the other characters?" prompt never becomes interactive
-(A, B, Start and Down at frame 3000 give four byte-identical frames; 24 000 frames of the
-engine's own masher track change nothing; the guest idles at one SWI per frame with no
-dispatch misses). Field, menu, shop, battle and world map are unreachable, and there is no
-TBS battery save to skip the intro with. The likely cause is §3's caveat — `gs_build.sh`
-does not replicate `gs.ps1`'s recompile gates — and it is not confirmed.
+The sweep is **deferred, waiting on TBS savestates**. Nothing a scripted session can
+inject moves the intro's "Name the other characters?" prompt (four buttons at frame 3000,
+four held/tapped patterns for 6 000 frames each under the launcher environment, and
+24 000 frames of the engine's own masher track all give byte-identical frames) — but a
+controller moves it immediately. **Savestates for this project are made by hand**, which
+is where `work/states/tla.state1..7` came from; see "Savestates are made by hand" in §5.
+Field, menu, shop, battle and world map are unmeasured, not unreachable.
 
 What the two reachable scenes give, in **both** modes, with identical numbers:
 

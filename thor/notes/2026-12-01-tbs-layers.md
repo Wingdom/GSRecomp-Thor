@@ -4,12 +4,11 @@ Follow-up to 15d8794, which fixed layer suppression for The Lost Age and named
 three things it had not done: the same two edits for The Broken Seal, a
 decision on the three diagnostics, and the layer/sprite sweep for TBS.
 
-The first two are done. The third is **mostly blocked**, for a reason worth
-writing down carefully: the TBS desktop build cannot be played past the
-opening naming ceremony, so five of the six scenes the sweep wants do not
-exist to be measured. What *could* be measured is here, including the one
-result that matters most — whether hiding a layer under the launcher looks the
-same as hiding it bare. It does, byte for byte.
+The first two are done. The third is **deferred**: it needs TBS savestates,
+and savestates for this project are made by hand by the owner (§3). Five of
+the six scenes the sweep wants are waiting on that. What *could* be measured
+is here, including the one result that matters most — whether hiding a layer
+under the launcher looks the same as hiding it bare. It does, byte for byte.
 
 ## 1. The fix (`The Broken Seal/src/runner_main.cpp`)
 
@@ -83,32 +82,37 @@ touched.
 
 ## 3. What could be swept, and what could not
 
-### The blocker: TBS cannot be played past the naming ceremony
+### The blocker: nobody in this session can play the game
 
 A bare boot lands on Isaac's name-entry screen with the cursor on **End**.
 Pressing A confirms the name and the game moves to the one-line message window
 reading "Name each of the other heroes now, one after another." with a
-**Name the other characters? / Yes / No** prompt below.
+**Name the other characters? / Yes / No** prompt below. Nothing I could inject
+moved it:
 
-**That prompt never becomes interactive.** Measured, not assumed:
-
-- From the same savestate, a single clean press of A, B, Start or Down at
-  frame 3000 — long after the prompt is drawn — produces four **byte-identical**
-  frames at 3400.
+- A single clean press of A, B, Start or Down at frame 3000, long after the
+  prompt is drawn, gives four **byte-identical** frames at 3400.
+- A held, A tapped every 60 frames, Down-then-A every 180, and Start tapped
+  every 60, each for 6 000 frames and each under the launcher's full
+  environment: all four **byte-identical** to one another.
 - The engine's own campaign masher track, replayed for 24 000 frames
-  (6.7 minutes), leaves the same prompt on screen with the message still
-  scrolling.
-- The guest is not crashed: it executes about two dispatches per frame and
-  exactly one SWI per frame (867 records over 868 frames) — a main loop in
-  `VBlankIntrWait` with nothing to do. `dispatch_misses=0`,
-  `interpreted_insns=0`, no self-heal failures, no unmapped reads.
+  (6.7 minutes), leaves the same prompt with the message still scrolling.
 
-So field, in-game menu, shop, battle and world map are all unreachable, and
-there is no TBS battery save to skip the intro with. This is the most likely
-consequence of the caveat already in `2026-11-28`'s TBS build note: `gs.ps1`'s
-recompile step carries gates checking that specific hook call sites appear in
-the generated shards, and `scripts/gs_build.sh` does **not** replicate them.
-It is a working build, not a verified one, and this is where that shows.
+**This is not a fault in the game, and I was wrong to write that it was.** The
+owner passed the same prompt on the Thor with the controller on the first try.
+The build is fine; *scripted input is not a substitute for playing*, and the
+earlier draft of this note blamed `gs_build.sh`'s unreplicated recompile gates
+for a wall that is really just the edge of what a session like this can do.
+
+**The standing arrangement for this project is that the owner makes the
+savestates by hand.** That is where `work/states/tla.state1..7` came from —
+`GBARECOMP_STATE_BASE` set to the states directory, play to the scene, and
+`Shift+F2`..`Shift+F10` to write slots 1..9 (plain `F2`..`F10` loads them). It
+is the only route past anything that needs a human at the controls, and it is
+cheap: one play-through produces every scene the sweep wants.
+
+So field, in-game menu, shop, battle and world map are unmeasured **pending
+TBS savestates**, not unreachable.
 
 ### The two scenes that exist
 
@@ -264,16 +268,17 @@ track as a replay trace), `tbs-sweep.sh` and `diffpng.py` (the sweep).
 
 ## 6. Still unknown
 
-- **Why the TBS intro prompt never takes input.** The suspicion is the
-  unreplicated recompile gates in `gs_build.sh`; it has not been confirmed,
-  and confirming it means reading `gs.ps1`'s gates and checking the generated
-  shards for the hook call sites they look for. That is the single thing
-  blocking every remaining TBS measurement.
+- **Why no injected input moves the intro prompt**, when a controller moves it
+  immediately. Worth knowing, because it bounds what any future session can
+  drive on its own; not worth blocking on, because the hand-made savestate
+  route goes around it entirely.
 - **What draws the intro prompt**, given that suppressing all four layers and
-  every sprite leaves it untouched.
+  every sprite leaves it untouched. Likely related to the above.
 - **Whether TBS's layer and priority conventions hold in play.** One scene
-  agrees with The Lost Age on both counts. Five scenes are unmeasured and will
-  stay unmeasured until the intro can be got past.
+  agrees with The Lost Age on both counts. Five scenes are waiting on TBS
+  savestates.
 - **Why a savestate taken during the dialogue cannot be restored**, and
-  whether the same is true of in-game scenes once they are reachable. If it
-  is, the sweep needs replay traces rather than savestates throughout.
+  whether the same is true of in-game scenes. Worth re-testing on the first
+  hand-made TBS state: compare a reload against the direct run at the same
+  frame before trusting it. If in-game states round-trip, the sweep runs
+  exactly as The Lost Age's did.
