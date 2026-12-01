@@ -134,7 +134,7 @@ With *nothing* hidden the card is drawing and the pictures differ on every
 scene it touches — but that is exactly the case where no layer is being
 attributed.
 
-## 4. The limit this sweep found, which applies to both games
+## 4. The limit this sweep found — and the fix
 
 **Suppression only works through the frame-at-once render, and that render
 cannot reproduce an affine scene.**
@@ -173,30 +173,68 @@ This is also why the owner saw no artefacting while making the savestates and
 this session did: playing shows the scanline-accurate latch, and only a capture
 that forces a live render shows the other picture.
 
-### What this does and does not invalidate
+### Fixed, the same day
 
-The sweep compares a live-rendered baseline against live-rendered hidden runs,
-so it is internally consistent either way, and the mode-2 sanity check still
-passes. But the picture being attributed is only the real one for mode-0
-scenes.
+The latch was never the problem; discarding it was. `render_scanline()` already consults
+`hide_bg_layer()` while building the latch, so **the latch is both scanline-accurate and
+already suppressed**. The old code threw it away whenever anything was hidden because it
+could not tell a latch drawn with the current flags from one a savestate had restored.
 
-- **Exact**: every mode-0 row in both games — TBS's overworld+menu, town, shop
-  and map screen; TLA's menu, shop and overworld map (R).
-- **Approximate**: the affine-mode rows — TBS's overworld (2) and battle (1);
-  **TLA's field, battle and world map (L)**, which are committed in
-  `thor/README.md` §6 and were measured this same way.
-- Within an affine-mode scene, a *regular* layer is still drawn correctly by
-  the frame-at-once path; it is the affine layer's own number that is suspect.
-  So TBS battle's **BG0 = 10.61% (the UI)** is likely sound while **BG2 =
-  68.69% (the backdrop)** is not, and the same reasoning applies to TLA's
-  battle BG0 = 12.6%. That is inference from how the two paths differ, not a
-  measurement.
+Three changes, all in shared engine code, so both games get them:
 
-This matters well beyond bookkeeping: **hiding a background layer on a field,
-overworld or battle-backdrop scene cannot currently produce a correct picture
-in either game**, because the only path that can hide it is the one that cannot
-draw it. Menus, shops and map screens are unaffected, and those are most of
-what Tier 3 wants.
+- `GbaPpu` records the suppression flags the latch was drawn with
+  (`latched_fb_hide_state_`), exposed as `latched_framebuffer_matches_suppression()`. It
+  is deliberately **not** serialized and is cleared on `deserialize()` and `reset()`, so a
+  restored latch can never claim to match.
+- `GbaPpu::render_current_lines()` re-renders from the registers each row was actually
+  drawn with (`line_io_`, `affine_line_ref_`) rather than the end-of-frame snapshot. Same
+  `render_scanline_internal`, so `hide_bg_layer()` still applies.
+- `present_first()` serves the latch whenever it matches the suppression asked for, and
+  when it genuinely must re-render prefers `render_current_lines()`, falling back to
+  `render()` only when this frame's rows are incomplete or the view is expanded. An
+  ordinary unsuppressed frame keeps exactly the behaviour it always had.
+
+**The A/B, on The Lost Age**: same savestate, same 150th present, only the binary
+differing.
+
+| scene | mode | before | after |
+|---|---|---|---|
+| field | 2 | 0.0 0.0 21.9 97.4 | 0.0 0.0 **14.6 85.1** |
+| battle | 1 | 12.3 0.0 **22.0** 0.0 | 12.7 0.0 **62.6** 0.0 |
+| world map (L) | 2 | 0.0 0.0 40.1 91.5 | 0.0 0.0 **28.2 68.8** |
+| menu | 0 | 92.6 0.1 0.0 0.0 | 92.6 0.1 0.0 0.0 — **identical** |
+
+Capture noise floor 0.00%. **Mode 0 is bit-identical before and after**, which is the
+check that the change is confined to the scenes it was meant for.
+
+The committed README table had **battle BG2 at 0.0%** — an affine backdrop owning two
+thirds of the frame, recorded as owning none of it, because the renderer doing the
+measuring could not draw it. It is 62.6%. The Broken Seal's battle agrees at 64.7%.
+
+The Broken Seal's own numbers moved the same way: the overworld from BG2/BG3 56.5/39.2 to
+**34.8/61.3** (so BG3 is the dominant terrain layer, as in TLA's field), battle BG2 68.7
+to 64.7 while its regular BG0 moved only 10.6 to 9.8. Every mode-0 scene is unchanged to
+two decimals.
+
+And the feature, not just the measurement: **hiding a layer on a field or overworld scene
+now produces a correct picture**, which it could not before in either game. Five of The
+Broken Seal's six scenes now reproduce their saved frame exactly on the first present
+after a restore, where the worst was 85.67%; battle needs one more frame (33.32% on the
+straddled frame, 0.12% on the next, and that 0.12% is its blinking cursor).
+
+### Method, now that the latch is what gets served
+
+Capture **past the first present after a restore**: the restore lands mid-frame, that
+frame's recorded rows straddle it, and it falls back to the re-render. From the next frame
+the latch takes over.
+
+The Lost Age's framedump only ever fires on its restored frame — `FRAMEDUMP_START` set to
+anything later produces nothing, and `COUNT=6` still writes one file. Unexplained, and
+specific to TLA; The Broken Seal dumps consecutive frames normally. Use
+`GBARECOMP_WINDOW_SHOT` / `_AT` for TLA instead, which reads back the window at the Nth
+present. Add `--window --frames N`: without a frame cap the process never exits (3 s
+versus 180 s per capture), and without `--window` the frame cap turns the run headless and
+there is no window to read back.
 
 ### The Thor, and what it adds
 

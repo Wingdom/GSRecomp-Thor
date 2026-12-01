@@ -291,18 +291,21 @@ This cost a full 30-capture sweep before it was caught. The tell: mode-2 scenes 
 
 ### Layer attribution, The Lost Age (% of frame changed when that layer is hidden)
 
-**Read "The affine limit" below before trusting the field, battle or world-map (L) rows:
-those three scenes are mode 1 or 2, and the render used to measure them is not the one a
-player sees. The menu, shop and overworld-map (R) rows are exact.**
+| scene | mode | BG0 | BG1 | BG2 | BG3 |
+|---|---|---|---|---|---|
+| field | 2 | 0.0 | 0.0 | 14.6 | **85.1** |
+| menu | 0 | **93.0** | 0.1 | 0.0 | 0.0 |
+| shop | 0 | **53.2** | 4.3 | 4.9 | 18.4 |
+| battle | 1 | **12.7** | 0.0 | **62.6** | 0.0 |
+| world map (L) | 2 | 0.0 | 0.0 | 28.2 | **68.8** |
+| overworld map (R) | 0 | 0.0 | **98.6** | 0.0 | 0.0 |
 
-| scene | BG0 | BG1 | BG2 | BG3 |
-|---|---|---|---|---|
-| field | 0.0 | 0.0 | 12.9 | **86.4** |
-| menu | **93.0** | 0.1 | 0.0 | 0.0 |
-| shop | **53.2** | 4.3 | 4.9 | 18.4 |
-| battle | **12.6** | 0.0 | 0.0 | 0.0 |
-| world map (L) | 0.0 | 0.0 | 27.1 | **71.6** |
-| overworld map (R) | 0.0 | **98.6** | 0.0 | 0.0 |
+**The three affine rows were corrected on 2026-12-01**; the mode-0 rows are unchanged and
+were never affected. Suppression used to be measured through a renderer that could not
+draw an affine layer, so **battle's BG2 read 0.0% when it is really 62.6%** — the affine
+backdrop owning two thirds of the frame, recorded as owning none of it. Field and world
+map (L) moved a few points. See "The affine fix" below; the A/B is in
+`notes/2026-12-01-tbs-layers.md`.
 
 GBA modes gate which layers exist: mode 0 all four regular; mode 1 BG0/BG1 regular plus
 BG2 affine; mode 2 BG2/BG3 affine only. A layer showing `ON` in mode 2 is a stale
@@ -360,36 +363,45 @@ are byte-identical in both modes, every capture. Hiding anything makes the card 
 The exception is the **mode-2 overworld**, which differs by up to 94.17% — and for the
 reason in the next heading, neither of its two numbers is authoritative.
 
-### The affine limit — read this before trusting any field-scene row
+### The affine fix — why the affine rows moved
 
-**Hiding a layer only works through `ppu.render()`, the frame-at-once compositor, and that
-path cannot reproduce a scene whose affine registers change per scanline.** Ordinary play
-never uses it: `present_first()` serves the latched framebuffer the *per-scanline*
-rasteriser built. A savestate carries that latch, so it carries the exact frame that was on
-screen — and comparing it against a forced live render measures the gap:
+**Hiding a layer used to force `ppu.render()`, the frame-at-once compositor, which cannot
+reproduce a scene whose registers change per scanline.** Ordinary play never uses that
+path: `present_first()` serves the latched framebuffer that the *per-scanline* rasteriser
+built — and `render_scanline()` consults `hide_bg_layer()` while building it, so **the
+latch is already suppressed and scanline-accurate**. It was being discarded because a
+savestate carries `latched_fb_`, so a restored latch predates the suppression request and
+the old code could not tell the two apart.
 
-| scene | mode | saved frame vs forced live render |
-|---|---|---|
-| TLA menu / shop / overworld map (R) | 0 | identical (shop 0.35%) |
-| TBS town / map screen | 0 | identical |
-| TLA battle | 1 | **62.59%** |
-| TLA field | 2 | **84.91%** |
-| TBS overworld | 2 | **85.67%** |
-| TLA world map (L) | 2 | **89.31%** |
+It can now. `GbaPpu` records which suppression flags the latch was drawn with
+(`latched_framebuffer_matches_suppression()`, deliberately not serialized and cleared on
+restore), and `present_first()` serves the latch whenever it matches. When a re-render is
+genuinely needed — the first present after a restore — `render_current_lines()` re-renders
+from each row's own recorded registers instead of the end-of-frame snapshot.
 
-It does not settle: +1 to +600 frames of running first gives 85.67 → 89.66%.
+Measured on The Lost Age: same savestate, same 150th present, only the binary differing.
 
-So the sweep is internally consistent (baseline and hidden runs render the same way, and
-the mode-2 sanity check still passes), but the picture it attributes is the real one only
-for **mode-0** scenes. The mode-1 and mode-2 rows in *both* games — TLA's **field, battle
-and world map (L)** above, and TBS's overworld and battle below — are approximations.
-Within such a scene a *regular* layer is still drawn correctly, so TLA's battle BG0 = 12.6%
-(the UI) is likely sound while an affine layer's own number is not.
+| scene | mode | before | after |
+|---|---|---|---|
+| field | 2 | 0.0 0.0 21.9 97.4 | 0.0 0.0 **14.6 85.1** |
+| battle | 1 | 12.3 0.0 **22.0** 0.0 | 12.7 0.0 **62.6** 0.0 |
+| world map (L) | 2 | 0.0 0.0 40.1 91.5 | 0.0 0.0 **28.2 68.8** |
+| menu | 0 | 92.6 0.1 0.0 0.0 | 92.6 0.1 0.0 0.0 — **identical** |
 
-The practical consequence: **hiding a background layer on a field, overworld or
-battle-backdrop scene cannot currently give a correct picture in either game.** Menus,
-shops and map screens are unaffected, which is most of what Tier 3 wants. The fix is
-suppression inside the scanline path rather than in `ppu.render()`.
+Mode 0 is bit-identical before and after, which is the check that the change is confined
+to the scenes it was meant for. Capture noise floor: 0.00%.
+
+The same fix makes **hiding a layer on a field or overworld scene actually work**, which
+it previously could not in either game — and it is why the Thor's torn world map (below)
+is worth re-testing.
+
+**Method, now that the latch is what gets served:** capture **past the first present after
+a restore**. The restore lands mid-frame, so that frame's recorded rows straddle it and it
+falls back to the re-render; from the next frame the latch takes over. Five of The Broken
+Seal's six scenes reproduce their saved frame exactly on the first present and all six do
+from the second. The Lost Age's framedump only ever fires on its restored frame, so use
+`GBARECOMP_WINDOW_SHOT` / `_AT` there instead (add `--window --frames N` or the run never
+exits).
 
 ### The Broken Seal — measured 2026-12-01
 
@@ -398,11 +410,11 @@ byte-identical under launcher conditions except the overworld.
 
 | scene | mode | windows | BG0 | BG1 | BG2 | BG3 |
 |---|---|---|---|---|---|---|
-| overworld | 2 | — | 0.0 | 0.0 | 56.5 | 39.2 |
+| overworld | 2 | — | 0.0 | 0.0 | 34.8 | **61.3** |
 | overworld + menu | 0 | — | 15.3 | **74.1** | 0.0 | 0.0 |
 | town | 0 | — | 0.0 | 4.1 | 24.2 | **64.5** |
 | shop | 0 | — | **58.3** | 2.7 | 10.6 | 21.0 |
-| battle | 1 | **win0+win1** | 10.6 | 0.0 | 68.7 | 0.0 |
+| battle | 1 | **win0+win1** | 9.8 | 0.0 | **64.7** | 0.0 |
 | map screen | 0 | — | 0.0 | **98.6** | 0.0 | 0.0 |
 
 | scene | on screen | prio 0 | prio 1 | prio 2 |
@@ -411,7 +423,7 @@ byte-identical under launcher conditions except the overworld.
 | overworld + menu | 8 | menu (6.45) | — | party (3.70) |
 | town | 5 | — | — | actors (2.29) |
 | shop | 22 | UI (7.00) | — | actor (0.66) |
-| battle | 4 | cursor (0.18) | — | battlers (6.18) |
+| battle | 4 | cursor (0.19) | — | battlers (6.18) |
 | map screen | 12 | label (0.95) | marker (0.48) | — |
 
 **What carries over:**

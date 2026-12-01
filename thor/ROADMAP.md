@@ -115,18 +115,20 @@ hidden up top.
       shop is the holdout in both. **The menu does not carry over**: TLA's is
       BG0 at 93.0%, TBS's overworld menu is BG1 at 74.1%. Sprites park at
       (192,192) in both. See `thor/notes/2026-12-01-tbs-layers.md`.
-- [ ] **Suppress inside the scanline path.** The highest-value engine item,
-      and it gates every field-like scene. `hide_bg_layer()` is only consulted
-      by `ppu.render()`, the frame-at-once compositor — but ordinary play
-      presents the latched framebuffer the *per-scanline* rasteriser built,
-      and the two cannot agree on a scene whose affine registers change per
-      scanline. Measured: the saved frame and a forced live render differ by
-      62-89% on every mode-1 and mode-2 scene in both games, and it does not
-      settle with time. So hiding a layer on a field, overworld or
-      battle-backdrop scene cannot currently give a correct picture, and the
-      mode-1/2 rows in README §6 are approximations for the same reason.
-      Moving suppression into `render_scanline` fixes the feature and the
-      measurement together. Menus, shops and map screens are unaffected.
+- [x] **Make suppression work on field scenes** (2026-12-01). It never
+      needed a new renderer: `render_scanline()` already consults
+      `hide_bg_layer()` while building the latched framebuffer, so the latch
+      is scanline-accurate *and* already suppressed. `present_first()` was
+      discarding it whenever anything was hidden, because it could not tell a
+      latch drawn with the current flags from one a savestate had restored.
+      `GbaPpu` now records what the latch was drawn with (not serialized,
+      cleared on restore) and the latch is served when it matches;
+      `render_current_lines()` is the fallback, re-rendering from each row's
+      own registers. Shared engine code, so both games.
+      A/B on TLA, same state and frame: battle BG2 **0.0 -> 62.6%** (an
+      affine backdrop recorded as owning none of the frame), field and world
+      map (L) moved 12-23pp, **mode 0 bit-identical**. README §6's affine
+      rows are corrected.
 - [ ] **Measure TBS's in-town main menu.** Slot 2 is the menu opened on the
       overworld, so "the menu moved from BG0 to BG1 between the games" is
       suggestive rather than settled. One more savestate decides it.

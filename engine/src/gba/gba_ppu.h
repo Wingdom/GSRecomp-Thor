@@ -299,6 +299,36 @@ public:
     const uint8_t* latched_framebuffer() const { return latched_fb_.data(); }
     bool has_latched_framebuffer() const { return has_latched_fb_; }
 
+    // GoldenSunRecomp edit. Was the latched framebuffer drawn with exactly
+    // the layer and sprite suppression that is in force now?
+    //
+    // This matters because the latch is the GOOD picture. render_scanline()
+    // builds it one row at a time from that row's own registers, and it
+    // consults hide_bg_layer() while doing so -- so the latch is both
+    // scanline-accurate and already suppressed. render() cannot match it on
+    // any scene whose registers change per scanline (every mode 1 and mode 2
+    // Golden Sun scene): it applies the end-of-frame registers to all 160
+    // rows. Measured on savestates of both games, the two pictures differ by
+    // 62-89% on affine scenes and are identical on mode 0.
+    //
+    // The one case the latch cannot be trusted is the one that made the
+    // caller stop trusting it at all: a savestate carries latched_fb_ and
+    // has_latched_fb_, so a restore produces a latch drawn before the
+    // suppression request existed. Recording what it was drawn with answers
+    // that precisely, instead of discarding every latch and falling back to
+    // the renderer that cannot draw the scene.
+    bool latched_framebuffer_matches_suppression() const;
+
+    // Re-render the frame from the registers each row was actually drawn
+    // with, rather than render()'s end-of-frame snapshot. Same
+    // render_scanline_internal, so hide_bg_layer() still applies. False when
+    // this frame's rows were not all recorded, or in the expanded view (whose
+    // margin rows render() owns); the caller then falls back to render().
+    bool render_current_lines(uint8_t* rgb,
+                              const uint8_t* vram,
+                              const uint8_t* oam,
+                              const uint8_t* pal) const;
+
 private:
     void render_deferred_native_rows();
     void dump_row_state(uint16_t dispcnt);
@@ -313,6 +343,11 @@ private:
     // reallocation; only the first render_bytes() are used (vanilla = 115200).
     std::array<uint8_t, kMaxFramebufferBytes> latched_fb_{};
     bool has_latched_fb_ = false;
+    // GoldenSunRecomp edit: the suppression flags latched_fb_ was drawn with,
+    // packed. Deliberately NOT serialized, and reset to kLatchHideUnknown on
+    // deserialize, so a restored latch never claims to match.
+    static constexpr uint32_t kLatchHideUnknown = 0xFFFFFFFFu;
+    uint32_t latched_fb_hide_state_ = kLatchHideUnknown;
     uint16_t latched_native_dispcnt_ = 0;
     std::array<uint8_t, 0x400> latched_native_io_{};
     std::array<uint8_t, 96 * 1024> latched_native_vram_{};

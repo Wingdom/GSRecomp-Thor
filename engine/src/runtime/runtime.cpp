@@ -3138,6 +3138,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         // see that. gba_ppu.h's helper still answers true for a startup
         // environment variable that hides nothing, which is what makes
         // GBARECOMP_HIDE_BG=off a valid measurement baseline.
+        //
+        // It no longer means "do not use the latch"; see the present below.
         const bool hide_forces_render = gba::hide_suppression_requested();
         // One line the first time suppression is asked for, naming how this
         // frame reaches the screen. "The layer did not disappear" has several
@@ -3155,11 +3157,34 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                          static_cast<int>(view_changed));
         }
         if (ppu.native_raster_enabled()) {
+            // The latch is the BETTER picture, not a stale one to be avoided.
+            // render_scanline() builds it a row at a time from that row's own
+            // registers and consults hide_bg_layer() while doing so, so it is
+            // scanline-accurate and already suppressed. render() cannot match
+            // it on any scene whose registers change per scanline -- every
+            // mode 1 and mode 2 Golden Sun scene -- because it applies the
+            // end-of-frame registers to all 160 rows.
+            //
+            // So serve the latch unless what it was drawn with is not what is
+            // being asked for now, which is precisely the case this check was
+            // once a blanket bypass for: a savestate carries the latch, so a
+            // restored one predates the request.
             if (ppu.has_latched_framebuffer() && !view_changed &&
-                !hide_forces_render) {
+                (!hide_forces_render ||
+                 ppu.latched_framebuffer_matches_suppression())) {
                 std::memcpy(live_fb.data(), ppu.latched_framebuffer(),
                             ppu.render_bytes());
-            } else {
+            } else if (!hide_forces_render ||
+                       !ppu.render_current_lines(live_fb.data(),
+                                                 bus.vram_ptr(),
+                                                 bus.oam_ptr(),
+                                                 bus.pal_ptr())) {
+                // Re-rendering for suppression prefers this frame's recorded
+                // rows for the same reason; render() is the fallback when
+                // they are not all there (the first frame after a restore) or
+                // the view is expanded. Only the suppression path is routed
+                // this way -- an ordinary frame keeps exactly the behaviour
+                // it has always had.
                 ppu.render(live_fb.data(), bus.io().read16(0x000),
                            bus.io().raw(), bus.vram_ptr(), bus.oam_ptr(),
                            bus.pal_ptr());
