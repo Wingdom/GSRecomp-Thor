@@ -286,7 +286,8 @@ inline void publish_from_bus() {
     // screen (party_status.h says more). The Lost Age's line is the same but
     // for its own constant.
     view.resting = tbs_resting(
-        gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber) != 0u);
+        gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber) >=
+            tbs_flat_map::kFirstPlayableMap);
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

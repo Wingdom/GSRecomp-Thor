@@ -166,11 +166,34 @@ inline unsigned reg16(const std::uint8_t* io, unsigned at) {
 
 // Where this game keeps the number of the map the party is on, named as The
 // Broken Seal names its own (tbs_flat_map.h kMapNumber, EWRAM 0x408) so the
-// two games' panels read the same. 0 means no map at all, which is what the
-// title screen, the file select and the save list read -- the panel uses
-// that to tell "no file loaded yet" from "a party of nobody".
+// two games' panels read the same. 0 means no map at all; see
+// kFirstPlayableMap below for what the panel actually tests and why "not 0"
+// was not enough.
 constexpr std::size_t kMapNumber = 0x428u;          // EWRAM 0x02000428
 constexpr unsigned kWorldMapNumber = 2u;
+
+// The lowest map number that is a real location, and the party panel's test
+// for "a file is actually in play" (party_status.h explains why the panel
+// needs one).
+//
+// **Non-zero is NOT that test, and shipping it as one was a bug.** Measured
+// 2026-12-02, on the owner's Thor and on the desktop:
+//
+//   0  no map at all -- the title screen and New Game name entry
+//   1  the game's own title menu: the New Game / Continue screen. The
+//      records there still hold the party the game builds behind its own
+//      title (The Lost Age: Felix and Jenna, HP 78/78 and PP 44/44), so a
+//      non-zero test publishes a party nobody has loaded. Caught on the
+//      device, where the bottom screen showed those two with portraits while
+//      the top screen was still offering Continue.
+//   >=2  a real location. 2 is the world map in BOTH games, 3 is The Lost
+//      Age's credits flyover, and every other location measured is higher.
+//
+// Evidence for the threshold: 13 savestates across the two games -- field,
+// in-game menu, shop, battle, world map, overworld map, town and the status
+// screen -- read 2, 5, 7 and 11, never 0 and never 1; the three pre-game
+// screens read 0, 0 and 1. See thor/notes/2026-12-02-portrait-codec.md.
+constexpr unsigned kFirstPlayableMap = 2u;
 
 // The map screen's registers: mode 0, BG1 on in 256 colours, BG2 and BG3
 // off, no window, on the world map (EWRAM+0x428 == 2). Ordinary world-map
