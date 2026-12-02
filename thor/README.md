@@ -25,16 +25,21 @@ Measurements and method: [thor/notes/](notes/).
   ships no Linux path for TBS at all.
 - **A panel owns the bottom screen** from inside GSRecomp's own APK, surviving the
   launcher → session → game process handoff.
-- **The whole 512×384 world map renders on it**, live from the running game, on every
-  screen rather than only the map screen. The GBA can only ever show 256×192 of that
-  map, so this is something the hardware cannot do.
+- **The world map renders on it in BOTH games**, live from the running game, on every
+  screen rather than only the map screen, with the party marked on it. The Lost Age's
+  map is 512×384 at 2× and the GBA can only ever show 240×160 of it, so that part is
+  something the hardware cannot do; The Broken Seal's is 240×160 at 5× and its map
+  screen does show all of it, so what the panel adds there is the map being up
+  everywhere else. Correct colours from the cartridge on the first frame after a cold
+  boot in both. See `notes/2026-12-01-tbs-map-panel.md`.
 - **Layer and sprite attribution is measured** for six scenes of The Lost Age.
 - **Per-BG and per-sprite-priority suppression works on the device**, for both games,
   through F1 > Video > Layers.
 
 Known-wrong or unfinished: everything except the map is missing from the bottom
-screen; every in-game measurement is still The Lost Age's, because The Broken Seal has no
-savestates yet (see §5 and §6).
+screen. The Broken Seal's panel is verified on the desktop only — the Thor was not
+plugged in when it was written, and `notes/2026-12-01-tbs-map-panel.md` §6 lists
+exactly what one device pass still has to confirm.
 
 ---
 
@@ -42,30 +47,46 @@ savestates yet (see §5 and §6).
 
 ```
 running game (emulation thread)
-   └─ tla_map_panel::publish_from_bus()      once per presented frame
+   └─ <game>_map_panel::publish_from_bus()    once per presented frame
         ├─ reads ROM / EWRAM / IO / palette from gbarecomp::active_bus()
-        ├─ decodes the map via tla_flat_map::map_rows()
-        └─ composes 1240×1080 ARGB into a mutex-guarded snapshot + generation
+        ├─ decodes the map from the CARTRIDGE (per game)
+        ├─ projects the party's world position onto it (per game)
+        └─ fills a gsr::map_panel::View and calls the shared composer
+   ↓
+gsr::map_panel::publish()                     shared; map × integer scale, ARGB,
+                                              into a mutex-guarded snapshot that
+                                              carries its own width and height
    ↓
 ThorPanelBridge.nativeFetch(int[])            JNI, 10 Hz poll
+ThorPanelBridge.nativeSize()                  the snapshot's size; the two games differ
    ↓
 ThorPanel (Application subclass)              Presentation on display 1
 ```
+
+The composer is shared and knows neither game's dimensions; each game keeps its own
+map reader, because the two map screens are not the same construction — see
+`notes/2026-12-01-tbs-map-panel.md` §2 for the table, and §1 for why
+`gbarecomp::WorldMapSource` is **not** the source for either of them (it is the
+affine overworld, not the flat map).
 
 **Key files**
 
 | file | role |
 |---|---|
-| `The Lost Age/src/tla_map_panel.h` | panel composer, published snapshot, JNI entry |
-| `The Lost Age/src/tla_flat_map.h` | upstream's reconstruction of the flat world map from ROM file `0x24`; its header comment documents the tile layout, the palette conversion and the registers. Read it first. |
-| `The Lost Age/src/tla_rewind.cpp` | installs the per-frame present hook `publish_from_bus()` rides |
+| `shared_game/map_panel.h` | the composer, the published snapshot, the PNG dump and the JNI entry point. One copy for both games; geometry arrives in a `View`. |
+| `The Lost Age/src/tla_map_panel.h` | TLA's map source, marker projection and `publish_from_bus()` |
+| `The Lost Age/src/tla_flat_map.h` | upstream's reconstruction of the flat world map from ROM file `0x24`: 512×384 behind a scrolling window. Its header comment documents the tile layout, the palette conversion and the registers. Read it first. |
+| `The Lost Age/src/tla_rewind.cpp` | installs the per-frame present hook `publish_from_bus()` rides; defines `GSR_MAP_PANEL_JNI` |
+| `The Broken Seal/src/tbs_map_panel.h` | TBS's map source, marker projection and `publish_from_bus()` |
+| `The Broken Seal/src/tbs_flat_map.h` | TBS's map screen: one 240×160 picture from cartridge asset `27` (table `0x08320000`), with its own 224 colours. No ring, no scroll. |
+| `The Broken Seal/src/runner_main.cpp` | `golden_sun_present_override()` is TBS's seam; defines `GSR_MAP_PANEL_JNI` |
 | `scripts/android/java/.../ThorPanel.java` | Application subclass; opens the Presentation |
-| `scripts/android/java/.../ThorPanelBridge.java` | JNI; loads the engine by soname |
+| `scripts/android/java/.../ThorPanelBridge.java` | JNI; loads the engine by soname; `nativeSize()` |
 | `engine/src/gba/gba_ppu.{h,cpp}` | `g_hide_bg0..3`, `g_hide_obj`, `g_hide_obj_prio` |
 | `engine/src/runtime/runtime.cpp` | `GSR_LAYER_REPORT`, `GSR_OAM_REPORT`, latch bypass |
 | `engine/src/runtime/host_config_ui.h` | `ConfigUiState`, already carries `hide_bg0..3` |
 
-### Four non-obvious things that make it work
+### Five non-obvious things that make it work
 
 1. **`publish_from_bus()` hangs off `tla_rewind.cpp`'s present hook**, which the runner
    installs unconditionally. Its original home in `tla_field_draw.h` only runs on the
@@ -75,14 +96,22 @@ ThorPanel (Application subclass)              Presentation on display 1
 2. **The panel is an `Application` subclass, not a `ContentProvider`.** A multiprocess
    provider is only created in a process that *touches* it, and nothing in the game
    process ever did. An `Application` is instantiated in every process of the app.
-3. **Java loads the engine by soname itself** (`System.loadLibrary("tla_engine")`).
+3. **Java loads the engine by soname itself** (`System.loadLibrary("tla_engine")`,
+   and `"gs_engine"` for The Broken Seal).
    Java binds `native` methods only against libraries *it* loaded; the game `dlopen()`s
    the engine as a plug-in by path, so `nativeFetch` could never resolve otherwise. It
    threw `UnsatisfiedLinkError` forever while the native side published happily into a
    buffer nobody read. Registering from native via `FindClass` does **not** work either:
    `publish_from_bus()` runs on the emulation thread, and `FindClass` off the main
    thread uses the bootstrap classloader, which cannot see app classes.
-4. **The display is matched by size (1240×1080) and nothing else.** `Display.getUniqueId()`
+4. **The snapshot's size comes from the engine, not from Java.** The two games'
+   panels are 1024×768 and 1200×800, so `ThorPanelBridge.width()/height()` ask
+   `nativeSize()` and cache the first positive answer. It is deliberately not cached
+   on `UnsatisfiedLinkError`: the panel polls before the engine library is loaded, so
+   the first calls throw by design, and latching there would pin The Lost Age's size
+   and The Broken Seal's panel would never be read. `nativeFetch`'s name and signature
+   are left alone for the reason in §2.3.
+5. **The display is matched by size (1240×1080) and nothing else.** `Display.getUniqueId()`
    is hidden API and reflection is blocked. An earlier "any other display" fallback put
    the panel on the 1920×1080 **top** screen, over the game, whenever the activity itself
    landed on the bottom panel. A wrong screen is worse than no screen.
@@ -114,8 +143,13 @@ Use this for anything visible in a frame dump. It is far faster than the APK cyc
 ### The Broken Seal, desktop
 
 ```sh
-bash "The Broken Seal/scripts/gs_build.sh" --rom ROMs/"The Broken Seal.gba" --jobs 16
+bash "The Broken Seal/scripts/gs_build.sh" --rom "$PWD/ROMs/The Broken Seal.gba" --jobs 16
 ```
+**`--rom` must be absolute.** `gs_build.sh` does `cd "$repo"` into `The Broken Seal/`
+before it parses its arguments, so a path relative to the collection root fails its
+`-f` check with "Supply --rom with your USA/Europe ROM" — which reads like a missing
+ROM rather than a missing `$PWD`.
+
 Upstream has no Linux path for TBS. Two gaps this works around:
 - `gs.ps1`'s **regenerate** step needs a BIOS and a disassembly ELF, but it only exists
   to rebuild `config/usa/main.toml`, which is already committed. Start at *recompile*
@@ -444,6 +478,15 @@ byte-identical under launcher conditions except the overworld.
 74.1%**. The layer conventions are not shared. (Caveat: TBS slot 2 is the menu opened on
 the overworld, not the in-town main menu TLA slot 2 captured; the in-town menu is
 unmeasured.)
+
+**And the map screen's identical registers do not mean identical data.** Measured
+2026-12-01 while giving the panel to TBS: the screen is the R-map's configuration to
+the decimal, but TBS's map is **240×160 with BG1HOFS/VOFS pinned at 0** and a
+contiguous 30×20 tilemap — the console shows the whole map, there is no scroll, and
+the picture is **one** packed cartridge asset (27 of the table at `0x08320000`, 224
+colours then the image) rather than TLA's 48 packed rows behind a ring. The sweep's
+"`tla_flat_map.h` is worth trying verbatim" was right about the screen and wrong about
+what is behind it. `notes/2026-12-01-tbs-map-panel.md` §2 has the full comparison.
 
 **Scene equivalence:** TBS has no second map screen, so its single map screen corresponds
 to TLA's **R-map**. Its "overworld" shares the mode-2 configuration of TLA's **field** and

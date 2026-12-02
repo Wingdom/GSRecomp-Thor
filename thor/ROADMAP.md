@@ -19,7 +19,7 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
 - [x] The Broken Seal builds on Linux (`gs_build.sh`; upstream ships no path)
 - [x] Panel owns display 1 from inside the game's APK, survives process handoff
 - [x] Native snapshot → JNI → `Bitmap`, live on device
-- [x] Whole 512×384 world map on the bottom screen at 2×
+- [x] Whole 512×384 world map on the bottom screen at 2× (The Lost Age)
 - [x] Per-BG and per-sprite-priority suppression, reachable on the device in
       both games (F1 > Video > Layers)
 - [x] Layer map measured: menu = BG0 (93%), battle UI = BG0, R-map = BG1
@@ -57,6 +57,26 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
       See `thor/notes/2026-11-29-layers-settings.md`.
 - [x] **Quieten the panel log.** `panel failed` is reported once per process
       and then counted; a different failure still reports at once.
+- [x] **The panel works in BOTH games** (2026-12-01). It was The Lost Age's
+      only. The composer, the published snapshot and the JNI entry point are
+      now `shared_game/map_panel.h` with the geometry arriving in a
+      `gsr::map_panel::View`, so the two maps need not be the same size; each
+      game keeps its own reader, because they are not the same construction.
+      **`gbarecomp::WorldMapSource` is not the source for either** — it is the
+      affine overworld (tile indices over a 1024²/512² grid), not the flat map
+      screen's pixels, so the one-code-path shortcut the roadmap would have
+      assumed does not exist. The Broken Seal's map is **240×160 at 5×**, one
+      packed cartridge asset (27 of the table at `0x08320000`, already a known
+      address, so **no new ROM address**) carrying its own 224 colours ahead of
+      the picture — the same palette trick that fixed The Lost Age. Its console
+      shows the whole map, so there is no viewport rectangle; the marker comes
+      from EWRAM `0x02030CDA`/`0x02030CE2` projected with scale `256/15` and
+      `256/10`, measured from **152 anchors covering nearly the whole map** to
+      within **0.508 px**. Verified on the desktop: cold boot matches the
+      cartridge in all 960 000 pixels, walking moves the marker, steering the
+      in-game map cursor does not, and The Lost Age's panel is byte-identical
+      to its pre-change dumps. **Device pass outstanding** — the Thor was not
+      plugged in. See `thor/notes/2026-12-01-tbs-map-panel.md`.
 
 ## Tier 2 — read-only panels (the Dark Dawn resting screen)
 
@@ -110,7 +130,8 @@ hidden up top.
       (`work/states/tbs.state1..6`). **Priority 0 is the interface in both
       games**, and TBS's map screen is TLA's R-map to the decimal (`DISPCNT
       0x1340`, BG1 98.6% vs 98.6%, label prio 0, marker prio 1) — so
-      `tla_flat_map.h` is worth trying verbatim on TBS. Battle matches in
+      `tla_flat_map.h` was worth trying verbatim on TBS. (It was not, in the
+      end: same screen, different data — see the Tier 1 panel item.) Battle matches in
       structure and is still the only scene using both hardware windows; the
       shop is the holdout in both. **The menu does not carry over**: TLA's is
       BG0 at 93.0%, TBS's overworld menu is BG1 at 74.1%. Sprites park at
