@@ -539,7 +539,9 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     // height whatever the panel's size, so both games lay out the same.
     const int top = 14 * unit;
     const int rows = kPartySlots;
-    const int row_h = (p.ph - top - 6 * unit) / rows;
+    // The Djinn-standby row's height is reserved whether or not it is drawn,
+    // so the party rows do not move when that roadmap item lands.
+    const int row_h = (p.ph - top - 16 * unit) / rows;
     const int slots = std::min<int>(r->members, kPartySlots);
     for (int i = 0; i < slots; ++i) {
         const RestingMember& m = r->party[std::size_t(i)];
@@ -597,7 +599,7 @@ inline void compose_resting(const Paint& p, const Resting* r) {
             const std::int32_t n = r->standby[std::size_t(e)];
             if (n < 0) std::snprintf(tag, sizeof(tag), "%s --", kNames[e]);
             else std::snprintf(tag, sizeof(tag), "%s %d", kNames[e], int(n));
-            p.text(x, p.ph - 9 * unit, tag, unit, kDimR, kDimG, kDimB);
+            p.text(x, p.ph - 10 * unit, tag, unit, kDimR, kDimG, kDimB);
             x += Paint::text_width(tag, unit) + 4 * unit;
         }
     }
