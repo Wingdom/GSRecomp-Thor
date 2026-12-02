@@ -168,6 +168,49 @@ inline void observe(std::uint32_t pc, std::uint32_t addr, std::uint32_t value,
                  addr >= kObjFrom ? (addr - kObjFrom) / 32u : 0u);
 }
 
+// GSR_PC_WATCH=<hex>[,<hex>...]: report the first entry to each of these
+// guest routines, with its arguments. The engine's function_entry_observer is
+// gated on the ROM's SHA-1 and The Broken Seal installs one
+// (golden_sun_function_entry_observer), so for that game this is how a
+// routine's inputs are read -- which is what the portrait work needs next:
+// the codec pointer at [0x03001F14] and the asset pointer at [arg0 + 0x604].
+inline void on_entry(std::uint32_t pc) {
+    static const std::array<std::uint32_t, 8> wanted = [] {
+        std::array<std::uint32_t, 8> out{};
+        const char* e = std::getenv("GSR_PC_WATCH");
+        if (e == nullptr) return out;
+        unsigned n = 0;
+        for (const char* p = e; *p != '\0' && n < out.size();) {
+            out[n++] = std::uint32_t(std::strtoul(p, nullptr, 0));
+            const char* comma = std::strchr(p, ',');
+            if (comma == nullptr) break;
+            p = comma + 1;
+        }
+        return out;
+    }();
+    if (wanted[0] == 0u) return;
+    bool match = false;
+    for (std::uint32_t a : wanted) if (a != 0u && a == pc) { match = true; break; }
+    if (!match) return;
+    static std::array<std::uint32_t, 8> said{};
+    static unsigned n = 0;
+    for (unsigned i = 0; i < n; ++i) if (said[i] == pc) return;
+    if (n >= said.size()) return;
+    said[n++] = pc;
+    gba::GbaBus* b = gbarecomp::active_bus();
+    std::fprintf(stderr,
+                 "[pc-watch] %08X  r0=%08X r1=%08X r2=%08X r3=%08X\n",
+                 pc, g_cpu.R[0], g_cpu.R[1], g_cpu.R[2], g_cpu.R[3]);
+    if (b == nullptr) return;
+    // The two the portrait work wants: the codec function pointer, and the
+    // asset pointer the worker reads out of its context at +0x604.
+    std::fprintf(stderr, "[pc-watch]   [0x03001F14]=%08X", b->read32(0x03001F14u));
+    const std::uint32_t ctx = g_cpu.R[0];
+    if ((ctx >> 24) == 0x02u || (ctx >> 24) == 0x03u)
+        std::fprintf(stderr, "  [r0+0x604]=%08X", b->read32(ctx + 0x604u));
+    std::fprintf(stderr, "\n");
+}
+
 inline void install() {
     static const bool done = [] {
         const char* e = std::getenv("GSR_VRAM_WATCH");

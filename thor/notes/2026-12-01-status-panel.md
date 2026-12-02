@@ -762,11 +762,64 @@ boundaries. Read it from inside a hook instead -- the write observer already
 runs mid-execution -- or hook the alloc at `0x080048B0` with heap id 0x31 and
 read it there.
 
-**What remains for Shape C**: read `0x08015AFC` and its callees in full,
-reimplement host-side as `djinn_tracker.h` did for codec 3, then find the
-asset through `[context + 0x604]`. The profile is then Shape A after all --
-an asset address, a codec id and a palette source, all numbers and no
-pixels.
+### The asset, found and proved
+
+Function-entry hooking **works on The Broken Seal** -- it installs
+`golden_sun_function_entry_observer`, gated on the ROM's SHA-1, and
+`GSR_PC_WATCH=<hex>[,...]` (shared_game/vram_watch.h) now reports a routine's
+arguments on its first entry. All three portrait routines fire. (The Lost Age
+is a separate question: its entry observer did not fire in any run here.)
+
+At `0x0801A5A4`, the worker's context is `r0 = 0x03003EEC` and
+**`[r0 + 0x604] = 0x084367B8`** -- a ROM address. And the bytes around it are
+the layout both map assets in this project turned out to have:
+
+```
+0x08436798   00 01 f7 2d 7b 3e 1e 47 ...   16 BGR555 colours, 32 bytes
+0x084367B8   bf af 2f c1 fd a4 9a 9f ...   the packed stream (142 distinct
+                                            bytes in its first 256)
+```
+
+`0x084367B8` is exactly `0x08436798 + 0x20`, so the worker is handed a pointer
+*past* the palette -- `<16 colours><packed picture>`, the same shape as The
+Lost Age's map file and The Broken Seal's map asset 27.
+
+**Proved, not assumed.** Colouring the decoded 512 bytes from the staging
+buffer with the 16 colours at `0x08436798` reproduces Isaac's portrait exactly
+as the status screen draws it -- skin, blue eyes, orange hair, the blue
+surround. The palette fits the pixels, so this asset is this portrait.
+
+### What remains, and why the path is clear
+
+| | |
+|---|---|
+| the asset | **`0x08436798`** -- palette, then stream at `+0x20`. Confirmed |
+| the decoded form | 512 bytes, 32x32 4bpp, as dumped from `0x030042EC` |
+| the codec | ARM, bit-stream, `0x08015AFC` is its reader |
+| how to read any of it live | `GSR_PC_WATCH` on `0x0801A2A4` / `0x0801A088` / `0x0801A5A4` |
+
+So the remaining work is **ordinary porting against a known answer**: read
+`0x08015AFC` and its callees, reimplement host-side as `djinn_tracker.h` did
+for codec 3, and test each step against the pair (ROM `0x084367B8` in, those
+512 bytes out). That is the difference between this and the four rounds
+before it -- nothing is being searched for any more.
+
+Two things still to pin down, neither of them blocking:
+
+- **Which asset belongs to which character.** `0x08436798` is one entry; the
+  town run saw `0x08436798` on the stack too, so the per-character table is
+  in that neighbourhood. `GSR_PC_WATCH` on the worker, with the status screen
+  moved between party members, enumerates it.
+- **Whether the codec needs a table built in RAM.** A bit-stream decoder
+  usually wants a tree, and `[0x03001F14]` -- the dispatch pointer -- reads 0
+  at every frame boundary, so something is set up and torn down inside a
+  single frame. If the tree is built in RAM from ROM, that is one more chase.
+  `gs_text_encode.h` already handles per-block Huffman trees for this game's
+  *text*, so there is precedent for how such tables are stored and found.
+
+**The profile is Shape A after all**: an asset-table address, a codec, and a
+palette that travels with the asset. All numbers, no pixels, no calibration
+visit.
 
 **The fallback this replaces, for the record.** Because the picture
 is composed rather than stored, there is a second way to have it: **read the
