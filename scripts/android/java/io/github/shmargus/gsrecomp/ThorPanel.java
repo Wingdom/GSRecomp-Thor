@@ -266,7 +266,11 @@ public final class ThorPanel extends Application
 
         private final Runnable poll = new Runnable() {
             @Override public void run() {
-                final int w = ThorPanelBridge.width(), h = ThorPanelBridge.height();
+                // One ask per tick, split here. width() and height() would
+                // ask twice, and in the launcher and session processes --
+                // which never load an engine -- every ask throws.
+                final int size = ThorPanelBridge.size();
+                final int w = size >>> 16, h = size & 0xFFFF;
                 final int[] pixels = new int[w * h];
                 final int generation = ThorPanelBridge.fetch(pixels);
                 if (generation > 0) {
