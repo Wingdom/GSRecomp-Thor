@@ -133,11 +133,24 @@ buys Reloaded and the nine other revisions for free.
       re-indexed into bank 14 as it is written, which no byte needle can
       match. The premise was checked, not assumed: tiles 412..427 with bank
       14 render as Felix's face.
-      **Next step is instruction-level**: catch the writes to VRAM
-      `0x06013380` (`g_runtime_mem_write_observer`, with the open question of
-      whether it fires for every store or only opted-in sites -- and if the
-      copy is a DMA it will not fire, which is also the answer). Scanner kept
-      at `work/tmp/portrait/scan.cpp` (five codecs, `--probe` mode).
+      **The VRAM hook is done too** (`TLA_VRAM_WATCH`), and it settles the
+      mechanism: the observer does fire for every CPU store (proven -- it
+      catches IWRAM code), **almost nothing reaches object video memory as a
+      store** (two in 300 frames, an IWRAM routine clearing a field sprite),
+      and graphics arrive by **DMA3 from EWRAM staging buffers** (a room load
+      shows a long run of them, all sources `0x0202xxxx`, all from
+      `pc=0x0802CC3E`). So the chain is ROM -> unpack -> EWRAM -> DMA -> VRAM.
+      The portrait is **not** rewritten when the menu selection moves, so it
+      is uploaded when the menu OPENS -- and that is the one thing a scripted
+      session cannot reliably reach (README §5).
+      **What is left is one savestate, not more reverse engineering**: a state
+      on the field with the menu closed, or any normal session run with
+      `TLA_VRAM_WATCH=1` and the menu opened once. The DMA line then names the
+      EWRAM staging buffer, and the scanner can be pointed at what the
+      cartridge packs to fill *it* -- which also explains every miss so far,
+      since each needle was taken from video memory after the DMA rather than
+      from the staged form. Scanner at `work/tmp/portrait/scan.cpp` (five
+      codecs, `--probe` mode).
       See `thor/notes/2026-12-01-status-panel.md` §3b.
       **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8

@@ -499,14 +499,57 @@ find nothing; and the 512 bytes occur once in all of video memory. The most
 likely reading is that the menu re-indexes the art into bank 14 as it writes
 it, which no byte-level needle can ever match.
 
-**The next step is instruction-level and nothing less**: catch the writes to
-VRAM `0x06013380` and read the routine that makes them.
-`g_runtime_mem_write_observer` is the hook for it (`runtime_arm.h`), with the
-caveat that it is invoked from `runtime_trace_event`, so the first question is
-whether it fires for every store or only for opted-in sites -- and if the
-copy is a DMA rather than CPU stores, it will not fire at all, which is itself
-the answer. Do that before writing another brute-forcer; this note already
-contains two rounds of evidence that searching is the wrong tool here.
+### The VRAM hook, and the mechanism it settled
+
+Done: `TLA_VRAM_WATCH` in `tla_sprite_memory.cpp`. The open question about
+`g_runtime_mem_write_observer` is answered -- **it fires for every CPU store**,
+because `arm_codegen.cpp` emits `runtime_trace_event(RUNTIME_TRACE_MEM_WRITE,
+...)` ahead of every generated store with no per-site opt-in. Proven rather
+than assumed: it catches stores made by code running from IWRAM.
+
+Three findings, and together they close the question of *how* the picture
+gets there:
+
+1. **Almost nothing reaches object video memory as a CPU store.** Three
+   hundred frames of the menu with its selection moving: **two stores**, both
+   from an IWRAM routine at `pc=0x030053CC`/`0x030053F0`, both writing zero --
+   a field sprite being cleared. Nothing at all into the portrait's
+   `0x06013380..0x06013580`.
+2. **Graphics arrive by DMA3 from EWRAM staging buffers.** Opening a room
+   shows the pattern plainly: a long run of DMA3 transfers into background
+   video memory, every source in `0x0202xxxx`, all from one routine at
+   `pc=0x0802CC3E`. So the chain is **ROM -> unpack -> EWRAM -> DMA -> VRAM**,
+   and a DMA's source register will name an EWRAM buffer, not the cartridge.
+3. **The portrait is not rewritten when the selection moves.** No store and
+   no DMA touches its tiles while the menu's character selection changes, so
+   the game uploads the party's portraits once and afterwards only re-points
+   OAM. The upload therefore happens when the menu *opens*.
+
+And that is where it stops, for the reason this project already has a name
+for: **a session like this cannot reliably play the game**
+(`thor/README.md` §5). Opening the menu is what needs catching, and scripted
+input drives some screens and ignores others -- four buttons tried from the
+field savestate produced the room's own DMA traffic and no menu.
+
+**What finishing it now takes is one savestate, not more reverse
+engineering.** The instrumentation is in and the owner can supply the missing
+piece in seconds:
+
+- a savestate taken **on the field with the menu closed**, from which opening
+  it is one button press; or simply
+- a session played normally with `TLA_VRAM_WATCH=1` set, opening the menu
+  once.
+
+Either way the `[vram-write] DMA3 -> 060133xx ... src=0202xxxx` line names the
+EWRAM staging buffer. From there it is one more short step: dump that buffer,
+and brute-force the ROM for the stream that unpacks to **its** contents -- the
+scanner already does exactly that and the earlier misses are explained, since
+every needle so far was taken from video memory after the DMA rather than from
+the staged form the cartridge actually holds.
+
+A caveat worth carrying: if the staged buffer turns out to equal the video
+memory bytes verbatim, the five-codec scan has already covered it and the
+packing really is a sixth format.
 
 Then: which record is which character, the format, the 4bpp tile unpack, and
 OBJ palette bank 14 for the colours. Read from the player's ROM at run time,
