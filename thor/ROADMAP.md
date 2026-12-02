@@ -143,14 +143,23 @@ buys Reloaded and the nine other revisions for free.
       The portrait is **not** rewritten when the menu selection moves, so it
       is uploaded when the menu OPENS -- and that is the one thing a scripted
       session cannot reliably reach (README §5).
-      **What is left is one savestate, not more reverse engineering**: a state
-      on the field with the menu closed, or any normal session run with
-      `TLA_VRAM_WATCH=1` and the menu opened once. The DMA line then names the
-      EWRAM staging buffer, and the scanner can be pointed at what the
-      cartridge packs to fill *it* -- which also explains every miss so far,
-      since each needle was taken from video memory after the DMA rather than
-      from the staged form. Scanner at `work/tmp/portrait/scan.cpp` (five
-      codecs, `--probe` mode).
+      **Blocked on the owner, and the obvious savestates were tested rather
+      than assumed.** From `tla.state2` (menu open) six buttons held 30 frames
+      over 570 frames upload nothing; from `tla.state1` (field) six more over
+      760 frames upload nothing **and open no menu** -- window shots show the
+      field unchanged. Input is fine: R opens the overworld map from that same
+      state. Both states are on the **world map** (map number 2), and this
+      session does not know the button that opens the main menu.
+      **The unblock is a normal session played with `TLA_VRAM_WATCH=1` and the
+      menu opened once** -- no savestate needed; the
+      `DMA3 -> 060133xx src=0202xxxx` line is the answer. Then dump that EWRAM
+      staging buffer and scan the ROM for what unpacks to *it*, which is also
+      why every needle so far missed (all were taken from video memory after
+      the DMA). Caveat: the upload may not be observable by this hook at all
+      -- self-healed native code, or a DMA destination written as two
+      halfwords -- so do not promise a savestate is enough until an upload has
+      actually appeared in the log. Scanner at
+      `work/tmp/portrait/scan.cpp` (five codecs, `--probe` mode).
       See `thor/notes/2026-12-01-status-panel.md` §3b.
       **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8

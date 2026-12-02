@@ -531,25 +531,49 @@ for: **a session like this cannot reliably play the game**
 input drives some screens and ignores others -- four buttons tried from the
 field savestate produced the room's own DMA traffic and no menu.
 
-**What finishing it now takes is one savestate, not more reverse
-engineering.** The instrumentation is in and the owner can supply the missing
-piece in seconds:
+### Which savestate -- asked, tested, and the answer is "none of these"
 
-- a savestate taken **on the field with the menu closed**, from which opening
-  it is one button press; or simply
-- a session played normally with `TLA_VRAM_WATCH=1` set, opening the menu
-  once.
+A first draft of this section claimed the whole thing was now one savestate
+away. That was written before testing it, and testing it weakened the claim,
+so it is corrected here rather than left standing.
 
-Either way the `[vram-write] DMA3 -> 060133xx ... src=0202xxxx` line names the
-EWRAM staging buffer. From there it is one more short step: dump that buffer,
-and brute-force the ROM for the stream that unpacks to **its** contents -- the
-scanner already does exactly that and the earlier misses are explained, since
-every needle so far was taken from video memory after the DMA rather than from
-the staged form the cartridge actually holds.
+**The two candidate states do not work, and both were swept properly:**
 
-A caveat worth carrying: if the staged buffer turns out to equal the video
-memory bytes verbatim, the five-codec scan has already covered it and the
-packing really is a sixth format.
+| from | input | result |
+|---|---|---|
+| `tla.state2`, menu already open | DOWN, UP, LEFT, RIGHT, A, B, each held **30 frames** over 570 frames | **no store and no DMA** into object video memory. Nothing re-uploads the portrait while that menu is up |
+| `tla.state1`, field, menu closed | START, SELECT, A, B, L, R, each held **30 frames** over 760 frames | **no upload either -- and no menu.** Window shots at three of the presses show the field, unchanged, ~1297 distinct colours each time |
+
+Input is definitely reaching the guest: **R opens the overworld map from
+`tla.state1`**, which is how the whole R-toggle feature was verified. So the
+problem is not the harness. None of those buttons opens the main menu from
+this state, and this session does not know which one does -- or whether the
+state allows it at all. Both `tla.state1` and `tla.state2` read **map number
+2**, the world map, so the measured menu was opened out there rather than in
+a town.
+
+**So the honest status is: blocked on something the owner has and this
+session does not.** What would unblock it, in order of usefulness:
+
+1. **A session played normally with `TLA_VRAM_WATCH=1` set, opening the menu
+   once.** This needs no savestate and no guesswork, and the
+   `[vram-write] DMA3 -> 060133xx ... src=0202xxxx` line is the whole answer.
+2. A savestate taken **in a town or dungeon, on foot, menu closed** -- not on
+   the world map -- plus the button that opens the menu, which this session
+   has evidently failed to identify.
+
+From either, the next step is short: dump the EWRAM staging buffer the DMA
+names, and brute-force the ROM for the stream that unpacks to **its**
+contents. That also explains every miss so far -- each needle was taken from
+video memory *after* the DMA, not from the staged form the cartridge holds.
+
+**And one caveat that must not be dropped again:** it is still possible the
+upload is not observable by this hook. Two ways out that the sweeps above
+cannot distinguish -- the copy might be made by self-healed native code
+rather than generated code, or a routine might write its DMA destination as
+two halfwords (`0x040000DA`), which the watch classifies as "mid" and does
+not test. Either would mean a savestate alone is not enough. Do not promise
+otherwise before an upload has actually been seen in the log.
 
 Then: which record is which character, the format, the 4bpp tile unpack, and
 OBJ palette bank 14 for the colours. Read from the player's ROM at run time,
