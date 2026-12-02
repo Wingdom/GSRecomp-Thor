@@ -37,6 +37,8 @@
 #include "parked_characters_tbs.h"
 #include "effect_capture.h"
 #include "unpacker_catch.h"
+#define GSR_MAP_PANEL_JNI   // this unit emits the JNI entry point
+#include "tbs_map_panel.h"
 #include "../../shared_game/unpacker_guard.h"
 #include "field_scene_renderer.h"
 #include "intro_music.h"
@@ -7916,6 +7918,11 @@ gbarecomp::GpuOverlayLayer g_overlay_layer;
 
 bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
                                  std::uint32_t height) {
+    // The Thor's bottom screen. This hook is the one place that runs every
+    // presented frame whatever the renderer is doing, so the panel does not
+    // depend on the opt-in GPU field path -- the same seam The Lost Age uses
+    // (tla_rewind.cpp), and for the same reason (thor/README.md 2.1).
+    tbs_map_panel::publish_from_bus();
     auto frame = gbarecomp::FrameHistory::capture();
     frame.battle_2x = battle_speed_indicator_visible();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
