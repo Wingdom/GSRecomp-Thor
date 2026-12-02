@@ -19,6 +19,7 @@
 #include "tla_flat_map.h"
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
 #include "../../shared_game/map_panel.h"
+#include "../../shared_game/party_status.h"
 
 namespace tla_map_panel {
 
@@ -124,10 +125,16 @@ inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) 
     return out;
 }
 
-// What rests on the panel. Null until the party panel exists, which makes
-// the composer draw its clearly-marked placeholder -- the R-toggle is worth
-// proving on its own, and this is what it was proven with.
-inline const gsr::map_panel::Resting* tla_resting() { return nullptr; }
+// What rests on the panel: the active party, read through the tables both
+// runners already install (shared_game/party_status.h -- no new address).
+// Re-read once per presented frame, on the emulation thread, and composed
+// there too, so the Android reader never sees half of it. A read that fails
+// leaves every number -1 and the composer draws its placeholder.
+inline const gsr::map_panel::Resting* tla_resting() {
+    static gsr::map_panel::Resting resting;
+    gsr::party_status::read(&resting);
+    return &resting;
+}
 
 // One frame's panel, straight from the running machine. Called once per
 // presented frame from tla_rewind.cpp, which is the seam that runs whatever
