@@ -269,10 +269,12 @@ inline void publish_from_bus() {
     // itself, which is what keeps this out of Tier 4's desync risk.
     view.content = on_map ? gsr::map_panel::Content::Map
                           : gsr::map_panel::Content::Resting;
-    // A file is actually loaded: The Broken Seal keeps its at EWRAM 0x408,
-    // and it is 0 until one is. Without this the panel shows the party the
-    // game sets up behind its own title screen (party_status.h says more).
-    view.resting = tbs_resting(gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber) != 0u);
+    // A file is actually loaded: the map number is 0 until one is. Without
+    // this the panel shows the party the game sets up behind its own title
+    // screen (party_status.h says more). The Lost Age's line is the same but
+    // for its own constant.
+    view.resting = tbs_resting(
+        gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber) != 0u);
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
