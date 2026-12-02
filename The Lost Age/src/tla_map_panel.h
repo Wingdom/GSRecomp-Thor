@@ -130,9 +130,9 @@ inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) 
 // Re-read once per presented frame, on the emulation thread, and composed
 // there too, so the Android reader never sees half of it. A read that fails
 // leaves every number -1 and the composer draws its placeholder.
-inline const gsr::map_panel::Resting* tla_resting() {
+inline const gsr::map_panel::Resting* tla_resting(bool running) {
     static gsr::map_panel::Resting resting;
-    gsr::party_status::read(&resting);
+    gsr::party_status::read(&resting, running);
     return &resting;
 }
 
@@ -254,7 +254,10 @@ inline void publish_from_bus() {
     // itself, which is what keeps this out of Tier 4's desync risk.
     view.content = on_map ? gsr::map_panel::Content::Map
                           : gsr::map_panel::Content::Resting;
-    view.resting = tla_resting();
+    // A file is actually loaded: The Lost Age keeps its map number at EWRAM 0x428,
+    // and it is 0 until one is. Without this the panel shows the party the
+    // game sets up behind its own title screen (party_status.h says more).
+    view.resting = tla_resting(gsr::map_panel::reg(ewram, 0x428u) != 0u);
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

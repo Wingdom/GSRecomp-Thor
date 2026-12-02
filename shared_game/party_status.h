@@ -135,29 +135,37 @@ inline void put(std::array<char, map_panel::kNameChars>& out,
 // ---------------------------------------------------------------------------
 // Fill the panel's snapshot from the running game.
 //
+// `running`: the caller's own test that a file is actually loaded, which is
+// its game's map number being non-zero. **It is not optional.** Before a file
+// is chosen the records already hold a party -- the game sets up Felix and
+// Jenna at level 5 while the title screen is still up -- and the panel duly
+// showed them on the Thor under "PRESS START". Faithful to RAM, and exactly
+// the kind of number the -1 rule exists to keep off the panel.
+//
+// It has to come from the caller because each game keeps its map number in
+// its own place (The Lost Age EWRAM 0x428, The Broken Seal 0x408) and both
+// panels already read theirs, so this costs no address and no new table.
+//
+// Two things that look like the test and are NOT, both measured at the title
+// screen against the in-game menu:
+//   - challenge_mode.h's field context word reads **0x02030000 in both**.
+//   - the joined flags are **0x30 at the title** (Felix and Jenna) against
+//     0x70 in the menu, so "somebody is joined" means nothing either.
+// The map number is 0 against 2. That is the one that separates them.
+//
 // False means nothing could be read and `out` is left as it was constructed:
 // members -1, every number -1. The composer draws its placeholder then, which
 // is what a revision whose records moved would see -- never an invented
 // number and never a row of zeroes.
-inline bool read(map_panel::Resting* out) {
+inline bool read(map_panel::Resting* out, bool running) {
     if (out == nullptr) return false;
     *out = map_panel::Resting{};
+    if (!running) return false;
     gba::GbaBus* bus = gbarecomp::active_bus();
     const challenge::Game* cg = challenge::game;
     const run_sheet::Game* sg = run_sheet::state.game;
     if (bus == nullptr || cg == nullptr || sg == nullptr) return false;
     if (cg->records == 0 || cg->record_size == 0 || cg->heroes <= 0) return false;
-    // **Only while a save is actually running.** At the title screen the
-    // records still hold whatever was last in RAM, and the panel duly showed
-    // a party on the Thor before a file had been loaded -- stale rather than
-    // invented, but misleading either way, which the -1 rule is there to
-    // prevent. challenge_mode.h's two context words are the test and they
-    // cost nothing: nonzero on the field (a town, a dungeon, the world map,
-    // and a menu opened from any of them) or in battle, both zero on the
-    // title, the file select and the save list.
-    if (cg->field_context != 0 && cg->battle_context != 0 &&
-        bus->read32(cg->field_context) == 0 && bus->read32(cg->battle_context) == 0)
-        return false;
 
     const auto slot = [&](unsigned id, int at) {
         const std::uint32_t record = cg->records + id * cg->record_size;
