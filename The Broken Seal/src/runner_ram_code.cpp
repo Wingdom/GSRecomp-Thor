@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "crc32.h"
+#include "../../shared_game/vram_watch.h"
 #include "env_flag.h"
 #include "game_exit.h"
 #include <memory>
@@ -2024,6 +2025,7 @@ void golden_sun_effect_capture_entry(std::uint32_t entry_pc) {
 }
 }  // namespace
 void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
+    gsr::vram_watch::on_entry(entry_pc);   // GSR_PC_WATCH research switch
     // Every observer below acts only at a GS_ROM address, except the RAM
     // writer captures, two once-a-frame recorders (off unless their switch
     // is set) and the spark capture. Any other pc (ROM or RAM code) no
