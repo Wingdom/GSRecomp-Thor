@@ -104,15 +104,24 @@ buys Reloaded and the nine other revisions for free.
       own title screen, and the panel showed it there until the map number
       became the test (0 until a file is loaded). The two obvious tests are
       measured wrong in the note.
-      **Portraits are NOT done** and are the one genuinely reverse-engineered
-      part. Measured so far, on `tla.state2`: OAM entry 0, **x 8 y 48,
-      32x32, priority 0, 4bpp, OBJ palette bank 14, object VRAM tiles
-      412..427**; the 512 bytes are **not stored uncompressed** in the ROM,
-      and it is **not** the field-sprite format either (`djinn_tracker`'s
-      codec 3 emits a pixel-run stream, not 4bpp tiles). Next step is the rig
-      that found The Broken Seal's map asset: brute-force every ROM offset
-      through both of `gsr::rom_unpack`'s formats looking for those 512
-      bytes. Read from the player's ROM at run time, never committed.
+      **Portraits are NOT done**, and the brute-force rig was built and run
+      rather than merely planned: it does **not** find the picture, which is
+      itself the finding. Every ROM offset, four codecs (the game's own two
+      plus the BIOS's LZ77 and RLE), six needle forms -- the tiled block and
+      windows of it, linear rows in both nibble orders, nibbles swapped, and
+      one byte per pixel -- and a search of EWRAM/IWRAM/VRAM for a staged
+      copy. Nothing. The block occurs once in all of video memory.
+      What IS known: OAM entry 0, **x 8 y 48, 32x32, priority 0, 4bpp, OBJ
+      palette bank 14, object VRAM tiles 412..427**, 14 colours (indices
+      2..15); and **the palette is in the ROM uncompressed at `0x0895C2A0`,
+      `0x0895EED0` and `0x0895F5AC`**, each followed by `ff 02` and packed
+      data, two of the three identical -- a `<16 colours><packed picture>`
+      record in a fifth format none of the four codecs accepts.
+      **Next step is not another scan**: `tla_sprite_memory.cpp` documents
+      that the builder copies the artwork to `0x06010000 + offset` at
+      **0x08021FA4**, so hooking that one address and recording its source
+      pointer gives the asset directly. Scanner kept at
+      `work/tmp/portrait/scan.cpp`.
       See `thor/notes/2026-12-01-status-panel.md` §3b.
       **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8
