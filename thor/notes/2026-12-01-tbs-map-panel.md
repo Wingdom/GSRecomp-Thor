@@ -296,23 +296,39 @@ Walking the overworld with the map screen never opened:
 And the cursor table in §3: steering the in-game map cursor does not move the
 marker. Both halves of the brief's TBS condition hold on the desktop.
 
-Both documented full builds pass: `work/tmp/build-tla.sh` and
-`The Broken Seal/scripts/gs_build.sh --rom ROMs/"The Broken Seal.gba"
---jobs 16`, checked by grepping the logs rather than reading a piped exit code
-(README §8).
+Both documented full builds pass, checked by grepping the logs rather than
+reading a piped exit code (README §8): `work/tmp/build-tla.sh`, and
+`The Broken Seal/scripts/gs_build.sh` with an **absolute** `--rom` — the
+relative form in README §3 fails, because that script `cd`s into the game
+directory before parsing its arguments and then reports the mismatch as
+"Supply --rom with your USA/Europe ROM". README §3 now says so. The Broken
+Seal's was a clean 677-object build in `build/gs-linux`.
 
 ## 6. What still needs the device
 
 **The Thor was not plugged in for any of this** — `adb devices` listed nothing
-all session — so everything above is the desktop build. The APK is built and
-unchanged work is not the issue; these are the things only the device can
-answer, and they are one pass:
+all session — so everything above is the desktop build.
 
-1. **TBS's panel on the bottom screen at all.** The native side is verified,
-   but TBS has never published to the panel before, so the JNI registration
-   path is unexercised for `libgs_engine.so`. `adb logcat -s GSR_THOR_PANEL`
-   should show `JNI bridge registered` and then
-   `published generation=… rom_palette=1` from the game process.
+The APK does build (`scripts/android/build_apk.py`, full, 64 MB), and one
+pre-device check is worth having because it is the half of the JNI story that
+can be answered without a phone: **both engines export both symbols**, TBS's
+included, which has never carried the panel before.
+
+```
+libtla_engine.so  T Java_..._ThorPanelBridge_nativeFetch
+                  T Java_..._ThorPanelBridge_nativeSize
+libgs_engine.so   T Java_..._ThorPanelBridge_nativeFetch
+                  T Java_..._ThorPanelBridge_nativeSize
+```
+
+So what is left is whether `register_bridge()` finds the class and whether
+Java's end of it behaves — which needs the device. One pass:
+
+1. **TBS's panel on the bottom screen at all.** The symbols are there and the
+   compose is verified pixel for pixel, but `RegisterNatives` from
+   `libgs_engine.so` has never run. `adb logcat -s GSR_THOR_PANEL` should show
+   `JNI bridge registered` and then `published generation=… rom_palette=1`
+   from the game process.
 2. **`nativeSize()` reaching Java.** The 1200x800 snapshot is a new size and
    the bridge's cache is new code. The failure mode is benign and visible —
    the panel sits in its waiting state — but it has not been seen working.
