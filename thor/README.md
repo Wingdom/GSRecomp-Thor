@@ -47,19 +47,32 @@ Measurements and method: [thor/notes/](notes/).
   same binary, same capture path). §6's "BG0 0.0% on the overworld map" proved
   BG0 invisible, not the field absent; this settles the second question.
   See `notes/2026-12-01-status-panel.md`.
-- **Party status needs no reverse engineering.** Every value — name, level,
-  HP/PP and their maxima, class, Djinn counts, who is in the party and in what
-  order — is already measured and installed in both games, through
-  `gsr::challenge::game`, `run_sheet`, `radial_psynergy` and `djinn_tracker`.
-  No new ROM address. The portraits are the one exception and are a cartridge
-  search. Read back from the owner's savestates in
-  `notes/2026-12-01-status-panel.md` §3.
+- **The bottom screen rests on PARTY STATUS and the map is summoned with R**,
+  in both games — name, class, level and HP/PP with gauges for the active
+  party, in the game's own party order. **No new ROM address**: every value
+  was already measured and installed (`gsr::challenge::game`, `run_sheet`,
+  `radial_psynergy`). Verified against the game's own menu, which displays
+  exactly this data, and on the Thor against the owner's own save. Portraits
+  are the one part not done; §3b of the note says where to start.
+- **R is the game's own button and the game still handles it.** The map
+  screen is detected from guest memory (`is_map_screen`), never from input,
+  so none of Tier 4's desync risk applies — all that changes is what each
+  screen draws in response to a state the game entered by itself.
+- **While the map is up the top screen keeps the last field picture.** It
+  cannot keep showing a live field (see below), so it holds the console's own
+  last picture of it — which is what The Lost Age already did for Retreat's
+  native map, on the same code path. Verified in pixels in both games: the
+  held screen is the field, 99.18% different from the game's map, frozen to
+  0.000% across 20 presents, and an 87-frame frozen run across 120
+  consecutive framedumps on The Broken Seal. F1 > Game > "Keep the field on
+  the top screen", on by default.
+  See `notes/2026-12-01-status-panel.md` §3a.
 
-Known-wrong or unfinished: everything except the map is missing from the bottom
-screen. **The bottom screen's resting state is undecided** in one respect — the
-owner has chosen party status at rest with the map summoned by R, but because
-suppressing the R-map blanks the top screen, whether to suppress it at all is
-an open product decision (`notes/2026-12-01-status-panel.md` §2).
+Known-wrong or unfinished: items, Psynergy, equipment and Djinn-on-standby are
+still missing from the bottom screen, and the party panel has no portraits.
+**Djinn on standby is deliberately absent rather than wrong**: `+0x118` counts
+Djinn *owned*, not Djinn *on standby*, and the standby state is unmeasured, so
+the row is reserved in the layout and left at -1.
 
 ---
 
@@ -405,7 +418,11 @@ off-screen rather than disabling them — a field frame has 126 entries at exact
   **Measured 2026-12-01: on the R-map, nothing is left but the backdrop**, in both
   games, because the game turns BG2/BG3 off in DISPCNT and the field stops being
   rendered. The menu is the case where both halves hold.
-  See `notes/2026-12-01-status-panel.md` §1.
+  Re-rendering the field instead is also out: the map's picture needs all 48 KB
+  of background video memory and takes it, so **2–3% of the field's tilemap
+  region survives**, against a **76%** control between two genuine field scenes.
+  What works is holding the console's last picture of the field.
+  See `notes/2026-12-01-status-panel.md` §1 and §3a.
 - **Hiding BG0 in the menu reveals the live field still rendering underneath** — exactly
   the DS arrangement. This is the menu only; see the previous point for the R-map. The remaining difficulty is *input*, not visuals: the game still
   believes its menu is on screen and still takes D-pad and A for it.
