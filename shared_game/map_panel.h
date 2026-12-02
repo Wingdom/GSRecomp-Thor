@@ -44,6 +44,7 @@
 // the panel's, also unfiltered, so the map stays blocky rather than blurred.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -59,7 +60,9 @@
 #include <string>
 #include <vector>
 
+#include "gba_ppu.h"             // the console's latched picture, for the hold
 #include "game_options.h"         // the PNG dump switch, game_options.ini
+#include "host_overlay.h"        // overlay_glyph: the engine's 5x7 font
 #include "runtime_bus_bridge.h"   // write_png
 
 namespace gsr::map_panel {
@@ -110,6 +113,193 @@ inline void set_dump_enabled(bool on) {
     if (!d.env_locked) d.enabled = on;
 }
 
+// ---------------------------------------------------------------------------
+// Holding the top screen while the game's own map is up.
+//
+// The bottom screen rests on party status and the map is summoned with R --
+// the same button the game itself uses, so the game keeps handling its own
+// input and nothing here synthesises or intercepts a press. What that leaves
+// is the top screen, and the plan for it did not survive measurement:
+// suppressing the game's map overlay does NOT reveal the field underneath.
+// There is nothing underneath. The game leaves mode 2, turns BG2/BG3 off in
+// DISPCNT and builds a mode-0 screen out of BG1 alone, so hiding BG1 leaves
+// 38 400 of 38 400 pixels of backdrop in both games, and the field's own
+// video memory is overwritten by the map's tiles besides (2-3% of the field's
+// tilemap region survives, against 76% between two genuine field scenes).
+// thor/notes/2026-12-01-status-panel.md has both measurements.
+//
+// So the top screen keeps the LAST FIELD PICTURE instead, held for as long as
+// the map is up. That is not a new mechanism: each game's present hook already
+// re-shows the previous picture for a torn battle-spell frame, and The Lost
+// Age already does exactly this for Retreat, whose Psynergy opens the game's
+// own native map screen -- "the native map runs unseen: show the last world
+// view again" (tla.h). This is a third condition on the same path.
+//
+// What it costs is animation, not the picture: water, NPC walk cycles and the
+// party's idle bob stop until the map closes. The player cannot walk during
+// that time anyway, because the d-pad is steering the game's map cursor.
+//
+// An F1 > Game switch, so it can be felt both ways in one sitting. On by
+// default: it is the chosen design, not an experiment.
+inline constexpr const char* kHoldOptionKey = "MapHoldsTopScreen";
+inline constexpr const char* kHoldSwitchLabel = "Keep the field on the top screen";
+inline constexpr const char* kHoldSwitchCaption =
+    "While the game's own map is open, the top screen keeps showing the last "
+    "picture of the field instead of the map, and the map goes to the bottom "
+    "screen. The field stops animating until the map closes. Off: the game's "
+    "map covers the top screen as it always has.";
+
+// Set once per presented frame by each game's publish_from_bus(), read a few
+// lines later by that game's present hook. **Cleared first, and only a
+// positive map detection turns it back on**, so a frame that cannot read the
+// bus at all releases the hold rather than wedging the top screen on one
+// picture -- which is the worse failure of the two by a wide margin.
+inline bool& hold_top_state() { static bool v = false; return v; }
+inline void set_hold_top(bool on) { hold_top_state() = on; }
+
+// One line per transition and nothing in between, in the shape of the three
+// diagnostics the layer work kept (2026-11-29-layers-settings.md): a stuck
+// hold is the failure that matters here, and this is the line that would
+// show it on the device, where nothing else can.
+//
+// It is reported from the READ and not from set_hold_top, because the setter
+// is called twice a frame by design -- released first, then put back only if
+// the map is up -- so logging there reports the clear as a transition and
+// prints two lines a frame while the map is open. What the hook acted on is
+// the value at the read, and this is read exactly once per presented frame.
+// ---------------------------------------------------------------------------
+// The kept picture of the field, which is what the hold actually shows.
+//
+// Finding the right source for it cost two wrong cuts, both worth writing
+// down because each looked obviously correct.
+//
+// **Not the frame history.** In a launcher session the graphics card draws
+// every frame, so nothing is copied back and the ring records no picture at
+// all (`record(nullptr, ...)`). The one frame it does record around the
+// transition is the field renderer's own REFUSAL -- the map screen is not a
+// field scene, so `tla_gpu_field_present` reports "nothing was captured this
+// frame" and paints a flat frame -- so a hold built on the ring re-showed
+// that flat frame for as long as the map was open. Measured: a black top
+// screen, 340 390 of 345 600 pixels, frozen and perfectly faithful.
+//
+// **Nor the present override's own buffer.** `rgb` is an OUTPUT the override
+// is expected to fill, not the picture: the engine pre-fills it only while
+// `native_raster_enabled()`, which `GSR_GPU_FIELD_ONLY` switches off for
+// every launcher session. Measured on the same frame: `rgb` read back a mean
+// of **0** while the console's own latch read **140**.
+//
+// **The console's latched framebuffer is the picture**, and it is there in
+// both rendering modes -- 140 with the card drawing, 122 without -- because
+// the per-scanline rasteriser keeps building it either way (which is also
+// what makes it scanline-accurate; see thor/README.md's affine fix). So the
+// hold keeps a copy of that and costs no GPU readback whatsoever: one 115 KB
+// memcpy, every tenth frame, and only while the party is on the WORLD MAP,
+// the one place R opens the map. A town, a dungeon and a battle pay nothing.
+//
+// A kept picture up to a sixth of a second old is not visibly stale: the
+// field has already stopped animating by the time the map screen appears
+// (measured: four consecutive presents byte-identical across the press).
+struct TopKeep {
+    std::vector<std::uint8_t> rgb;
+    int width = 0, height = 0;
+    bool wanted = false;        // the party is somewhere R can open the map
+};
+inline TopKeep& top_keep() { static TopKeep k; return k; }
+
+// Each game's publish_from_bus() says whether a picture is worth keeping at
+// all: on the world map, off the map screen, with the switch on.
+inline void set_keep_wanted(bool on) { top_keep().wanted = on; }
+
+// True on the frames a copy-back should be asked for.
+inline bool keep_top_due() {
+    if (!top_keep().wanted) return false;
+    static unsigned long long frames = 0;
+    return (frames++ % 10ull) == 0ull;
+}
+
+// Keep the console's own picture of this frame. Called from each game's
+// publish_from_bus(), which already runs once per presented frame and
+// already knows whether the map screen is up.
+inline void remember_top_from_console() {
+    if (!keep_top_due()) return;
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    if (ppu == nullptr || !ppu->has_latched_framebuffer()) return;
+    const int w = int(ppu->render_width()), h = int(ppu->render_height());
+    const std::size_t bytes = ppu->render_bytes();
+    if (w <= 0 || h <= 0 || bytes != std::size_t(w) * h * 3u) return;
+    const std::uint8_t* fb = ppu->latched_framebuffer();
+    // **A blank frame is never kept.** The size matching is not enough on its
+    // own: a latch can be flat black -- a fade, or a bare run where it had
+    // not been drawn yet (measured: kept_mean=0 on a GSR_GPU_FIELD=0 run) --
+    // and keeping one would hand the hold a black picture of exactly the
+    // right size, which have_top_keep() would then happily accept. That is
+    // the blank top screen this whole feature exists to avoid, so it is
+    // refused here rather than guarded against downstream. The previous keep
+    // stays, and until there is one the hold simply does not engage.
+    unsigned long long sum = 0;
+    for (std::size_t i = 0; i < bytes; ++i) sum += fb[i];
+    if (sum == 0) return;
+    TopKeep& k = top_keep();
+    k.rgb.assign(fb, fb + bytes);
+    k.width = w;
+    k.height = h;
+}
+
+// Is there a kept picture of this frame's size? The hold engages only when
+// there is, so the failure mode is the game's own map on the top screen --
+// what it has always done -- and never a blank one.
+inline bool have_top_keep(int width, int height) {
+    const TopKeep& k = top_keep();
+    return k.width == width && k.height == height &&
+           k.rgb.size() == std::size_t(width) * height * 3u;
+}
+
+// Show it. False means there was nothing to show and the caller must leave
+// the frame alone.
+// The kept picture's mean channel value, for the diagnostic below: a real
+// field picture is nowhere near 0, and a flat refused frame is.
+inline int top_keep_mean() {
+    const TopKeep& k = top_keep();
+    if (k.rgb.empty()) return -1;
+    unsigned long long sum = 0;
+    for (std::uint8_t v : k.rgb) sum += v;
+    return int(sum / k.rgb.size());
+}
+
+inline bool paint_top(std::uint8_t* rgb, int width, int height) {
+    if (rgb == nullptr || !have_top_keep(width, height)) return false;
+    const TopKeep& k = top_keep();
+    std::copy(k.rgb.begin(), k.rgb.end(), rgb);
+    return true;
+}
+
+inline bool hold_top_frame() {
+    static bool said = false;
+    const bool on = hold_top_state();
+    if (on != said) {
+        said = on;
+        std::fprintf(stderr, "[map-hold] %s\n",
+                     on ? "on: the top screen keeps the field"
+                        : "off: the game's own picture again");
+        GSR_PANEL_LOG("map-hold %d", int(on));
+    }
+    return on;
+}
+
+// The F1 switch's position. Read at the panel's own ~1 Hz, like the dump
+// switch, so the file read stays off the per-frame path.
+inline bool& hold_enabled_state() { static bool v = true; return v; }
+inline void refresh_hold_enabled() {
+    hold_enabled_state() = gbarecomp::game_option_get(kHoldOptionKey, 1) != 0;
+}
+inline bool hold_enabled() { return hold_enabled_state(); }
+
+// What the bottom screen is showing. The map is summoned, not permanent:
+// Resting is where the panel sits, and the game's own map screen is the only
+// thing that swaps it. The snapshot keeps the SAME SIZE either way, so
+// nativeSize() never changes its answer and Java never re-makes its bitmap.
+enum class Content { Resting, Map };
+
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
 // The Thor's bottom screen, and the one rule that sizes a panel for it.
@@ -152,6 +342,39 @@ struct Marker {
     int x = 0, y = 0;      // map pixels
 };
 
+// ---------------------------------------------------------------------------
+// The resting panel's contents: the active party.
+//
+// A frozen ABI, by the rule in thor/notes/2026-11-27-map-panel-design.md:
+// fixed-size arrays of scalars, a generation counter, and **an unavailable
+// value stays -1, never invented**. Filled on the emulation thread at the
+// guest frame boundary and composed there too, so nothing races.
+//
+// Names and class names arrive already decoded, because the two games keep
+// their text in different blocks behind different revision mappings
+// (TLA_TEXT(0xB63) and gs::text(0x741) for the classes) and this composer
+// knows nothing about either game. An empty name means "not read".
+inline constexpr int kPartySlots = 4;    // the four who fight, in party order
+inline constexpr int kElements = 4;      // Venus, Mercury, Mars, Jupiter
+inline constexpr int kNameChars = 16;
+
+struct RestingMember {
+    std::array<char, kNameChars> name{};    // NUL-terminated; empty = unknown
+    std::array<char, kNameChars> job{};     // the class name
+    std::int32_t level = -1;
+    std::int32_t hp = -1, max_hp = -1;
+    std::int32_t pp = -1, max_pp = -1;
+};
+
+struct Resting {
+    std::int32_t members = -1;              // -1: the party has not been read
+    std::array<RestingMember, kPartySlots> party{};
+    // Djinn on standby per element, Dark Dawn's corner idiom. -1 each until
+    // measured; this is a separate roadmap item and the panel simply omits
+    // the row while they are -1 rather than drawing four zeroes.
+    std::array<std::int32_t, kElements> standby{{-1, -1, -1, -1}};
+};
+
 // One map, and what the console is doing with it this frame.
 struct View {
     const std::uint8_t* rows = nullptr;      // 8bpp, GBA 8x8 tile order
@@ -167,6 +390,69 @@ struct View {
     int view_w = kViewW, view_h = kViewH;
     bool on_map = false;
     Marker marker;
+    // Which picture the bottom screen gets. Resting is the party panel; Map
+    // is the whole map, summoned by the game's own map screen. The panel's
+    // size is the map's either way (see Content).
+    Content content = Content::Map;
+    // The party, for Content::Resting. Null draws the placeholder instead,
+    // which is what the R-toggle was proven with before there was a party
+    // panel to show.
+    const Resting* resting = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Drawing into the panel. The panel is a packed RGB888 buffer `pw` x `ph`;
+// every primitive clips, so a caller never has to.
+//
+// The engine's 5x7 font (host_overlay.h) is the one font every on-screen
+// notice in both games draws with, and it is the only one available here: the
+// games' own menu font lives in cartridge graphics that are not resident
+// outside a menu. At the panel's size a 1x glyph is invisible, so these take
+// an integer scale and magnify it, nearest-sampled like the map.
+struct Paint {
+    std::uint8_t* rgb;
+    int pw, ph;
+
+    void dot(int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+        if (x < 0 || y < 0 || x >= pw || y >= ph) return;
+        std::uint8_t* p = rgb + (std::size_t(y) * pw + x) * 3u;
+        p[0] = r; p[1] = g; p[2] = b;
+    }
+    void fill(int x, int y, int w, int h,
+              std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+        for (int dy = 0; dy < h; ++dy)
+            for (int dx = 0; dx < w; ++dx) dot(x + dx, y + dy, r, g, b);
+    }
+    void frame(int x, int y, int w, int h, int t,
+               std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+        fill(x, y, w, t, r, g, b);
+        fill(x, y + h - t, w, t, r, g, b);
+        fill(x, y, t, h, r, g, b);
+        fill(x + w - t, y, t, h, r, g, b);
+    }
+    // 8 px per character cell at scale 1, as overlay_text spaces it.
+    static int text_width(const char* s, int scale) {
+        int n = 0;
+        for (const char* c = s; *c; ++c) ++n;
+        return n * 8 * scale;
+    }
+    void text(int x, int y, const char* s, int scale,
+              std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+        for (int i = 0; s[i]; ++i) {
+            const std::uint8_t* rows = gbarecomp::overlay_glyph(s[i]);
+            if (rows == nullptr) continue;
+            for (int gy = 0; gy < 8; ++gy)
+                for (int gx = 0; gx < 5; ++gx) {
+                    if (!(rows[gy] & (0x80 >> gx))) continue;
+                    fill(x + i * 8 * scale + gx * scale, y + gy * scale,
+                         scale, scale, r, g, b);
+                }
+        }
+    }
+    void text_centred(int y, const char* s, int scale,
+                      std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+        text((pw - text_width(s, scale)) / 2, y, s, scale, r, g, b);
+    }
 };
 
 // One map pixel. A row of tiles is `row_stride` bytes of 8x8 tiles.
@@ -209,18 +495,169 @@ inline void publish_snapshot(const std::vector<std::uint8_t>& rgb, int w, int h)
     ++snapshot_generation();
 }
 
+// ---------------------------------------------------------------------------
+// The resting panel: the active party.
+//
+// Dark Dawn's bottom screen rests on party status and summons its map with Y;
+// we rest on the same thing and summon with R, the button the game already
+// uses. So this is what the bottom screen shows almost all of the time, and
+// the map is the interruption.
+//
+// `r` null, or a party it has not read yet, draws a clearly-marked
+// placeholder instead of empty rows -- which is how the R-toggle itself was
+// proven before there was a party to show, and is also what a revision whose
+// records moved would fall back to. It never invents a number.
+inline void compose_resting(const Paint& p, const Resting* r) {
+    // The panel's own colours: not the game's, deliberately. This is ours.
+    constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
+    constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;  // the marker's gold
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+
+    const int unit = std::max(1, p.pw / 256);   // 4 at 1024 wide, 4 at 1200
+    p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
+    p.frame(0, 0, p.pw, p.ph, unit, kEdgeR, kEdgeG, kEdgeB);
+
+    const bool have = r != nullptr && r->members > 0;
+    if (!have) {
+        // The placeholder. Marked as one, in as many words as fit: a panel
+        // that merely looks sparse reads as a bug.
+        const int mid = p.ph / 2;
+        p.text_centred(mid - 10 * unit, "PARTY STATUS", 2 * unit, kTextR, kTextG, kTextB);
+        p.text_centred(mid + 4 * unit, "PLACEHOLDER - NOT BUILT YET", unit,
+                       kDimR, kDimG, kDimB);
+        p.text_centred(p.ph - 8 * unit - 2 * unit, "PRESS R FOR THE MAP", unit,
+                       kEdgeR, kEdgeG, kEdgeB);
+        return;
+    }
+
+    p.text(3 * unit, 3 * unit, "PARTY", unit, kDimR, kDimG, kDimB);
+    p.text(p.pw - 3 * unit - Paint::text_width("R: MAP", unit), 3 * unit,
+           "R: MAP", unit, kEdgeR, kEdgeG, kEdgeB);
+
+    // One row per member, filling the panel's height. Four rows of equal
+    // height whatever the panel's size, so both games lay out the same.
+    const int top = 14 * unit;
+    const int rows = kPartySlots;
+    const int row_h = (p.ph - top - 6 * unit) / rows;
+    const int slots = std::min<int>(r->members, kPartySlots);
+    for (int i = 0; i < slots; ++i) {
+        const RestingMember& m = r->party[std::size_t(i)];
+        const int y = top + i * row_h;
+        p.fill(3 * unit, y, p.pw - 6 * unit, row_h - 2 * unit, 24, 27, 38);
+
+        const int tx = 6 * unit;
+        // Name, then class under it. An unread name leaves the row's text
+        // blank rather than printing a placeholder over real numbers.
+        if (m.name[0] != '\0')
+            p.text(tx, y + 3 * unit, m.name.data(), 2 * unit, kTextR, kTextG, kTextB);
+        if (m.job[0] != '\0')
+            p.text(tx, y + 22 * unit, m.job.data(), unit, kDimR, kDimG, kDimB);
+
+        char line[48];
+        if (m.level >= 0) {
+            std::snprintf(line, sizeof(line), "LV %d", int(m.level));
+            p.text(tx, y + 32 * unit, line, unit, kDimR, kDimG, kDimB);
+        }
+
+        // HP and PP bars. A bar is drawn only when BOTH its numbers are
+        // known: a bar with an invented maximum is a lie with a picture.
+        const int bar_x = p.pw / 2;
+        const int bar_w = p.pw / 2 - 8 * unit;
+        const int bar_h = 5 * unit;
+        auto gauge = [&](int by, std::int32_t now, std::int32_t most,
+                         const char* tag, std::uint8_t fr, std::uint8_t fg,
+                         std::uint8_t fb) {
+            if (now < 0 || most <= 0) {
+                std::snprintf(line, sizeof(line), "%s --", tag);
+                p.text(bar_x, by, line, unit, kDimR, kDimG, kDimB);
+                return;
+            }
+            std::snprintf(line, sizeof(line), "%s %d/%d", tag, int(now), int(most));
+            p.text(bar_x, by, line, unit, kTextR, kTextG, kTextB);
+            const int gy = by + 9 * unit;
+            p.fill(bar_x, gy, bar_w, bar_h, 44, 48, 62);
+            const int filled = int(std::int64_t(bar_w) * std::min(now, most) / most);
+            p.fill(bar_x, gy, filled, bar_h, fr, fg, fb);
+        };
+        gauge(y + 3 * unit, m.hp, m.max_hp, "HP", 104, 212, 120);
+        gauge(y + 20 * unit, m.pp, m.max_pp, "PP", 96, 164, 240);
+    }
+
+    // Djinn on standby, Dark Dawn's four corner counts. Omitted entirely
+    // while unmeasured, rather than shown as four zeroes (a separate
+    // roadmap item).
+    bool standby_known = false;
+    for (int e = 0; e < kElements; ++e) standby_known |= r->standby[std::size_t(e)] >= 0;
+    if (standby_known) {
+        static const char* kNames[kElements] = {"VENUS", "MERCURY", "MARS", "JUPITER"};
+        int x = 3 * unit;
+        for (int e = 0; e < kElements; ++e) {
+            char tag[32];
+            const std::int32_t n = r->standby[std::size_t(e)];
+            if (n < 0) std::snprintf(tag, sizeof(tag), "%s --", kNames[e]);
+            else std::snprintf(tag, sizeof(tag), "%s %d", kNames[e], int(n));
+            p.text(x, p.ph - 9 * unit, tag, unit, kDimR, kDimG, kDimB);
+            x += Paint::text_width(tag, unit) + 4 * unit;
+        }
+    }
+}
+
+// The optional PNG of what the panel is showing. Both the map and the
+// resting panel go through here, so a dump session records the swap.
+inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
+                       int panel_h, const View& v, unsigned long long calls) {
+    const Dump& d = dump();
+    if (!d.enabled || d.dir.empty()) return;
+    // logs/ is created on demand: F12's own writer makes it, but a session
+    // that never pressed F12 has no folder to write into.
+    std::error_code ec;
+    std::filesystem::create_directories(d.dir, ec);
+    char path[1024];
+    std::snprintf(path, sizeof(path), "%s/panel_%06llu.png", d.dir.c_str(),
+                  static_cast<unsigned long long>(calls / 60ull));
+    if (gbarecomp::write_png(path, panel.data(), panel_w, panel_h)) {
+        std::fprintf(stderr,
+            "[map-panel] %s  %s  map %dx%d at %dx  window %d,%d %dx%d  "
+            "party %d,%d (valid=%d)  on_map=%d\n",
+            path, v.content == Content::Map ? "map" : "resting",
+            v.width, v.height, v.scale, v.view_x, v.view_y,
+            v.view_w, v.view_h, v.marker.x, v.marker.y,
+            int(v.marker.valid), int(v.on_map));
+    }
+}
+
 // Compose one panel and publish it.
 inline void publish(const View& v) {
-    if (v.rows == nullptr || v.palette == nullptr) return;
-    if (v.palette_entries < 256) return;
-    if (v.width <= 0 || v.height <= 0 || v.scale <= 0 || v.row_stride == 0) return;
+    // The panel's size is the map's at its scale, whichever picture is going
+    // on it, so these two are needed either way.
+    if (v.width <= 0 || v.height <= 0 || v.scale <= 0) return;
+    // Only the map needs a map. The resting panel is ours, drawn out of the
+    // Resting snapshot alone, so a cartridge whose map cannot be read still
+    // gets a bottom screen -- which is the whole point of resting there.
+    if (v.content == Content::Map) {
+        if (v.rows == nullptr || v.palette == nullptr) return;
+        if (v.palette_entries < 256) return;
+        if (v.row_stride == 0) return;
+    }
 
     // Throttle: composing and PNG-encoding the whole panel every frame is
     // wasteful and this is a preview, not a renderer.
     // The panel refreshes a few times a second: the map changes slowly and
     // composing it is not free.
+    //
+    // A SWAP is the exception and composes at once. The throttle is nine
+    // frames of latency, which is nothing for a map scrolling under a cursor
+    // and far too much for the answer to a button press: pressing R would
+    // leave the party panel up for a sixth of a second after the game had
+    // already changed screens. `calls` still counts every call, because the
+    // PNG dump's index is keyed on it.
     static unsigned long long calls = 0;
-    if ((calls++ % 10ull) != 0ull) return;
+    static Content composed = Content::Resting;
+    const bool swapped = v.content != composed;
+    const bool due = (calls++ % 10ull) == 0ull;
+    if (!due && !swapped) return;
+    composed = v.content;
 
     const int panel_w = v.width * v.scale, panel_h = v.height * v.scale;
     std::vector<std::uint8_t> panel(std::size_t(panel_w) * panel_h * 3u, 0);
@@ -229,6 +666,16 @@ inline void publish(const View& v) {
         std::uint8_t* p = panel.data() + (std::size_t(py) * panel_w + px) * 3u;
         p[0] = r; p[1] = g; p[2] = b;
     };
+
+    // The map is summoned, not permanent: at rest the panel is the party.
+    // Same canvas, same size, so the snapshot's size never changes and the
+    // Android side never re-makes its bitmap over a swap.
+    if (v.content == Content::Resting) {
+        compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
+        publish_snapshot(panel, panel_w, panel_h);
+        dump_panel(panel, panel_w, panel_h, v, calls);
+        return;
+    }
 
     // The map is the whole picture now, so it starts at the origin. Kept as
     // named offsets because the viewport rectangle and the marker below are
@@ -293,24 +740,7 @@ inline void publish(const View& v) {
     // Publish the composed panel for the Android bottom screen. Kept as
     // ARGB_8888 so Java can hand it straight to Bitmap.setPixels.
     publish_snapshot(panel, panel_w, panel_h);
-
-    const Dump& d = dump();
-    if (!d.enabled || d.dir.empty()) return;
-    // logs/ is created on demand: F12's own writer makes it, but a session
-    // that never pressed F12 has no folder to write into.
-    std::error_code ec;
-    std::filesystem::create_directories(d.dir, ec);
-    char path[1024];
-    std::snprintf(path, sizeof(path), "%s/panel_%06llu.png", d.dir.c_str(),
-                  static_cast<unsigned long long>(calls / 60ull));
-    if (gbarecomp::write_png(path, panel.data(), panel_w, panel_h)) {
-        std::fprintf(stderr,
-            "[map-panel] %s  map %dx%d at %dx  window %d,%d %dx%d  "
-            "party %d,%d (valid=%d)  on_map=%d\n",
-            path, v.width, v.height, v.scale, v.view_x, v.view_y,
-            v.view_w, v.view_h, v.marker.x, v.marker.y,
-            int(v.marker.valid), int(v.on_map));
-    }
+    dump_panel(panel, panel_w, panel_h, v, calls);
 }
 
 inline unsigned reg(const std::uint8_t* io, unsigned at) {

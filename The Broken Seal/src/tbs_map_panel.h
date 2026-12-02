@@ -36,6 +36,14 @@ using gsr::map_panel::kDumpSwitchCaption;
 using gsr::map_panel::set_dump_enabled;
 using gsr::map_panel::snapshot_generation;
 using gsr::map_panel::Marker;
+// The top-screen hold, while the game's own map is up (map_panel.h explains
+// why the field cannot simply be revealed underneath). runner_main.cpp's
+// golden_sun_present_override() reads hold_top_frame() a few lines after
+// calling publish_from_bus(), which is what sets it.
+using gsr::map_panel::kHoldOptionKey;
+using gsr::map_panel::kHoldSwitchLabel;
+using gsr::map_panel::kHoldSwitchCaption;
+using gsr::map_panel::hold_top_frame;
 
 constexpr int kMapW = tbs_flat_map::kWidth;    // 240
 constexpr int kMapH = tbs_flat_map::kHeight;   // 160
@@ -133,6 +141,11 @@ inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) 
     return out;
 }
 
+// What rests on the panel. Null until the party panel exists, which makes
+// the composer draw its clearly-marked placeholder -- the R-toggle is worth
+// proving on its own, and this is what it was proven with.
+inline const gsr::map_panel::Resting* tbs_resting() { return nullptr; }
+
 // One frame's panel, straight from the running machine. Called once per
 // presented frame from golden_sun_present_override() in runner_main.cpp, which
 // is the seam that runs whatever renderer is in use; it needs no screen of its
@@ -143,8 +156,15 @@ inline void publish_from_bus() {
     // The F1 switch's position, read at the same ~1 Hz as the log line. The
     // dump is a diagnostic, so a second's delay in noticing a toggle costs
     // nothing and the file read stays off the per-frame path.
-    if (say) set_dump_enabled(
-        gbarecomp::game_option_get(kDumpOptionKey, 0) != 0);
+    if (say) {
+        set_dump_enabled(gbarecomp::game_option_get(kDumpOptionKey, 0) != 0);
+        gsr::map_panel::refresh_hold_enabled();
+    }
+    // Released FIRST, every frame, and only put back by a positive map
+    // detection below. A frame that cannot read the bus at all therefore
+    // releases the top screen instead of wedging it on one held picture --
+    // a stuck hold is a far worse bug than a missing feature.
+    gsr::map_panel::set_hold_top(false);
 #if defined(__ANDROID__) && defined(GSR_MAP_PANEL_JNI)
     gsr::map_panel::register_bridge();
 #endif
@@ -166,13 +186,19 @@ inline void publish_from_bus() {
     // popup.
     const bool on_map =
         tbs_flat_map::is_map_screen(io, 0x400u, ewram, kEwramBytes);
+    // Set here rather than at the end, because what follows can still return
+    // early (an unreadable asset) and the top screen must not be held on the
+    // strength of a frame the panel gave up on.
+    gsr::map_panel::set_hold_top(on_map && gsr::map_panel::hold_enabled());
 
     std::uint32_t generation = 0;
     const std::vector<std::uint8_t>& rows =
         tbs_flat_map::map_rows(rom, bus->rom_size(), &generation);
     if (say) GSR_PANEL_LOG("on_map=%d rows=%zu rom=%zu", int(on_map),
                            rows.size(), bus->rom_size());
-    if (rows.empty()) return;
+    // The resting panel does not need the map, so an unreadable asset costs
+    // the map and not the bottom screen.
+    if (rows.empty() && on_map) return;
 
     // The colours come out of the cartridge with the picture, for the same
     // reason The Lost Age's do: the live BG palette holds the map's colours
@@ -203,6 +229,15 @@ inline void publish_from_bus() {
     static Marker party;
     const Marker projected = project_world(ewram, kEwramBytes);
     if (projected.valid) party = projected;
+    // A picture of the field is worth keeping only where R can open the map:
+    // the party is on the world map (which is exactly what a valid
+    // projection means) and the map screen is not already up. Everywhere
+    // else -- a town, a dungeon, a battle -- the copy-back is never asked
+    // for and the feature costs nothing at all.
+    gsr::map_panel::set_keep_wanted(projected.valid && !on_map &&
+                                    gsr::map_panel::hold_enabled());
+    // And keep one, from the console's own latched picture. Throttled inside.
+    gsr::map_panel::remember_top_from_console();
 
     gsr::map_panel::View view;
     view.rows = rows.data();
@@ -221,6 +256,13 @@ inline void publish_from_bus() {
     view.view_h = kMapH;
     view.on_map = on_map;
     view.marker = party;
+    // The map is summoned, not permanent: the panel rests on the party and
+    // the game's own map screen is the one thing that swaps it. Detected
+    // from guest memory, never from input -- the game keeps handling R
+    // itself, which is what keeps this out of Tier 4's desync risk.
+    view.content = on_map ? gsr::map_panel::Content::Map
+                          : gsr::map_panel::Content::Resting;
+    view.resting = tbs_resting();
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

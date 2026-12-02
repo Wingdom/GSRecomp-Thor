@@ -374,6 +374,10 @@ struct GameOptionSwitch {
     const char* label;
     const char* caption;
     const char* key;
+    // The value to show before the player has ever touched the switch.
+    // Almost everything here is an opt-in and leaves this 0; a switch that
+    // is part of a chosen arrangement rather than an extra sets it to 1.
+    int fallback = 0;
 };
 void config_ui_set_game_switches(const GameOptionSwitch* switches, int count);
 // Optional game-owned controls below the switches on F1's Game page.
