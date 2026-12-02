@@ -124,6 +124,68 @@ void trace_record(gba::GbaBus& b, unsigned owner, std::uint32_t record,
         static_cast<unsigned>(attr2), grant & 0xFFFFu, grant >> 16);
 }
 
+// TLA_PORTRAIT_TRACE=1: at the allocator's result, with the character
+// builder as the caller, print every register the builder still owns. The
+// builder copies the artwork to 0x06010000 + offset immediately after this
+// call returns (0x08021FA4, this file's header), so whatever it copies FROM
+// is live in one of them -- and 0x08021FA4 itself cannot be hooked, because
+// the engine's observer fires at function entries and that address is in the
+// middle of one.
+//
+// The allocator's prologue is `push {r5-r7, lr}` then `push {r8}`, which the
+// branch hook already relies on (caller at sp+16, the builder's record at
+// sp+12), so the builder's r5..r8 come off the stack and r4 and r9..r12 are
+// still live. ROM pointers are flagged, since the asset is what we are after.
+void portrait_trace(gba::GbaBus& b, unsigned owner, std::uint32_t bytes) {
+    static const bool on = [] {
+        const char* e = std::getenv("TLA_PORTRAIT_TRACE");
+        return e && e[0] && e[0] != '0';
+    }();
+    if (!on) return;
+    const std::uint32_t sp = g_cpu.R[13];
+    const std::uint32_t saved[4] = {           // as the two pushes left them
+        b.read32(sp + 0u),                     // builder r8
+        b.read32(sp + 4u),                     // builder r5
+        b.read32(sp + 8u),                     // builder r6
+        b.read32(sp + 12u),                    // builder r7
+    };
+    std::fprintf(stderr, "[portrait] owner=%u bytes=%u offset=%08X\n",
+                 owner, bytes, g_cpu.R[5]);
+    const auto show = [&](const char* name, std::uint32_t v) {
+        const char* where = "";
+        if (v >= 0x08000000u && v < 0x0A000000u) where = "  <-- ROM";
+        else if (v >= 0x02000000u && v < 0x02040000u) where = "  (ewram)";
+        else if (v >= 0x03000000u && v < 0x03008000u) where = "  (iwram)";
+        else if (v >= 0x06000000u && v < 0x06018000u) where = "  (vram)";
+        std::fprintf(stderr, "[portrait]   %-10s %08X%s\n", name, v, where);
+    };
+    show("r4", g_cpu.R[4]);
+    show("saved r5", saved[1]);
+    show("saved r6", saved[2]);
+    show("saved r7", saved[3]);
+    show("saved r8", saved[0]);
+    for (int i = 9; i <= 12; ++i) {
+        char name[8];
+        std::snprintf(name, sizeof(name), "r%d", i);
+        show(name, g_cpu.R[i]);
+    }
+    // No register holds the artwork: the builder reaches it through the two
+    // records it was given (r7 at a 0x38 stride, r6 at 0x18). Walk both for
+    // words that point into the cartridge -- one of them is the asset.
+    const auto words = [&](const char* what, std::uint32_t at, unsigned n) {
+        if ((at >> 24) != 0x02u && (at >> 24) != 0x03u) return;
+        std::fprintf(stderr, "[portrait]   %s %08X:", what, at);
+        for (unsigned i = 0; i < n; ++i) {
+            const std::uint32_t v = b.read32(at + i * 4u);
+            if (v >= 0x08000000u && v < 0x0A000000u)
+                std::fprintf(stderr, " [+%02X]=%08X*", i * 4u, v);
+        }
+        std::fprintf(stderr, "\n");
+    };
+    words("via r7", saved[3], 16);
+    words("via r6", saved[2], 8);
+}
+
 std::uint32_t round_up(std::uint32_t bytes) {
     return (bytes + kBlockBytes - 1) / kBlockBytes * kBlockBytes;
 }
@@ -218,6 +280,7 @@ int tla_sprite_memory_branch(std::uint32_t pc, std::uint32_t original,
     const std::uint32_t caller = b->read32(g_cpu.R[13] + 16u);
     if (entry < kOwnerTable || owner >= kOwners) return 0;
     const AllocationTrace allocation_trace{*b, owner, bytes, caller};
+    if (caller == kBuilderReturn) portrait_trace(*b, owner, bytes);
     // Battles build their fighters with the same builder, but only field
     // sprites tell the renderers their page (measured: the party
     // and King Scorpion granted 0x8000..0xBFFF, drawn from the console's).

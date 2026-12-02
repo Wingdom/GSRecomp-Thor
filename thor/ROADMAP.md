@@ -117,11 +117,27 @@ buys Reloaded and the nine other revisions for free.
       `0x0895EED0` and `0x0895F5AC`**, each followed by `ff 02` and packed
       data, two of the three identical -- a `<16 colours><packed picture>`
       record in a fifth format none of the four codecs accepts.
-      **Next step is not another scan**: `tla_sprite_memory.cpp` documents
-      that the builder copies the artwork to `0x06010000 + offset` at
-      **0x08021FA4**, so hooking that one address and recording its source
-      pointer gives the asset directly. Scanner kept at
-      `work/tmp/portrait/scan.cpp`.
+      **The builder hook is done and ruled the asset tables out.**
+      0x08021FA4 itself cannot be hooked (the engine's observer fires at
+      function entries; that address is mid-function), so the vantage point
+      is the allocator's result one instruction earlier, where the caller is
+      the builder and its registers are reachable through the documented push
+      layout -- `TLA_PORTRAIT_TRACE=1`. Result: **no register holds a ROM
+      pointer**, the artwork is reached through a 0x18-stride EWRAM record
+      pointing into the sprite tables at `0x0830xxxx`, and **the portrait is
+      not a builder grant at all** -- every allocation while the menu opens
+      is one of three 1024-byte field-sprite grants at tiles 428/460/492
+      (OAM entries 8-10), never the portrait's 0x3380.
+      Codec 3, the field-sprite format itself, was then added to the scanner
+      and also misses. The picture is **produced, not copied** -- most likely
+      re-indexed into bank 14 as it is written, which no byte needle can
+      match. The premise was checked, not assumed: tiles 412..427 with bank
+      14 render as Felix's face.
+      **Next step is instruction-level**: catch the writes to VRAM
+      `0x06013380` (`g_runtime_mem_write_observer`, with the open question of
+      whether it fires for every store or only opted-in sites -- and if the
+      copy is a DMA it will not fire, which is also the answer). Scanner kept
+      at `work/tmp/portrait/scan.cpp` (five codecs, `--probe` mode).
       See `thor/notes/2026-12-01-status-panel.md` §3b.
       **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8

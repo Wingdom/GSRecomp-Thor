@@ -455,17 +455,67 @@ picture>`, the same shape both map assets turned out to have, with a header
 byte (`0xff`) that none of the four codecs accepts. Something in that cluster
 is the portrait; the packing is a fifth format.
 
-**The next step is not another scan.** `tla_sprite_memory.cpp` already
-documents the builder: the character builder's request is **0x08021FA2** and
-**it copies the artwork to `0x06010000 + offset` at 0x08021FA4**. Hooking that
-one address and recording its source pointer gives the asset's address
-directly, with nothing to search -- and the engine already has the
-guest-entry hook machinery that `tla_retreat_travel.cpp` uses for exactly this
-kind of question. Do that before writing another brute-forcer.
+### The builder hook, and what it ruled out
 
-Then: which record is which character, the fifth codec, the 4bpp tile unpack,
-and OBJ palette bank 14 for the colours. Read from the player's ROM at run
-time, never committed -- as the Djinn pictures already are.
+Done, and it answers the question -- just not the way it was expected to.
+
+**0x08021FA4 itself cannot be hooked.** The engine's `function_entry_observer`
+fires at function *entries*, and that address is the instruction immediately
+after the builder's `bl` to the allocator, in the middle of one. The vantage
+point one instruction earlier is as good and already exists: the branch hook
+`tla_sprite_memory_branch` runs at the allocator's result (0x0801431A) with
+`caller == 0x08021FA5`, which *is* the builder, and the allocator's prologue
+(`push {r5-r7, lr}` then `push {r8}`) is already documented in that file -- so
+the builder's r5..r8 come off the stack and r4 and r9..r12 are still live.
+`TLA_PORTRAIT_TRACE=1` prints all of them, flags ROM pointers, and walks the
+records the builder was handed.
+
+What it shows, on the menu savestate and while the menu is being opened and
+its selection moved:
+
+- **No register holds a ROM pointer.** The artwork is reached through a
+  0x18-stride EWRAM record whose **+0x08, +0x0C and +0x10 are ROM pointers**
+  -- into the sprite tables at `0x0830xxxx`/`0x0831xxxx`, which is where
+  `tla_trackers.cpp` already puts this game's sprite records
+  (`0x08300000 + sprite * 20`). Not the `0x0895xxxx` palette cluster.
+- **The portrait is not a builder grant at all.** Every allocation, from every
+  caller, over the menu opening and three selection moves: **three grants,
+  1024 bytes each, all from the builder**, landing at offsets 0x3580, 0x3980
+  and 0x3D80 -- tiles 428, 460 and 492, which are exactly OAM entries 8, 9
+  and 10, the three party **field sprites** in the menu's corner. The
+  portrait's own 0x3380 never appears. Nothing allocates it while the menu
+  opens.
+
+So the builder builds the little walking sprites, not the face. Whatever puts
+the face at tile 412 does not go through the sprite allocator, and the search
+space was never the asset tables.
+
+### Where that leaves it
+
+The picture is **produced, not copied**. Five codecs -- the game's own two,
+the BIOS's LZ77 and RLE, and **codec 3, the field-sprite format itself** --
+across every ROM offset, against eight needle forms including the raw bytes,
+find nothing; and the 512 bytes occur once in all of video memory. The most
+likely reading is that the menu re-indexes the art into bank 14 as it writes
+it, which no byte-level needle can ever match.
+
+**The next step is instruction-level and nothing less**: catch the writes to
+VRAM `0x06013380` and read the routine that makes them.
+`g_runtime_mem_write_observer` is the hook for it (`runtime_arm.h`), with the
+caveat that it is invoked from `runtime_trace_event`, so the first question is
+whether it fires for every store or only for opted-in sites -- and if the
+copy is a DMA rather than CPU stores, it will not fire at all, which is itself
+the answer. Do that before writing another brute-forcer; this note already
+contains two rounds of evidence that searching is the wrong tool here.
+
+Then: which record is which character, the format, the 4bpp tile unpack, and
+OBJ palette bank 14 for the colours. Read from the player's ROM at run time,
+never committed -- as the Djinn pictures already are.
+
+**The premise is sound, and that was checked rather than assumed**: tiles
+412..427 rendered with OBJ palette bank 14 are unmistakably Felix's face, the
+same picture the menu shows. So every negative above is a real negative and
+not a wrong needle.
 
 The scanner is kept at `work/tmp/portrait/scan.cpp` (it builds standalone with
 `g++ -O2`, scans the whole 16 MB in 0.4 s, and takes a needle file, an output
