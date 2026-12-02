@@ -37,6 +37,7 @@
 #include <cstring>
 
 #include "gba_bus.h"
+#include "runtime.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 
@@ -131,6 +132,22 @@ inline void note_dma(std::uint32_t pc, std::uint32_t addr, std::uint32_t value) 
                  src >= 0x08000000u ? "  <-- ROM"
                  : src >= 0x02000000u && src < 0x02040000u ? "  (ewram staging)"
                                                            : "", pc);
+    // Who asked for it. pc is a generic copier shared by everything, so the
+    // useful address is its CALLER: the link register, plus the first few
+    // saved words of the stack, which is where a routine's own return address
+    // sits once the copier has pushed. Naming that routine is what would let
+    // the panel CALL it rather than hunt for an asset -- the pattern
+    // retreat_travel.cpp already uses to drive the game's own code.
+    if (dst >= kObjFrom) {
+        std::fprintf(stderr, "[vram-write]   lr=%08X  sp=%08X  stack:",
+                     g_cpu.R[14], g_cpu.R[13]);
+        for (unsigned i = 0; i < 8u; ++i) {
+            const std::uint32_t w = bus->read32(g_cpu.R[13] + i * 4u);
+            if (w >= 0x08000000u && w < 0x0A000000u)
+                std::fprintf(stderr, " [+%02X]=%08X", i * 4u, w);
+        }
+        std::fprintf(stderr, "\n");
+    }
     if (dst >= kObjFrom) dump_source(src, dst, bytes);
 }
 

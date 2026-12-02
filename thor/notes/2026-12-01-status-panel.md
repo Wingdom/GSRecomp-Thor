@@ -646,7 +646,55 @@ written and not by what. Naming the routine therefore needs instruction-level
 tracing of a different kind from anything this instrumentation provides, and
 that is a different piece of work rather than one more run.
 
-**An option worth putting in front of the owner instead.** Because the picture
+### Can it be pre-calibrated with a profile instead of a picture?
+
+Asked directly, because a calibration visit for portraits would be annoying
+in play. The answer is yes in principle, and there are three shapes a
+"profile" could take. **All of them store numbers, never pixels** -- which is
+no different in kind from the hundred-odd addresses this fork already keeps.
+
+**Shape A -- asset address + a LUT.** If the composer only re-indexes pixels,
+the cartridge holds the picture and the profile is: the asset's address, a
+codec id, a 16-entry index table and where the palette comes from. **Tested
+directly this session** and it does not land yet: the portrait's
+*index-invariant structure* was searched for across the whole ROM -- the
+back-reference distance per pixel, which survives any one-to-one re-indexing,
+tried both as 4bpp nibbles and as 8bpp bytes (`scan --structure`). **No
+match.** So if the picture is in the cartridge it is packed, and the structure
+search has to run over *unpacked* output -- which needs the codec, which is
+the thing that is missing. Circular until the codec is known.
+
+**Shape B -- the address of the game's own routine, and call it.** The
+cheapest, and the pattern this tree already uses: `retreat_travel.cpp` drives
+guest routines with `travel::call(TLA_ROM(...), ...)`. The panel would call
+the composer once per character at a moment of its choosing, read
+`0x030042EC`, and keep the pixels **in memory**. The profile is two or three
+addresses. What was found toward it this session, from the DMA's caller:
+
+| | |
+|---|---|
+| the copier | `0x08004016`, generic, shared by everything |
+| its immediate caller | **IWRAM `0x03001B10`** -- RAM-resident code |
+| the ROM-side caller | **`~0x0801A2D6`** (`0x0801A567` on the first transfer), off the stack |
+| per character? | yes -- nine transfers, **nine distinct staged buffers**, the buffer refilled between each |
+
+**That the immediate caller is in IWRAM is the explanation for everything
+else.** Games put decompressors in RAM for speed, so the codec is *in IWRAM*,
+copied there from ROM at boot -- which is exactly why five cartridge codecs
+and a raw search all missed: the format is not one of the ones the cartridge
+uses for its other assets.
+
+**Shape C -- port the IWRAM unpacker host-side.** The same class of work
+`djinn_tracker.h` already did once for codec 3 ("The Broken Seal's unpacker
+`0800A97C`"): find where that RAM code is copied from in ROM, read it, and
+reimplement. Then the profile is Shape A after all, and the panel decodes from
+the cartridge with no guest call at all.
+
+Recommended order: **B, then C if B proves awkward.** B needs the entry point
+at `~0x0801A2D6` pinned down and its character argument identified; that is
+bounded work but it is work, not a quick win.
+
+**The fallback this replaces, for the record.** Because the picture
 is composed rather than stored, there is a second way to have it: **read the
 finished portrait out of the game's own memory when a status screen is
 visited, and cache it per character.** That is the "calibration visit"
