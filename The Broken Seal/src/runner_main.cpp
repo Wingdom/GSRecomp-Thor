@@ -39,6 +39,7 @@
 #include "unpacker_catch.h"
 #define GSR_MAP_PANEL_JNI   // this unit emits the JNI entry point
 #include "tbs_map_panel.h"
+#include "../../shared_game/vram_watch.h"
 #include "../../shared_game/unpacker_guard.h"
 #include "field_scene_renderer.h"
 #include "intro_music.h"
@@ -7923,6 +7924,9 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     // depend on the opt-in GPU field path -- the same seam The Lost Age uses
     // (tla_rewind.cpp), and for the same reason (thor/README.md 2.1).
     tbs_map_panel::publish_from_bus();
+    // GSR_VRAM_WATCH research switch (shared_game/vram_watch.h), installed
+    // the same way and for the same reason as The Lost Age's.
+    gsr::vram_watch::install();
     auto frame = gbarecomp::FrameHistory::capture();
     frame.battle_2x = battle_speed_indicator_visible();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();

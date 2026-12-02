@@ -187,120 +187,6 @@ void portrait_trace(gba::GbaBus& b, unsigned owner, std::uint32_t bytes) {
     words("via r6", saved[2], 8);
 }
 
-// TLA_VRAM_WATCH=1: every CPU store into object video memory, reported once
-// per distinct instruction PC with the first address it wrote. This is the
-// instruction-level question the portrait hunt was left with -- what puts the
-// face at tile 412, given that the sprite builder demonstrably does not
-// (TLA_PORTRAIT_TRACE above, and thor/notes/2026-12-01-status-panel.md).
-//
-// g_runtime_mem_write_observer is the right hook because arm_codegen.cpp
-// emits runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, ...) **before every
-// generated store**, unconditionally -- there is no per-site opt-in to miss.
-// Nothing else in either game installs it. Silence therefore means the copy
-// is not CPU stores at all but a DMA, which is itself the answer and sends
-// the next step to the DMA registers.
-//
-// TLA_VRAM_WATCH=<hex>:<bytes> narrows it to one range; the default is the
-// whole of object video memory, because a fresh run need not place the
-// portrait at the same offset the measured savestate did.
-void vram_watch(std::uint32_t pc, std::uint32_t addr, std::uint32_t value,
-                std::uint32_t width) {
-    struct Range { std::uint32_t from, to; };
-    static const Range range = [] {
-        const char* e = std::getenv("TLA_VRAM_WATCH");
-        if (e && std::strchr(e, ':')) {
-            const std::uint32_t from = std::strtoul(e, nullptr, 0);
-            const std::uint32_t bytes = std::strtoul(std::strchr(e, ':') + 1, nullptr, 0);
-            if (from >= 0x06000000u && bytes) return Range{from, from + bytes};
-        }
-        return Range{0x06010000u, 0x06018000u};   // object video memory
-    }();
-    // The DMA registers, because almost nothing reaches object video memory
-    // as CPU stores: 300 frames of the menu with its selection moving gave
-    // exactly two, both from an IWRAM routine clearing a field sprite. A
-    // transfer whose destination lands in the watched range prints its source
-    // as well, which is the asset.
-    if (addr >= 0x040000B0u && addr < 0x040000E0u) {
-        // A transfer INTO video memory is the one that matters, so it is
-        // reported on its own terms: keyed on the destination rather than on
-        // the instruction, because one routine serves many destinations and
-        // keying on the PC hides every transfer after the first.
-        if ((addr - 0x040000B0u) % 12u == 4u && value >= 0x06000000u &&
-            value < 0x06018000u) {
-            static std::array<std::uint64_t, 48> dst_seen{};
-            static unsigned dst_n = 0;
-            const std::uint64_t key = (std::uint64_t(pc) << 32) | value;
-            for (unsigned i = 0; i < dst_n; ++i) if (dst_seen[i] == key) return;
-            if (dst_n < dst_seen.size()) {
-                dst_seen[dst_n++] = key;
-                const std::uint32_t channel = (addr - 0x040000B0u) / 12u;
-                const std::uint32_t src_reg = 0x040000B0u + channel * 12u;
-                std::uint32_t src = 0;
-                if (gba::GbaBus* b = bus()) src = b->read32(src_reg);
-                char where[32];
-                if (value >= 0x06010000u)
-                    std::snprintf(where, sizeof(where), "obj tile %u",
-                                  (value - 0x06010000u) / 32u);
-                else
-                    std::snprintf(where, sizeof(where), "bg +%05X",
-                                  value - 0x06000000u);
-                std::fprintf(stderr,
-                    "[vram-write] DMA%u -> %08X (%s)  src=%08X%s  pc=%08X\n",
-                    channel, value, where, src,
-                    src >= 0x08000000u ? "  <-- ROM"
-                                       : src >= 0x02000000u && src < 0x02040000u
-                                             ? "  (ewram staging)" : "", pc);
-            }
-            return;
-        }
-        static std::array<std::uint64_t, 64> dma_seen{};
-        static unsigned dma_n = 0;
-        const std::uint64_t key = (std::uint64_t(pc) << 32) | addr;
-        for (unsigned i = 0; i < dma_n; ++i) if (dma_seen[i] == key) return;
-        if (dma_n >= dma_seen.size()) return;
-        dma_seen[dma_n++] = key;
-        const char* which = "?";
-        switch ((addr - 0x040000B0u) / 12u) {
-            case 0: which = "dma0"; break;
-            case 1: which = "dma1"; break;
-            case 2: which = "dma2"; break;
-            default: which = "dma3"; break;
-        }
-        const unsigned field = (addr - 0x040000B0u) % 12u;
-        const char* what = field == 0 ? "src" : field == 4 ? "dst"
-                         : field == 8 ? "count/ctl" : "mid";
-        std::fprintf(stderr, "[vram-write] %s %-9s pc=%08X addr=%08X value=%08X\n",
-                     which, what, pc, addr, value);
-        return;
-    }
-    if (addr < range.from || addr >= range.to) return;
-    static std::array<std::uint32_t, 64> seen{};
-    static unsigned n = 0;
-    for (unsigned i = 0; i < n; ++i) if (seen[i] == pc) return;
-    if (n >= seen.size()) return;
-    seen[n++] = pc;
-    std::fprintf(stderr,
-        "[vram-write] pc=%08X addr=%08X width=%u value=%08X  (tile %u)\n",
-        pc, addr, width, value, (addr - 0x06010000u) / 32u);
-}
-
-// Installed from both the branch hook and the restore, because the engine's
-// function_entry_observer is gated on the ROM's SHA-1 and did not fire here;
-// a one-shot from somewhere that demonstrably runs is what this needs.
-void install_vram_watch() {
-    static const bool done = [] {
-        const char* e = std::getenv("TLA_VRAM_WATCH");
-        // Only an exact "0" is off: the usual `e[0] == '0'` shorthand would
-        // reject the hex range this variable is normally set to, which is
-        // precisely the value that matters.
-        if (!e || !e[0] || std::strcmp(e, "0") == 0) return false;
-        g_runtime_mem_write_observer = vram_watch;
-        std::fprintf(stderr, "[vram-write] watching\n");
-        return true;
-    }();
-    (void)done;
-}
-
 std::uint32_t round_up(std::uint32_t bytes) {
     return (bytes + kBlockBytes - 1) / kBlockBytes * kBlockBytes;
 }
@@ -386,7 +272,6 @@ void note_once(gba::GbaBus& b, const char* what, unsigned owner,
 
 int tla_sprite_memory_branch(std::uint32_t pc, std::uint32_t original,
                              std::uint32_t* out_decision) {
-    install_vram_watch();
     if (pc != kAllocResult) return -1;
     gba::GbaBus* b = bus();
     if (!b) return 0;
@@ -500,7 +385,6 @@ int tla_sprite_memory_tile(std::uint32_t record, std::uint16_t attr2) {
 // Keep a shrinking field grant stable before allocation. At the fighter
 // builder's scratch free, mark its 8bpp record with the granted page.
 void tla_sprite_memory_on_entry(std::uint32_t pc) {
-    install_vram_watch();
     if (pc == kAllocEntry) {
         if (gba::GbaBus* b = bus()) preserve_page_shrink(*b);
         return;
@@ -527,7 +411,6 @@ int tla_sprite_memory_battle_tile(std::uint16_t attr0, std::uint16_t attr2) {
 }
 
 void tla_sprite_memory_restore() {
-    install_vram_watch();
     // A state can hold page grants before this process has granted any.
     gba::GbaBus* b = bus();
     if (!b) return;
