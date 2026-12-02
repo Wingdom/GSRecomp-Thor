@@ -100,10 +100,20 @@ buys Reloaded and the nine other revisions for free.
       the pair, including the owner's own save on the Thor. The class names
       decode from the cartridge to Squire, Flame User, Wind Seer and Guard --
       a third source agreeing, by a different path from the numbers.
-      **Only while a file is loaded:** the game sets up a party behind its
-      own title screen, and the panel showed it there until the map number
-      became the test (0 until a file is loaded). The two obvious tests are
-      measured wrong in the note.
+      **Only while a file is loaded**, and getting that right took two
+      goes. The game sets up a party behind its own title screen, and the
+      panel showed it there until the map number became the test. "Map
+      number non-zero" was then wrong too: the game's own title menu -- the
+      New Game / Continue screen -- reads map number **1**, so the panel
+      published Felix and Jenna (HP 78/78, PP 44/44) over a screen where
+      nothing had been loaded. The owner caught it on the Thor once the
+      portraits made it unmissable. The test is now the map number naming a
+      real location (`kFirstPlayableMap`, 2 in both games): measured 0, 0 and
+      1 on the three pre-game screens against 2, 5, 7 and 11 across thirteen
+      savestates covering field, menu, shop, battle, world map, overworld
+      map, town and status screen. Five other candidate tests are measured
+      wrong in the notes, including the room number and the field context
+      word.
       **Portraits are DONE** (2026-12-02), in both games. The codec is The
       Broken Seal's **`0x08015AFC`** -- ARM code in an otherwise Thumb game,
       a bit-granular **move-to-front nibble coder**: a 16-entry recency list

@@ -316,7 +316,7 @@ untouched.
 
 ---
 
-## 7. What still needs the device
+## 7. On the device
 
 The Thor was attached (`b063d8b9`) throughout, and this went as far as it can
 go without a controller:
@@ -333,12 +333,11 @@ go without a controller:
 
 What cannot be done from here is the last step: **a session like this cannot
 load a save** — `input keyevent` does not reach the guest (`thor/README.md`
-§5) — and the panel only draws a party while a file is loaded, by design. So
-one thing is left, and it is one look:
+§5) — and the panel only draws a party while a file is loaded, by design.
 
-1. **Open a save on the Thor and look at the bottom screen.** Each row's face
-   should be that row's character. The owner's own save is Felix and Jenna, so
-   it should show those two portraits and two empty rows.
+**Closed the same day.** The owner looked, in both games, and the panel shows
+and hides the party as it should. Getting there first required fixing the
+"a file is loaded" gate, which the portraits had just made unmissable — §8.
 
 Everything else is settled on the desktop. There is no reason to expect a
 difference — the decode is host-side arithmetic over cartridge bytes, with no
@@ -346,3 +345,107 @@ dependence on the renderer, the display or the launcher, and the same binary
 produced the captures above — but it is the panel's first new *picture* since
 the map, and the device has twice now caught something the panel's own picture
 could not.
+
+---
+
+## 8. The gate the portraits exposed, and the second time it was measured wrong
+
+The portraits went on the panel and the owner immediately found a bug that had
+been there since the party panel shipped — the faces just made it unmissable.
+**The bottom screen showed Felix and Jenna, with portraits, on the game's own
+New Game / Continue screen**, before anything had been loaded.
+
+This is the third time a gate on this panel has been wrong, and all three
+failed the same way: a plausible test was reasoned about instead of measured.
+§3b of `2026-12-01-status-panel.md` records the first two.
+
+### What it was
+
+`party_status::read` takes a `running` flag from each game, and both games
+computed it as **map number non-zero**. The previous session's note says why
+that was chosen: the title screen reads 0 and the in-game menu reads 2.
+
+Both of those measurements are correct. The gap is that **nobody measured the
+screen in between.** `tla_flat_map.h`'s own comment asserted that 0 "is what
+the title screen, the file select and the save list read", and that assertion
+was never tested. The file select does not read 0.
+
+### How it was measured, since this screen cannot be reached from a script
+
+Scripted input will not pass The Lost Age's title reliably. Four runs with
+discrete START presses at different frames either stuck on PRESS START or
+skipped straight to New Game name entry; one run out of four did catch a
+79-frame window where the gate opened on a cold boot with no file at all
+(`[gate] map=0x1 running=1`, then `[party] 2: Felix … Jenna …`), which proved
+the bug existed but could not be reproduced on demand. That is the limit
+`thor/README.md` §5 already names.
+
+So it was measured **on the device**, without a savestate: a temporary
+diagnostic in `tla_map_panel.h` logged the gate's inputs to
+`GSR_THOR_PANEL` and, the first time the gate opened, wrote the guest's EWRAM
+and IWRAM to the app's own files directory. The owner walked to the screen
+once; `adb` pulled 288 KB of guest memory from the exact failing frame. That is
+a recipe worth keeping: **a one-shot memory dump from inside the panel, pulled
+with `run-as … cat`, is a savestate substitute for anything the owner can reach
+and a script cannot.**
+
+What it said:
+
+```
+gate map=0x1 room=1 joined=0x30 order=4,5,0,0 running=1
+```
+
+### The numbers
+
+| screen | map | room | joined |
+|---|---|---|---|
+| title | 0 | 0 | 0x30 |
+| New Game name entry | 0 | 0 | 0x30 |
+| **New Game / Continue menu** | **1** | **1** | 0x30 |
+| 13 savestates: field, in-game menu, shop, battle, world map, overworld map, town, status screen — both games | **2, 5, 7, 11** | 2, 5, 7, 11, 510 | 0x70 / 0x03 |
+
+Nothing in play reads below 2, and **both games independently use 2 for the
+world map** (`kWorldMapNumber`, already in both flat-map headers), with The
+Lost Age's credits flyover at 3. So 0 and 1 belong to the title-and-menu
+sequence and the map number is usable as a **threshold**, which is what it is
+now: `kFirstPlayableMap = 2`, defined in each game's flat-map header with this
+measurement beside it, and the two panels' gate lines read
+`reg(ewram, kMapNumber) >= kFirstPlayableMap`.
+
+### Five other candidates, all measured wrong
+
+Worth recording so the next person does not re-derive them:
+
+| candidate | why not |
+|---|---|
+| room number (`0x02000420` / `0x02000400`, already measured for autosave) | reads **1** on that menu, same as the map number |
+| `challenge_mode.h`'s field context word | `0x02030000` on every pre-game screen *and* in play, and **0 in battle** — a pointer, not a flag |
+| the joined flags | **0x30 on all three pre-game screens**, which is also a legitimate early save |
+| the record name bytes | Isaac/Garet/Ivan/Mia populated identically pre-game and in play |
+| a brute-forced "in play" word | words that are 0 on all three pre-game screens and set in every play state leave **15 177 candidates**, and none of the plausible ones is reachable from a ROM literal pool, so its meaning cannot be read out of the code. Picking one would have been a guess |
+
+There is also no event to latch on: the tree's only load hook
+(`set_savestate_load_hook`) is for *savestates*, not save files, and no
+playtime counter is measured anywhere.
+
+### Verified
+
+- **The owner checked both games on the Thor** and both show and hide the
+  party as they should — which also closes the one gap this fix shipped with,
+  since The Broken Seal's own title menu was never captured here (its cold boot
+  reads map 0, and the code path is identical, but that was convention rather
+  than measurement until the owner looked).
+- A cold boot now publishes **no party at all**, where it used to publish
+  Felix and Jenna.
+- All five savestates still read, `tla.state2` still agreeing with the game's
+  own menu.
+- All four panel dumps byte-identical, `tla.state7` still `8bef0085…`.
+- Both games build; the diagnostic is removed from the tree.
+
+### The lesson, stated plainly
+
+The panel's three gates have now each been wrong once, and the pattern is the
+same every time: **the screen between the two screens you measured is the one
+that breaks it.** Title and in-game menu were both measured; the menu between
+them was not. When a gate is a threshold on a game-state number, measure the
+whole sequence the player walks through, not its endpoints.

@@ -137,7 +137,20 @@ inline void put(std::array<char, map_panel::kNameChars>& out,
 // Fill the panel's snapshot from the running game.
 //
 // `running`: the caller's own test that a file is actually loaded, which is
-// its game's map number being non-zero. **It is not optional.** Before a file
+// its game's map number naming a real location (kFirstPlayableMap, in each
+// game's flat-map header). **It is not optional.**
+//
+// It was **map number non-zero** until 2026-12-02, and that was a bug the
+// owner caught on the Thor: the game's own title menu -- the New Game /
+// Continue screen -- reads map number **1**, so the panel published the
+// party the game builds behind its own title (Felix and Jenna, HP 78/78 and
+// PP 44/44) over a screen where nothing had been loaded. The portraits
+// landed on it too, which is how obvious it became. A session like this
+// cannot reach that screen (scripted input does not pass The Lost Age's
+// title), so it was measured by dumping the guest's memory from inside the
+// panel on the device itself; thor/notes/2026-12-02-portrait-codec.md has
+// the recipe. The lesson is the same one this file already records below:
+// the obvious gates here are measured wrong, not reasoned wrong. Before a file
 // is chosen the records already hold a party -- the game sets up Felix and
 // Jenna at level 5 while the title screen is still up -- and the panel duly
 // showed them on the Thor under "PRESS START". Faithful to RAM, and exactly
@@ -147,12 +160,23 @@ inline void put(std::array<char, map_panel::kNameChars>& out,
 // its own place (The Lost Age EWRAM 0x428, The Broken Seal 0x408) and both
 // panels already read theirs, so this costs no address and no new table.
 //
-// Two things that look like the test and are NOT, both measured at the title
-// screen against the in-game menu:
-//   - challenge_mode.h's field context word reads **0x02030000 in both**.
-//   - the joined flags are **0x30 at the title** (Felix and Jenna) against
-//     0x70 in the menu, so "somebody is joined" means nothing either.
-// The map number is 0 against 2. That is the one that separates them.
+// Things that look like the test and are NOT, measured across the three
+// pre-game screens (title, New Game name entry, and the title menu) against
+// thirteen savestates covering field, in-game menu, shop, battle, world map,
+// overworld map, town and status screen, in both games:
+//   - challenge_mode.h's field context word reads **0x02030000 in all of
+//     them**, and **0 in battle** -- so it is a pointer, not a flag.
+//   - the joined flags are **0x30 on every pre-game screen** (Felix and
+//     Jenna), which is also a legitimate early save, so "somebody is joined"
+//     means nothing.
+//   - the room number tracks the map number, **1 on the title menu**, so it
+//     adds nothing.
+//   - the record name bytes are populated identically pre-game and in play.
+//   - a brute-force search for a word that is 0 on every pre-game screen and
+//     set in every play state leaves **15 177 candidates**, none of them
+//     reachable from a literal pool, so picking one would be a guess.
+// The map number is 0, 0 and 1 against 2, 5, 7 and 11. That is the one that
+// separates them -- as a threshold, not as "non-zero".
 //
 // False means nothing could be read and `out` is left as it was constructed:
 // members -1, every number -1. The composer draws its placeholder then, which

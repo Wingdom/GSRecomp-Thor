@@ -54,7 +54,11 @@ Measurements and method: [thor/notes/](notes/).
   (`gsr::challenge::game`, `run_sheet`, `radial_psynergy`), and the portraits
   come through the asset table each game's map already resolves. Verified
   against the game's own menu, which displays exactly this data, and on the
-  Thor against the owner's own save.
+  Thor in both games. **It shows only while a file is in play**, which is the
+  map number naming a real location (`kFirstPlayableMap`); "map number
+  non-zero" was wrong because the game's own New Game / Continue screen reads
+  **1**, and the panel duly published the party the game builds behind its own
+  title. Measured on the device and corrected — `notes/2026-12-02-portrait-codec.md` §8.
 - **R is the game's own button and the game still handles it.** The map
   screen is detected from guest memory (`is_map_screen`), never from input,
   so none of Tier 4's desync risk applies — all that changes is what each

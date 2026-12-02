@@ -89,6 +89,29 @@ constexpr std::size_t kColourBytes = 0x1C0u;
 constexpr std::size_t kMapNumber = 0x408u;          // EWRAM 0x02000408
 constexpr unsigned kWorldMapNumber = 2u;
 
+// The lowest map number that is a real location, and the party panel's test
+// for "a file is actually in play" (party_status.h explains why the panel
+// needs one).
+//
+// **Non-zero is NOT that test, and shipping it as one was a bug.** Measured
+// 2026-12-02, on the owner's Thor and on the desktop:
+//
+//   0  no map at all -- the title screen and New Game name entry
+//   1  the game's own title menu: the New Game / Continue screen. The
+//      records there still hold the party the game builds behind its own
+//      title (The Lost Age: Felix and Jenna, HP 78/78 and PP 44/44), so a
+//      non-zero test publishes a party nobody has loaded. Caught on the
+//      device, where the bottom screen showed those two with portraits while
+//      the top screen was still offering Continue.
+//   >=2  a real location. 2 is the world map in BOTH games, 3 is The Lost
+//      Age's credits flyover, and every other location measured is higher.
+//
+// Evidence for the threshold: 13 savestates across the two games -- field,
+// in-game menu, shop, battle, world map, overworld map, town and the status
+// screen -- read 2, 5, 7 and 11, never 0 and never 1; the three pre-game
+// screens read 0, 0 and 1. See thor/notes/2026-12-02-portrait-codec.md.
+constexpr unsigned kFirstPlayableMap = 2u;
+
 // Little-endian word at cartridge address `addr`; false past the ROM.
 inline bool word(const std::uint8_t* rom, std::size_t rom_bytes, std::uint32_t addr,
                  std::uint32_t* v) {
