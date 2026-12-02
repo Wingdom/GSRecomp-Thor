@@ -143,8 +143,34 @@ buys Reloaded and the nine other revisions for free.
       The portrait is **not** rewritten when the menu selection moves, so it
       is uploaded when the menu OPENS -- and that is the one thing a scripted
       session cannot reliably reach (README §5).
-      **Blocked on the owner, and the obvious savestates were tested rather
-      than assumed.** From `tla.state2` (menu open) six buttons held 30 frames
+      **The Broken Seal's town savestate moved this on** (2026-12-02). The
+      watch is now shared (`shared_game/vram_watch.h`, `GSR_VRAM_WATCH`, both
+      games) and **proven end to end**: `tbs.state3` opens its menu on START
+      (found by comparing a window shot per button against a no-input
+      baseline -- start 35.08% of the screen, select/a 22.07%, b/l/r 0.00%),
+      uploads then appear, `GSR_VRAM_DUMP` writes their staged source bytes,
+      and the content decodes. So "the hook may never see an upload" is
+      **closed**.
+      It also found a bug that was hiding transfers **in both games**: the
+      dedup array held 64 entries and a menu opening fills it with clears and
+      background uploads before reaching the interesting traffic. Widened to
+      (pc, src, dst) and 512 entries, the same run reports five transfers
+      where it had reported none -- so every earlier negative from this watch
+      was suspect and the Lost Age sweeps were re-run.
+      What a town menu uploads, decoded: obj tile 420 from **ROM
+      `0x080310A4`, uncompressed** (the menu's arrows), and four from one
+      EWRAM buffer refilled between transfers (three item icons and rendered
+      text). **No face** -- so a town menu is a menu, just not one that draws
+      a portrait; and `0x080310A4` proves some sprite art IS stored verbatim,
+      so "produced rather than copied" is a property of portraits and not of
+      this game's sprites generally.
+      **What is left is reaching the screen that draws a face**: a session
+      played with `GSR_VRAM_WATCH=1` with the **Status** screen opened, or a
+      savestate one press away from it. Backing out and re-entering The Lost
+      Age's item menu does not retrigger its portrait -- on `tla.state2` the
+      picture is already resident.
+      The earlier savestate sweeps, kept because the measurements are the
+      reason: From `tla.state2` (menu open) six buttons held 30 frames
       over 570 frames upload nothing; from `tla.state1` (field) six more over
       760 frames upload nothing **and open no menu** -- window shots show the
       field unchanged. Input is fine: R opens the overworld map from that same

@@ -19,6 +19,7 @@
 #include "runtime_bus_bridge.h"
 #include "tla.h"
 #include "../../shared_game/battle_speed_level.h"
+#include "../../shared_game/vram_watch.h"
 #include "../../shared_game/unpacker_guard.h"
 
 namespace {
@@ -35,6 +36,11 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     // presented frame whatever the renderer is doing, so the panel does not
     // depend on the opt-in GPU field path.
     tla_map_panel::publish_from_bus();
+    // GSR_VRAM_WATCH research switch (shared_game/vram_watch.h). Installed
+    // from here because this is the one place that certainly runs every
+    // frame; the engine's function_entry_observer is gated on the ROM SHA-1
+    // and did not fire. Off unless the variable is set.
+    gsr::vram_watch::install();
     // A backwards guest clock (a state load) starts a new history in
     // FrameHistory::record; never reuse a pre-load picture for the spell
     // setup hold below.

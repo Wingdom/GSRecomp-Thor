@@ -531,7 +531,63 @@ for: **a session like this cannot reliably play the game**
 input drives some screens and ignores others -- four buttons tried from the
 field savestate produced the room's own DMA traffic and no menu.
 
-### Which savestate -- asked, tested, and the answer is "none of these"
+### The Broken Seal's town savestate, and what it changed
+
+Asked whether TBS's savestates would help, given one is in a town. **They
+did, substantially**, and the shared watch (`shared_game/vram_watch.h`, both
+games) came out of it. Not the portrait, but three things that were blocking
+it.
+
+**1. The method is proven end to end.** The caveat this note carried -- "the
+upload may not be observable by this hook at all" -- is answered: it is.
+`tbs.state3` (a town, menu closed) opens its menu on **START**, found by
+sweeping six buttons and comparing a window shot of each against a no-input
+baseline: start **35.08%** of the screen changed, select and a 22.07%, and
+b/l/r 0.00%. With the menu opening, transfers into object video memory appear,
+their staged source bytes can be dumped (`GSR_VRAM_DUMP=<dir>`), and the
+content can be read back.
+
+**2. A bug in the watch was hiding the transfers that matter -- in both
+games.** The dedup array was 64 entries, and a menu opening fills it with
+fills and background uploads *before* reaching the interesting traffic. Widen
+the key to (pc, source, destination) and the cap to 512 and the same run that
+reported nothing reports five transfers. **Every earlier negative from this
+watch is suspect for that reason**, which is why the Lost Age sweeps were
+re-run against the fixed build rather than trusted.
+
+Three triggers were tried before one worked, and the two failures are in the
+header's comments: the count/control word (some routines arm the channel with
+a 16-bit write to its high halfword) and the control word with an enable-bit
+check (an immediate transfer runs the moment it is armed and the engine clears
+the bit again, so it has always gone by the time the observer reads it back).
+**The destination write is the one every routine here makes as a plain 32-bit
+store**, at the cost of not knowing the length -- so the dump takes a fixed
+1024-byte slot instead of the real count.
+
+**3. What a town menu actually uploads, decoded.** Five transfers, all from
+`pc=0x08004016`:
+
+| destination | source | what it is |
+|---|---|---|
+| obj tile 420 | **ROM `0x080310A4`** | the menu's **arrows and chevrons**, copied **uncompressed** straight from the cartridge |
+| obj tile 424 | EWRAM `0x02036DE4` | an item icon |
+| obj tile 456 | the same address | another icon |
+| obj tile 488 | the same address | another icon |
+| obj tile 520 | the same address | **rendered text** (menu labels as sprites) |
+
+The four staged uploads come from **one buffer that is refilled between
+them**, which is the pattern a per-character portrait would also follow. And
+`0x080310A4` proves some sprite art *is* stored verbatim in the cartridge, so
+the portrait being produced rather than copied is a property of portraits and
+not of this game's sprites in general.
+
+**But no face.** The Broken Seal's top-level menu uploads arrows, icons and
+text, and the portrait is not among them -- so the town state got into a menu,
+just not one that draws a face. Nor did backing out and re-entering The Lost
+Age's item menu (B then A, four times, 500 frames) retrigger its portrait: on
+`tla.state2` the picture is already resident and nothing re-uploads it.
+
+### Which savestate -- asked, tested, and the answer is "not these either"
 
 A first draft of this section claimed the whole thing was now one savestate
 away. That was written before testing it, and testing it weakened the claim,
@@ -552,28 +608,25 @@ state allows it at all. Both `tla.state1` and `tla.state2` read **map number
 2**, the world map, so the measured menu was opened out there rather than in
 a town.
 
-**So the honest status is: blocked on something the owner has and this
-session does not.** What would unblock it, in order of usefulness:
+**So the honest status is: blocked on reaching the screen that draws a
+face.** What would unblock it:
 
-1. **A session played normally with `TLA_VRAM_WATCH=1` set, opening the menu
-   once.** This needs no savestate and no guesswork, and the
-   `[vram-write] DMA3 -> 060133xx ... src=0202xxxx` line is the whole answer.
-2. A savestate taken **in a town or dungeon, on foot, menu closed** -- not on
-   the world map -- plus the button that opens the menu, which this session
-   has evidently failed to identify.
+1. **A session played normally with `GSR_VRAM_WATCH=1` set, opening the
+   STATUS screen** -- the one that shows a character's face, not the
+   top-level menu. The `[vram-write] DMA3 -> 0601xxxx ... src=0202xxxx` line
+   plus its dumped source is the whole answer.
+2. Or a savestate taken **one button press away from that screen**.
+
+The screen matters more than the state: a town menu was reached and it
+uploads no portrait.
 
 From either, the next step is short: dump the EWRAM staging buffer the DMA
 names, and brute-force the ROM for the stream that unpacks to **its**
 contents. That also explains every miss so far -- each needle was taken from
 video memory *after* the DMA, not from the staged form the cartridge holds.
 
-**And one caveat that must not be dropped again:** it is still possible the
-upload is not observable by this hook. Two ways out that the sweeps above
-cannot distinguish -- the copy might be made by self-healed native code
-rather than generated code, or a routine might write its DMA destination as
-two halfwords (`0x040000DA`), which the watch classifies as "mid" and does
-not test. Either would mean a savestate alone is not enough. Do not promise
-otherwise before an upload has actually been seen in the log.
+That caveat is now **closed**: uploads are observable, and the watch has
+dumped and decoded five of them. What is left is reaching the right screen.
 
 Then: which record is which character, the format, the 4bpp tile unpack, and
 OBJ palette bank 14 for the colours. Read from the player's ROM at run time,
