@@ -34,7 +34,8 @@ Measurements and method: [thor/notes/](notes/).
   boot in both, **verified on the Thor** for both — including that walking moves
   the party marker and steering the game's own map cursor does not. See
   `notes/2026-12-01-tbs-map-panel.md`.
-- **Layer and sprite attribution is measured** for six scenes of The Lost Age.
+- **Layer and sprite attribution is measured** for six scenes of each game,
+  swept in both rendering modes (§6).
 - **Per-BG and per-sprite-priority suppression works on the device**, for both games,
   through F1 > Video > Layers.
 
