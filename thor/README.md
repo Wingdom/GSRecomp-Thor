@@ -38,9 +38,28 @@ Measurements and method: [thor/notes/](notes/).
   swept in both rendering modes (§6).
 - **Per-BG and per-sprite-priority suppression works on the device**, for both games,
   through F1 > Video > Layers.
+- **There is nothing under the R-map but the backdrop**, in both games. Hiding
+  BG1 and the map's own sprites leaves **38 400 of 38 400 pixels black** — one
+  colour, palette entry 0. The field is not behind the map; the game leaves
+  mode 2 and turns BG2/BG3 off in DISPCNT, so it has stopped being drawn.
+  Measured under launcher conditions and byte-identical bare, with the pause
+  menu as a positive control (176 colours of live field there against 5 here,
+  same binary, same capture path). §6's "BG0 0.0% on the overworld map" proved
+  BG0 invisible, not the field absent; this settles the second question.
+  See `notes/2026-12-01-status-panel.md`.
+- **Party status needs no reverse engineering.** Every value — name, level,
+  HP/PP and their maxima, class, Djinn counts, who is in the party and in what
+  order — is already measured and installed in both games, through
+  `gsr::challenge::game`, `run_sheet`, `radial_psynergy` and `djinn_tracker`.
+  No new ROM address. The portraits are the one exception and are a cartridge
+  search. Read back from the owner's savestates in
+  `notes/2026-12-01-status-panel.md` §3.
 
 Known-wrong or unfinished: everything except the map is missing from the bottom
-screen.
+screen. **The bottom screen's resting state is undecided** in one respect — the
+owner has chosen party status at rest with the map summoned by R, but because
+suppressing the R-map blanks the top screen, whether to suppress it at all is
+an open product decision (`notes/2026-12-01-status-panel.md` §2).
 
 ---
 
@@ -380,9 +399,15 @@ off-screen rather than disabling them — a field frame has 126 entries at exact
 ### What this implies
 
 - **Menu, battle UI and the R-map are each isolated on one layer**, with nothing sharing
-  it. That is the precondition for hiding them on top and redrawing below.
+  it. That is the precondition for hiding them on top and redrawing below — but it is
+  only half of it, and the two halves come apart on the R-map. Isolation says the layer
+  can be removed cleanly; it says nothing about what is left when you do.
+  **Measured 2026-12-01: on the R-map, nothing is left but the backdrop**, in both
+  games, because the game turns BG2/BG3 off in DISPCNT and the field stops being
+  rendered. The menu is the case where both halves hold.
+  See `notes/2026-12-01-status-panel.md` §1.
 - **Hiding BG0 in the menu reveals the live field still rendering underneath** — exactly
-  the DS arrangement. The remaining difficulty is *input*, not visuals: the game still
+  the DS arrangement. This is the menu only; see the previous point for the R-map. The remaining difficulty is *input*, not visuals: the game still
   believes its menu is on screen and still takes D-pad and A for it.
 - **The shop is the holdout**: no single BG layer owns it, though its sprites are cleanly
   priority 0.

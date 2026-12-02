@@ -91,14 +91,63 @@ buys Reloaded and the nine other revisions for free.
 
 - [ ] **Party status**: portraits, HP/PP, level, class. The resting state of
       Dark Dawn's bottom screen, so this is the single highest-value panel.
+      **No reverse engineering needed** (2026-12-01): every value is already
+      measured and installed in both games. Records `0x02000520` (TLA, 8
+      heroes) / `0x02000500` (TBS, 4), stride `0x14C`; name +0x00 (14 bytes),
+      level +0x0F, HP share +0x14, max HP +0x34, max PP +0x36, HP +0x38,
+      PP +0x3A, Djinn bits +0xF8 and counts +0x118, class +0x129. Who is in
+      the party: joined bits `0x02000040`, order bytes `0x02000458` (TLA) /
+      `0x02000438` (TBS), `joined_count()` of them meaningful — all of it
+      already carried by `gsr::challenge::game`, which both runners install.
+      Class names `TLA_TEXT(0xB63)` / `gs::text(0x741)` + class index.
+      **No new ROM address**, so nothing to hand-maintain in
+      `config/<rev>/address-overrides.toml`. Read back from the owner's
+      savestates and self-checked two ways (Djinn popcount == the count byte;
+      HP share == 0x4000 at full HP). **The portraits are the exception** and
+      are a cartridge search like The Broken Seal's map asset; until then they
+      are absent, never invented. So this is a presentation job.
+      See `thor/notes/2026-12-01-status-panel.md` §3.
 - [ ] **Djinn on standby**, four element counts in the corner, Dark Dawn's
       exact idiom. `shared_game/djinn_tracker.h` already exists upstream.
 - [ ] **Items / inventory** list per character.
 - [ ] **Psynergy** list with PP costs.
 - [ ] **Equipment / gear**.
-- [ ] **Decide map placement.** Dark Dawn puts the map on TOP and status
-      below. We currently do the opposite. Pick deliberately; it shapes
-      everything above.
+- [x] **Decide map placement — DECIDED 2026-12-01 by the owner. Do not
+      reopen.** Dark Dawn puts the map on TOP and status below; **we do the
+      opposite.** The bottom screen's resting state is **party status** (plus
+      Djinn on standby), and **the map is summoned, not permanent**. The
+      summon button is **the R trigger — the same button the game itself
+      already uses to open its map**, which is the owner's idea rather than
+      Dark Dawn's and is what makes it cheap: *the game keeps handling R
+      itself*. We never synthesise or intercept input, so none of Tier 4's
+      desync risk applies; we only change what each screen draws in response
+      to a state the game entered on its own. Detect that state from guest
+      memory (TLA `tla_flat_map::is_map_screen` + `tla_world_map` on EWRAM
+      `0x428`; TBS tests EWRAM `0x408 == 2`), never from input.
+      **One thing the decision did NOT settle**, and it is the next question
+      anyone picking this up must answer first: see the open item below.
+- [ ] **Decide whether R suppresses the top screen's map.** The design
+      assumed the top screen could keep showing the game once the game's own
+      map overlay was hidden. **It cannot.** Measured 2026-12-01 in both
+      games, under launcher conditions and byte-identical bare: hiding BG1 and
+      the map's own priority-0/1 sprites on the R-map leaves **38 400 of
+      38 400 pixels of backdrop**, one colour. The field is not behind the
+      map — the game leaves mode 2 and turns BG2/BG3 **off in DISPCNT**, so it
+      has stopped being drawn, and suppression can only subtract layers, not
+      restore one. (The pause menu is the opposite case and still holds: 176
+      colours of live field under BG0, same rig.) So two options, and it is a
+      product decision:
+      **(i)** leave the top screen as the game drew it — R still shows the
+      game's own map up top, and the bottom screen *also* swaps to our
+      whole-Weyard map with the party on it. No suppression at all, so no
+      layer can get stuck hidden, and the top screen is never worse than the
+      game as shipped. **Recommended.**
+      **(ii)** suppress anyway and accept a black top screen while the map is
+      up — the DS arrangement in shape, at that price.
+      Either way the bottom-screen half of the R-toggle is unaffected and is
+      the cheap proof of the idea. Everything in Tier 2's party panel waits on
+      nothing here; only the suppression does.
+      See `thor/notes/2026-12-01-status-panel.md` §1 and §2.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
@@ -125,7 +174,10 @@ hidden up top.
       See `thor/notes/2026-12-01-tbs-layers.md`.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
-      priority-0 sprites (portraits and icons).
+      priority-0 sprites (portraits and icons). **This is the one scene where
+      "hide on top, draw below" is measured to work end to end** — the R-map
+      is not (see Tier 2's suppression item), so if the "the game never stops"
+      property is what matters most, this is where to spend the effort.
 - [ ] **Battle UI → bottom.** BG0 again; battlers are sprites and survive.
       Only 12.6% of the frame, so the fight stays clean.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
