@@ -112,6 +112,27 @@ inline void set_dump_enabled(bool on) {
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
+// The Thor's bottom screen, and the one rule that sizes a panel for it.
+//
+// The panel is magnified here by a WHOLE number and sampled nearest, because
+// this is pixel art; the Android side then does the small remainder, also
+// unfiltered. So the scale each game wants is the largest integer whose panel
+// still fits the screen, and that is a rule rather than a number:
+//
+//   The Lost Age     512x384 -> 2 -> 1024x768   (3 would be 1536 wide)
+//   The Broken Seal  240x160 -> 5 -> 1200x800   (6 would be 1440 wide)
+//
+// Both games ask for it here rather than writing their own constant down, so
+// the two panels differ only because their maps do.
+constexpr int kScreenW = 1240, kScreenH = 1080;
+
+constexpr int panel_scale(int map_w, int map_h) {
+    int scale = 1;
+    while (map_w * (scale + 1) <= kScreenW && map_h * (scale + 1) <= kScreenH)
+        ++scale;
+    return scale;
+}
+
 // BGR555 -> RGB888 exactly as the graphics card does it (tla_flat_map.h).
 inline void unpack(std::uint16_t c, std::uint8_t* out) {
     auto to8 = [](unsigned v) {

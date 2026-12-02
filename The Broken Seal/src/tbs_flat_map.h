@@ -49,8 +49,21 @@
 //
 // The 0x1C0 is validated rather than trusted: find_stream() accepts it only
 // if it unpacks to exactly 0x9600 bytes, and otherwise looks for the offset
-// that does. So a revision that moved the colours still works, and one whose
-// asset 27 is not this picture at all yields nothing rather than garbage.
+// that does. So a revision that moved the colours still works.
+//
+// What that check does NOT do, measured rather than assumed: "0x1C0 of
+// colours, then a packed picture" is this game's ORDINARY container for a
+// full-screen 8-bit picture, not a signature of the map. Assets 24, 26 and 66
+// have exactly that shape too, and each is 100% different from the map and
+// from each other -- they are other pictures, not alternate maps. (The Lost
+// Age's second map file, 0x23, has no counterpart here: none of the four is a
+// variant of another.) So the map's identity rests on the asset NUMBER, as
+// The Lost Age's rests on file 0x24, and a revision that renumbered assets
+// would show a different picture rather than none. find_stream() only ever
+// looks inside asset 27, so it cannot wander to another asset on its own.
+//
+// The picture uses 76 distinct palette indices and none above 75, so the
+// 224-colour block covers it several times over.
 
 #include <algorithm>
 #include <cstddef>
@@ -110,11 +123,10 @@ inline bool find_stream(const std::uint8_t* rom, std::size_t rom_bytes, std::siz
                out_picture->size() == kPictureBytes;
     };
     if (try_at(kColourBytes)) { *out_offset = kColourBytes; return true; }
-    // A revision that moved the colours. 224 entries is the least that can
-    // colour the picture (the highest index the measured map uses is 164, but
-    // 0..223 is what the block holds and what The Lost Age's guard asks for),
-    // so nothing below 0x1C0 is considered: worse colours would be guesswork,
-    // and this is the one place that decides whether the map is shown at all.
+    // A revision that moved the colours. Nothing below 0x1C0 is considered:
+    // 0..223 is what the block holds and what The Lost Age's guard asks for,
+    // and this is the one place that decides whether the map is shown at all,
+    // so a shorter block would be guesswork rather than a worse map.
     for (std::size_t off = kColourBytes + 2u; off <= 0x800u; off += 2u)
         if (try_at(off)) { *out_offset = off; return true; }
     out_picture->clear();

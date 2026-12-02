@@ -33,10 +33,13 @@ using gsr::map_panel::Marker;
 
 constexpr int kMapW = tla_flat_map::kWidth;    // 512
 constexpr int kMapH = tla_flat_map::kHeight;   // 384
-// 512x384 at 2x is 1024x768. The Thor's own screen is 1240x1080 and the panel
-// scales this up to it.
-constexpr int kScale = 2;
-constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;   // 1024x768
+// The largest whole scale that still fits the Thor's bottom screen, from the
+// shared rule rather than written down here: 2, so 1024x768 of 1240x1080.
+constexpr int kScale = gsr::map_panel::panel_scale(kMapW, kMapH);
+constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;
+static_assert(kScale == 2 && kPanelW == 1024 && kPanelH == 768,
+              "The Lost Age's panel has changed size; ThorPanelBridge reads it "
+              "from the engine, but the dumps this was verified against are 2x.");
 
 // ---------------------------------------------------------------------------
 // Where the party is, in map pixels: from its live world position, projected.
