@@ -147,6 +147,17 @@ inline bool read(map_panel::Resting* out) {
     const run_sheet::Game* sg = run_sheet::state.game;
     if (bus == nullptr || cg == nullptr || sg == nullptr) return false;
     if (cg->records == 0 || cg->record_size == 0 || cg->heroes <= 0) return false;
+    // **Only while a save is actually running.** At the title screen the
+    // records still hold whatever was last in RAM, and the panel duly showed
+    // a party on the Thor before a file had been loaded -- stale rather than
+    // invented, but misleading either way, which the -1 rule is there to
+    // prevent. challenge_mode.h's two context words are the test and they
+    // cost nothing: nonzero on the field (a town, a dungeon, the world map,
+    // and a menu opened from any of them) or in battle, both zero on the
+    // title, the file select and the save list.
+    if (cg->field_context != 0 && cg->battle_context != 0 &&
+        bus->read32(cg->field_context) == 0 && bus->read32(cg->battle_context) == 0)
+        return false;
 
     const auto slot = [&](unsigned id, int at) {
         const std::uint32_t record = cg->records + id * cg->record_size;
