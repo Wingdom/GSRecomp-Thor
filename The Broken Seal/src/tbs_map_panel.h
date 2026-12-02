@@ -1,0 +1,227 @@
+#pragma once
+
+// The Broken Seal's half of the bottom-screen map panel: where the map comes
+// from, where the party is on it, and the one call the present hook makes.
+// The composer, the published snapshot and the JNI entry point are shared with
+// The Lost Age in shared_game/map_panel.h -- read that first for the panel
+// geometry and why its size is a runtime value.
+//
+// The map itself is tbs_flat_map.h's reading of cartridge asset 27: a whole
+// 240x160 8-bit picture in 0x780-byte rows of 8x8 tiles, with the asset's own
+// 224 colours. Read that header for how it was measured and for the one way
+// this game differs from The Lost Age that matters to the panel: **the console
+// shows the WHOLE map**. There is no scroll, so there are no margins to fill
+// and no viewport rectangle worth drawing (the composer skips it by itself
+// when the window is the whole map). What the panel adds here is the map on
+// every other screen -- a town, a dungeon, a battle, a menu -- with the party
+// on it, which is still something the GBA cannot do.
+//
+// The scale is 5 rather than The Lost Age's 2: 240x160 at 5x is 1200x800
+// against the Thor's 1240x1080, so the panel's own scale up to the screen is
+// 1.03x and the pixels stay very nearly square. At 2x it would be 480x320 and
+// the panel would be doing all the magnifying.
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "gba_bus.h"
+#include "tbs_flat_map.h"
+#include "../../shared_game/map_panel.h"
+
+namespace tbs_map_panel {
+
+using gsr::map_panel::kDumpOptionKey;
+using gsr::map_panel::kDumpSwitchLabel;
+using gsr::map_panel::kDumpSwitchCaption;
+using gsr::map_panel::set_dump_enabled;
+using gsr::map_panel::snapshot_generation;
+using gsr::map_panel::Marker;
+
+constexpr int kMapW = tbs_flat_map::kWidth;    // 240
+constexpr int kMapH = tbs_flat_map::kHeight;   // 160
+constexpr int kScale = 5;
+constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;   // 1200x800
+
+// ---------------------------------------------------------------------------
+// Where the party is, in map pixels: from its live world position, projected.
+//
+// Measured 2026-12-01, the same way The Lost Age's was and with the same trap
+// avoided. The 16x16 priority-1 sprite on the map screen is **tile 264** --
+// the same tile number as The Lost Age's -- and it is the CURSOR the player
+// steers, not the party. It only looks like the party because it is
+// INITIALISED on the party when the screen opens, which is what makes it a
+// sound calibration anchor and a wrong thing to read live. The two 8x8
+// priority-1 sprites beside it are fixed world icons. See
+// thor/notes/2026-11-29-player-marker.md for how that cost a correction once
+// already.
+//
+// So the marker comes from the party's own world position:
+//
+//   world x   EWRAM 0x02030CDA     copies at 0x02030DAE, 0x020322AE,
+//   world y   EWRAM 0x02030CE2     IWRAM 0x030020E6/EA
+//
+// Found by differential search, not by guessing: dump all of EWRAM and IWRAM
+// at four frames while holding one direction and keep the halfwords that move
+// monotonically. Holding RIGHT moves both words, holding DOWN moves y while x
+// stands still, holding LEFT moves x back until it hits a coast, and holding
+// nothing moves neither -- which is what tells a coordinate from a timer.
+// (RIGHT moving both is this game, not a mistake: its overworld is an affine
+// scene the camera turns in, so screen-right is not world +x.)
+//
+// Off the world map the game reuses these words -- a town reads 0 -- so the
+// map number at EWRAM 0x408 has to agree first. These are game-structure RAM
+// offsets, not feature slots, so they are not put through gs::ram(): that maps
+// slots for the German revision and ABORTS on an address it does not list, so
+// wrapping them would turn "the marker is missing" into "the game stops". The
+// projection's own bounds check is the graceful failure instead -- a revision
+// that moved these words reads nonsense, the nonsense falls outside 240x160,
+// and no marker is drawn.
+//
+// The projection was measured from **152 anchors** (121 distinct world x, 31
+// distinct world y), covering map x 8..215 and y 25..154 -- nearly the whole
+// map, where The Lost Age's 28 anchors covered a few per cent of Weyard. The
+// coverage comes from a rig The Lost Age did not have: the party cannot walk
+// far in this save, so the position was written into a COPY of a savestate
+// (all three EWRAM copies above, the savestate is uncompressed and EWRAM
+// starts at byte 0xFC) and the map screen opened with R under
+// GBARECOMP_INPUT_REPLAY. 37 of the anchors are ordinary walking, with nothing
+// patched, and they agree with the rest.
+//
+//   map x = round((world x - 4258) / (256 / 15))
+//   map y = round((world y + 218) / (256 / 10))
+//
+// Worst residual **0.508 px in both axes** over all 152 -- so this is a round,
+// and the residual is the witness's own precision rather than a model error:
+// exactly 2 of the 37 walking anchors disagree with the cursor by one pixel,
+// and both sit on a rounding boundary.
+//
+// The two scales are not independent, as in The Lost Age. Fitting them freely
+// gave a ratio of 1.5045; pinning it at exactly **3/2** drove the x scale to
+// exactly 256/15 and cost 0.0009 px of worst residual. 240/160 is 3/2, so the
+// map is a 240x160 rendering of a SQUARE piece of world -- the same fact The
+// Lost Age's 4/3 says about its 512x384.
+//
+// One thing the rig taught, worth keeping: the game CLAMPS a written position
+// to the world's own extent (x to 8208, y up from 120 to 136), and 25 of the
+// 169 grid samples came back clamped. Including them put the worst residual at
+// 0.84 px and made both a round and a floor model infeasible; dropping the
+// samples whose position the game had changed under us brought it straight to
+// 0.508. Check that a patched position survived before trusting the anchor.
+constexpr double kWorldToMapX = 256.0 / 15.0;               // 17.0666...
+constexpr double kWorldToMapY = kWorldToMapX * 3.0 / 2.0;   // 25.6, 240 / 160
+constexpr int kWorldOriginX = 4258, kWorldOriginY = -218;
+constexpr std::size_t kWorldPosX = 0x30CDAu, kWorldPosY = 0x30CE2u;
+
+inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
+    Marker out;
+    if (ewram == nullptr || ewram_bytes < kWorldPosY + 2u) return out;
+    auto u16 = [&](std::size_t at) {
+        return int(unsigned(ewram[at]) | (unsigned(ewram[at + 1]) << 8));
+    };
+    if (unsigned(u16(tbs_flat_map::kMapNumber)) != tbs_flat_map::kWorldMapNumber)
+        return out;
+    const int wx = u16(kWorldPosX), wy = u16(kWorldPosY);
+    if (wx == 0 && wy == 0) return out;
+    out.x = int((double(wx - kWorldOriginX) / kWorldToMapX) + 0.5);
+    out.y = int((double(wy - kWorldOriginY) / kWorldToMapY) + 0.5);
+    out.valid = out.x >= 0 && out.y >= 0 && out.x < kMapW && out.y < kMapH;
+    return out;
+}
+
+// One frame's panel, straight from the running machine. Called once per
+// presented frame from golden_sun_present_override() in runner_main.cpp, which
+// is the seam that runs whatever renderer is in use; it needs no screen of its
+// own to be on.
+inline void publish_from_bus() {
+    static unsigned long long seen = 0;
+    const bool say = (seen++ % 60ull) == 0ull;   // ~1 Hz
+    // The F1 switch's position, read at the same ~1 Hz as the log line. The
+    // dump is a diagnostic, so a second's delay in noticing a toggle costs
+    // nothing and the file read stays off the per-frame path.
+    if (say) set_dump_enabled(
+        gbarecomp::game_option_get(kDumpOptionKey, 0) != 0);
+#if defined(__ANDROID__) && defined(GSR_MAP_PANEL_JNI)
+    gsr::map_panel::register_bridge();
+#endif
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    if (bus == nullptr) { if (say) GSR_PANEL_LOG("no active bus"); return; }
+    const std::uint8_t* rom = bus->rom_ptr();
+    const std::uint8_t* ewram = bus->ewram_ptr();
+    const std::uint8_t* io = bus->io().raw();
+    if (rom == nullptr || ewram == nullptr || io == nullptr) {
+        if (say) GSR_PANEL_LOG("bus has no rom/ewram/io");
+        return;
+    }
+    constexpr std::size_t kEwramBytes = 0x40000u;
+
+    // The map itself comes out of the CARTRIDGE, so it is there on every
+    // screen -- a dungeon, a shop, a battle -- and on the first frame after a
+    // cold boot, before the player has ever opened the map. A bottom screen
+    // that is blank until you press a button is not a second screen; it is a
+    // popup.
+    const bool on_map =
+        tbs_flat_map::is_map_screen(io, 0x400u, ewram, kEwramBytes);
+
+    std::uint32_t generation = 0;
+    const std::vector<std::uint8_t>& rows =
+        tbs_flat_map::map_rows(rom, bus->rom_size(), &generation);
+    if (say) GSR_PANEL_LOG("on_map=%d rows=%zu rom=%zu", int(on_map),
+                           rows.size(), bus->rom_size());
+    if (rows.empty()) return;
+
+    // The colours come out of the cartridge with the picture, for the same
+    // reason The Lost Age's do: the live BG palette holds the map's colours
+    // only while the map is on screen, so reading it would leave the panel
+    // miscoloured until the player had visited the map once
+    // (thor/notes/2026-11-29-map-palette.md). The live palette stays as the
+    // fallback for a revision whose asset is shaped differently -- worse
+    // colours beat no map.
+    const std::vector<std::uint16_t>& rom_palette =
+        tbs_flat_map::map_palette(rom, bus->rom_size());
+    static std::vector<std::uint16_t> live_palette;
+    const std::uint16_t* palette = nullptr;
+    if (rom_palette.size() >= 256u) {
+        palette = rom_palette.data();
+    } else {
+        const std::uint16_t* live =
+            reinterpret_cast<const std::uint16_t*>(bus->pal_ptr());
+        if (on_map || live_palette.empty()) live_palette.assign(live, live + 256);
+        palette = live_palette.data();
+    }
+
+    // The party's world position while it is on the world map, and otherwise
+    // the last position we knew. Holding is deliberate: inside a town, a
+    // dungeon or a battle the party is still somewhere on Weyard, and that
+    // somewhere is exactly the town you walked into. It is held, never
+    // invented -- before the first world-map frame of a session there is no
+    // position and nothing is drawn.
+    static Marker party;
+    const Marker projected = project_world(ewram, kEwramBytes);
+    if (projected.valid) party = projected;
+
+    gsr::map_panel::View view;
+    view.rows = rows.data();
+    view.row_stride = tbs_flat_map::kRowBytes;
+    view.width = kMapW;
+    view.height = kMapH;
+    view.palette = palette;
+    view.palette_entries = 256u;
+    view.scale = kScale;
+    // The console's window IS the whole map here: BG1 does not scroll and its
+    // tilemap covers the picture exactly. So the composer draws no rectangle,
+    // and this says why rather than leaving the defaults to imply it.
+    view.view_x = 0;
+    view.view_y = 0;
+    view.view_w = kMapW;
+    view.view_h = kMapH;
+    view.on_map = on_map;
+    view.marker = party;
+    gsr::map_panel::publish(view);
+
+    if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
+                           snapshot_generation(), int(rom_palette.size() >= 256u),
+                           party.x, party.y, int(party.valid));
+}
+
+}  // namespace tbs_map_panel
