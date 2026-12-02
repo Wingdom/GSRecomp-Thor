@@ -164,13 +164,21 @@ inline unsigned reg16(const std::uint8_t* io, unsigned at) {
     return unsigned(io[at]) | (unsigned(io[at + 1]) << 8);
 }
 
+// Where this game keeps the number of the map the party is on, named as The
+// Broken Seal names its own (tbs_flat_map.h kMapNumber, EWRAM 0x408) so the
+// two games' panels read the same. 0 means no map at all, which is what the
+// title screen, the file select and the save list read -- the panel uses
+// that to tell "no file loaded yet" from "a party of nobody".
+constexpr std::size_t kMapNumber = 0x428u;          // EWRAM 0x02000428
+constexpr unsigned kWorldMapNumber = 2u;
+
 // The map screen's registers: mode 0, BG1 on in 256 colours, BG2 and BG3
 // off, no window, on the world map (EWRAM+0x428 == 2). Ordinary world-map
 // menus (DISPCNT 0x1F40) have BG2 and BG3 on.
 inline bool is_map_screen(const std::uint8_t* io, std::size_t io_bytes,
                           const std::uint8_t* ewram, std::size_t ewram_bytes) {
     if (!io || !ewram || io_bytes < 0x58u || ewram_bytes < 0x40000u) return false;
-    if (reg16(ewram, 0x428u) != 2u) return false;
+    if (reg16(ewram, kMapNumber) != kWorldMapNumber) return false;
     const unsigned dispcnt = reg16(io, 0);
     return (dispcnt & 7u) == 0u && (dispcnt & 0x0200u) && !(dispcnt & 0x0C00u) &&
            !(dispcnt & 0xE000u) && (reg16(io, 0x0Au) & 0x80u);

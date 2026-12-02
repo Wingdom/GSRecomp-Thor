@@ -412,30 +412,92 @@ field nobody here has measured. So the row is reserved in the layout, left at
 -1 and omitted rather than drawn as four numbers that would be wrong. It
 stays its own roadmap item, as the brief allowed.
 
-### Portraits: NOT done, and exactly where to start
+### Portraits: attempted and NOT found, and the one lead that is not guesswork
 
-The one part of the party panel that is genuine reverse engineering, as
-section 3 said it would be. Bounded and not started, but no longer blind --
-measured here, on `tla.state2`:
+The brute-force rig that found The Broken Seal's map asset was built and run
+against the portrait. **It does not find it**, and that is itself the finding:
+the picture in video memory is not a copy of anything in the cartridge.
 
-- The portrait is OAM entry 0: **x 8, y 48, 32x32, priority 0, 4bpp**,
-  **OBJ palette bank 14**, tiles **412..427** of object video memory.
-  (`tla_room_palette.h`'s "banks 4-7" is the *background* palette and a
-  different thing; this is the OBJ palette.)
-- Its 512 bytes of tile data are **not stored uncompressed** in the ROM --
-  four separate 48-byte windows of it appear nowhere in the cartridge.
-- It is **not** the field-sprite format either. `djinn_tracker::decode` reads
-  frame 0 of a field sprite and its codec 3 emits a *pixel run stream*
-  (0 ends, above 0xDF skips clear pixels, else a palette index), not 4bpp
-  tiles.
-- So the next step is the rig that found The Broken Seal's map asset
-  (`2026-12-01-tbs-map-panel.md` §2, "Finding the asset"): a small C
-  brute-forcer over every ROM offset, running both of `gsr::rom_unpack`'s
-  formats, looking for those 512 bytes in the output. That found its needle
-  in 0.05 s.
-- Then: which index is which character, the 4bpp tile unpack, and OBJ palette
-  bank 14 for the colours. Read from the player's ROM at run time, never
-  committed -- as the Djinn pictures already are.
+What the portrait is, measured on `tla.state2`:
+
+- OAM entry 0: **x 8, y 48, 32x32, priority 0, 4bpp**, **OBJ palette bank
+  14**, tiles **412..427** of object video memory (512 bytes, all non-zero),
+  using **14 colours, indices 2..15**. (`tla_room_palette.h`'s "banks 4-7" is
+  the *background* palette and a different thing.)
+- A trap worth naming: the memory dump's regions are EWRAM, IWRAM, IO,
+  **palette**, VRAM, OAM. Dropping the palette's 0x400 puts the read 32 tiles
+  early and the needle comes out 141/512 non-zero instead of 512/512, which
+  looks like a sparse sprite rather than a wrong offset. It cost a scan.
+
+What was ruled out. Every ROM offset, four codecs -- the game's own two
+(`gsr::rom_unpack`: its bit-stream format and `gbarecomp::lz_decompress`) and
+the BIOS's **LZ77** and **RLE**, which `rom_unpack` does not cover and which
+GBA menu art often uses -- against six different needles:
+
+| needle | result |
+|---|---|
+| the 512 tiled bytes, and 64/48/32/16-byte windows of them | nothing |
+| the same re-serialised as **linear rows**, low nibble first | nothing |
+| the same, high nibble first | nothing |
+| the tiled block with **nibbles swapped** | nothing |
+| the 32x32 pixels as **one byte each**, row-major | nothing |
+| a staged 8bpp copy anywhere in EWRAM, IWRAM or VRAM, at four palette biases | nothing |
+
+And the 512-byte block occurs **once** in all of video memory, so there is no
+second copy to read instead.
+
+**The palette, though, is in the ROM uncompressed**, and that is the lead.
+Bank 14's 32 bytes appear at exactly three places, all in one cluster:
+**`0x0895C2A0`, `0x0895EED0`, `0x0895F5AC`**. Each is followed immediately by
+`ff 02` and then high-entropy data, and two of the three are byte-identical
+from the palette onward -- so this is a record of `<16 colours><packed
+picture>`, the same shape both map assets turned out to have, with a header
+byte (`0xff`) that none of the four codecs accepts. Something in that cluster
+is the portrait; the packing is a fifth format.
+
+**The next step is not another scan.** `tla_sprite_memory.cpp` already
+documents the builder: the character builder's request is **0x08021FA2** and
+**it copies the artwork to `0x06010000 + offset` at 0x08021FA4**. Hooking that
+one address and recording its source pointer gives the asset's address
+directly, with nothing to search -- and the engine already has the
+guest-entry hook machinery that `tla_retreat_travel.cpp` uses for exactly this
+kind of question. Do that before writing another brute-forcer.
+
+Then: which record is which character, the fifth codec, the 4bpp tile unpack,
+and OBJ palette bank 14 for the colours. Read from the player's ROM at run
+time, never committed -- as the Djinn pictures already are.
+
+The scanner is kept at `work/tmp/portrait/scan.cpp` (it builds standalone with
+`g++ -O2`, scans the whole 16 MB in 0.4 s, and takes a needle file, an output
+cap and an optional needle length), with `work/tmp/portrait-oam.py` for
+reading the sprite out of a memory dump.
+
+### Parity between the games, audited
+
+Asked directly: is The Broken Seal done the same way, reusing the same code?
+Audited line by line, and yes -- there was nothing left to port, because all
+of it was written shared from the start.
+
+- **`shared_game/map_panel.h` (830 lines)** and
+  **`shared_game/party_status.h` (232 lines)** are one copy for both games:
+  the composer, the resting panel, the `Paint` primitives, the frozen-ABI
+  snapshot, the kept top-screen picture, the hold state, the F1 switch keys
+  and the JNI entry point.
+- The two `*_resting()` functions are **identical but for their own name**.
+- The two `publish_from_bus()` bodies differ in **exactly two places**, both
+  forced: The Lost Age reads BG1HOFS/BG1VOFS for the viewport rectangle while
+  The Broken Seal pins it to the whole map (its console never scrolls -- see
+  `2026-12-01-tbs-map-panel.md` §2), and each names its own map-number
+  constant.
+- The hold wiring in the two present hooks is **line for line the same**:
+  the same `map_hold`, the same `have_top_keep` guard, the same `paint_top`
+  branch, the same first-held-frame diagnostic. What differs around it is
+  each game's own spell-hold condition, which was already different.
+
+One asymmetry was found and removed: The Lost Age tested its map number as a
+raw `0x428` in three places while The Broken Seal had `kMapNumber`. It now
+has `tla_flat_map::kMapNumber` and `kWorldMapNumber` too, so the two games'
+lines read the same.
 
 ## 4. What this session did not do
 

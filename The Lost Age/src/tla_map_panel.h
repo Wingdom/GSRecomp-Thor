@@ -116,7 +116,7 @@ inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) 
     auto u16 = [&](std::size_t at) {
         return int(unsigned(ewram[at]) | (unsigned(ewram[at + 1]) << 8));
     };
-    if (!tla_world_map(unsigned(u16(0x428u)))) return out;
+    if (!tla_world_map(unsigned(u16(tla_flat_map::kMapNumber)))) return out;
     const int wx = u16(kWorldPosX), wy = u16(kWorldPosY);
     if (wx == 0 && wy == 0) return out;
     out.x = int((double(wx - kWorldOriginX) / kWorldToMapX) + 0.5);
@@ -254,10 +254,12 @@ inline void publish_from_bus() {
     // itself, which is what keeps this out of Tier 4's desync risk.
     view.content = on_map ? gsr::map_panel::Content::Map
                           : gsr::map_panel::Content::Resting;
-    // A file is actually loaded: The Lost Age keeps its map number at EWRAM 0x428,
-    // and it is 0 until one is. Without this the panel shows the party the
-    // game sets up behind its own title screen (party_status.h says more).
-    view.resting = tla_resting(gsr::map_panel::reg(ewram, 0x428u) != 0u);
+    // A file is actually loaded: the map number is 0 until one is. Without
+    // this the panel shows the party the game sets up behind its own title
+    // screen (party_status.h says more). The Broken Seal's line is the same
+    // but for its own constant.
+    view.resting = tla_resting(
+        gsr::map_panel::reg(ewram, tla_flat_map::kMapNumber) != 0u);
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
