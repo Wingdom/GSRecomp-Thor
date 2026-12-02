@@ -241,6 +241,175 @@ Until then the frozen-ABI rule answers it: portraits are **-1 / absent, never
 invented**, and the panel shows the four names, classes, levels and bars
 without them.
 
+## 3a. Route 3, chosen by the owner, and the two wrong cuts it took
+
+Asked after the first report: *is there really no way to leave the player on
+the top screen and swap the bottom to the map?* Suppression cannot, and
+re-rendering the field cannot either -- but a third route can, and the owner
+chose it.
+
+**Re-rendering is dead too**, measured the same day. The field's own video
+memory is gone by the time the map is up: the map's picture needs 256x192 of
+8bpp tiles, which is 0xC000 bytes, which is the whole of BG video memory, and
+it takes it.
+
+| BG VRAM region | field(s1) vs world-map(s6) | R-map(s7) vs either |
+|---|---|---|
+| field BG3/BG2 tilemaps `0x4000-0x6000` | — | **2% / 3%** |
+| field BG3 tile block `0x8000-0xC000` | — | **3% / 3%** |
+| field BG2 tile block `0xC000-0x10000` | — | 15% / 15% |
+| **all BG VRAM, control** | **76% identical** | — |
+
+Two genuine field scenes share 76% of BG video memory, being built from the
+same terrain tiles. The R-map shares 2-3% of the regions the field draws
+from. So there is nothing to re-composite, and rebuilding a room host-side
+from the game's own room tables (what the expanded view does for field
+margins) is Tier 5 and would give terrain without characters.
+
+**Route 3: hold the last field picture.** Not a new mechanism. Each game's
+present hook already re-shows the previous picture for a torn battle-spell
+frame, and The Lost Age already does exactly this for Retreat, whose Psynergy
+opens the game's own native map screen: `tla.h` says it in one line, *"the
+native map runs unseen: show the last world view again."* Pressing R is a
+third condition on the same path. What it costs is animation, not the
+picture.
+
+Finding the picture took two wrong cuts, and both are in the code's comments
+because each looked obviously right:
+
+1. **The frame history's last picture.** In a launcher session the card draws
+   every frame and nothing is copied back, so `record()` is handed a null
+   pointer and the ring holds no picture at all. Worse, the one frame it does
+   record around the transition is the field renderer's own **refusal** --
+   the map screen is not a field scene, so `tla_gpu_field_present` reports
+   "nothing was captured this frame" and paints a flat frame. The hold then
+   re-showed that flat frame for as long as the map was open: a black top
+   screen, 340 390 of 345 600 pixels, frozen and perfectly faithful.
+2. **The present override's own `rgb`.** It is an *output* buffer, pre-filled
+   by the engine only while `native_raster_enabled()` -- which
+   `GSR_GPU_FIELD_ONLY` switches off for every launcher session. Measured on
+   one frame: `rgb` read back a mean of **0** while the console's own latch
+   read **140**.
+3. **Asking the card to redraw its last scene snapshot** fails differently
+   and worse: the map takes the video memory the snapshot reads, and the card
+   reports a *successful* draw of a black frame
+   (`held_on_card=1 drawn=1 gpu_drawn=1`, black screen).
+
+**The console's latched framebuffer is the picture.** It is there in both
+rendering modes -- mean 140 with the card drawing, 122 without -- because the
+per-scanline rasteriser keeps building it either way, which is the same fact
+README's affine fix rests on. Keeping a copy costs no GPU readback at all:
+one 115 KB memcpy every tenth frame, and only while the party is on the
+world map, so a town, a dungeon and a battle pay nothing.
+
+Two safety rules, both of which exist because the failure they prevent is
+worse than the feature is good:
+
+- **A blank latch is never kept.** Size matching is not enough: a flat latch
+  (a fade, or a bare run before it had been drawn) would be a black picture
+  of exactly the right size and `have_top_keep()` would accept it. Refused at
+  the source instead.
+- **The hold engages only when there is a picture.** So the fallback is the
+  game's own map on the top screen -- what it has always done -- and never a
+  blank one.
+
+### Verified, both games, under launcher conditions
+
+| what | result |
+|---|---|
+| The Lost Age, window readback, held top screen | the **field** (209 colours, the field's blues), **99.18%** different from the game's map |
+| the same, across 20 presents | **0.000%** -- frozen |
+| The Broken Seal, 120 consecutive framedumps of what reaches the screen | an **87-frame frozen run** while the map is open |
+| the same frames with the switch off | **100.00%** different -- the map |
+| the same frames against the field they started on | **25.94%** (the party had walked) against the map's 99.99% |
+| R in and out repeatedly, both games, including leaving by **B** | on, off, on -- released every time |
+| the map panel | `tla.state7` dumps **8bef0085...**, byte-identical to the hash recorded before any of this |
+
+The hold is the **console's** rendering of the field, not the card's, so it
+is not pixel-identical to the frame that was on screen the instant before R.
+The two renderers differ on an affine scene -- documented at up to 94%
+elsewhere in these notes -- and here by 30% of pixels. Visually it is the
+same scene; whether the switch reads as a flicker at the moment R is pressed
+is the one thing only play can answer.
+
+`F1 > Game > "Keep the field on the top screen"`, on by default, so it can be
+felt both ways in one sitting. `GameOptionSwitch` gained a `fallback` field
+for that, since every switch before this one wanted 0.
+
+## 3b. The party panel, and what the device caught
+
+Built as section 3 predicted: presentation, no new address, both tables
+already installed. `shared_game/party_status.h` reads it,
+`gsr::map_panel::compose_resting` draws it -- four rows of name, class,
+level and HP/PP with gauges, in the game's own party order.
+
+**Ground truth, as asked.** `work/states/tla.state2` is the in-game menu and
+it displays **Felix, Lv 5, Squire, HP 77/77, PP 27/27**, with three party
+sprites. The panel publishes `Felix[Squire] lv5 hp77/77 pp27/27` and
+`members=3`. Every field matches, including the experience 289 the menu also
+shows and the record's +0x124 holds.
+
+**Three party configurations**, across the pair:
+
+| | party | note |
+|---|---|---|
+| The Lost Age, `tla.state1/2/5` | Felix, Jenna, Sheba (joined `0x70`) | order `[4,5,6,3,…]`, three joined -- the fourth byte names someone not in the party |
+| The Broken Seal, `tbs.state2/3` | Isaac, Garet (joined `0x03`) | Garet 45/45 in one state and **22/45** in the other, so the gauges are live |
+| the owner's own save, on the Thor | Felix, Jenna | HP 78/78 and PP 44/44 -- different numbers again |
+
+The class names decode to **Squire, Flame User, Wind Seer, Guard**, which are
+those characters' real base classes and are reached by a different path from
+the numbers (Huffman text at `TLA_TEXT(0xB63)` / `gs::text(0x741)` + the
+class index at +0x129). A third source agreeing.
+
+**What the device caught, which no desktop savestate could.** The panel
+showed Felix and Jenna with levels and full bars while the top screen still
+said PRESS START. The records had not been loaded from anywhere; that is
+what EWRAM held, and the read was faithful to it. Stale rather than
+invented -- but the -1 rule is there to stop exactly that. `challenge_mode.h`
+already carries the test, in the table both runners already install: the
+field and battle context words are nonzero on the field and in battle and
+zero on the title, the file select and the save list. Zero now means no
+party. Re-checked against all five savestates that have one; none lost a
+member.
+
+This is the second time the device has found something the panel's own
+picture could not (`2026-12-01-tbs-map-panel.md` §6 was the first, a log
+nobody had to read). Both were correctness, not looks.
+
+### Djinn on standby: NOT done, and why
+
+`+0x118` is the count of Djinn **owned**, not of Djinn set to **standby**.
+They are the same number only when nothing is set, and the standby state is a
+field nobody here has measured. So the row is reserved in the layout, left at
+-1 and omitted rather than drawn as four numbers that would be wrong. It
+stays its own roadmap item, as the brief allowed.
+
+### Portraits: NOT done, and exactly where to start
+
+The one part of the party panel that is genuine reverse engineering, as
+section 3 said it would be. Bounded and not started, but no longer blind --
+measured here, on `tla.state2`:
+
+- The portrait is OAM entry 0: **x 8, y 48, 32x32, priority 0, 4bpp**,
+  **OBJ palette bank 14**, tiles **412..427** of object video memory.
+  (`tla_room_palette.h`'s "banks 4-7" is the *background* palette and a
+  different thing; this is the OBJ palette.)
+- Its 512 bytes of tile data are **not stored uncompressed** in the ROM --
+  four separate 48-byte windows of it appear nowhere in the cartridge.
+- It is **not** the field-sprite format either. `djinn_tracker::decode` reads
+  frame 0 of a field sprite and its codec 3 emits a *pixel run stream*
+  (0 ends, above 0xDF skips clear pixels, else a palette index), not 4bpp
+  tiles.
+- So the next step is the rig that found The Broken Seal's map asset
+  (`2026-12-01-tbs-map-panel.md` §2, "Finding the asset"): a small C
+  brute-forcer over every ROM offset, running both of `gsr::rom_unpack`'s
+  formats, looking for those 512 bytes in the output. That found its needle
+  in 0.05 s.
+- Then: which index is which character, the 4bpp tile unpack, and OBJ palette
+  bank 14 for the colours. Read from the player's ROM at run time, never
+  committed -- as the Djinn pictures already are.
+
 ## 4. What this session did not do
 
 - No feature code. The composer, both map readers, the JNI bridge and the
