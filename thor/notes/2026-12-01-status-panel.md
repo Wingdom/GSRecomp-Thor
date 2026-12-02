@@ -694,6 +694,80 @@ Recommended order: **B, then C if B proves awkward.** B needs the entry point
 at `~0x0801A2D6` pinned down and its character argument identified; that is
 bounded work but it is work, not a quick win.
 
+### Shape C, taken: the call chain and the codec, found
+
+The owner chose C -- port the unpacker host-side -- and the chain is now read
+out of the ROM with capstone, which this project already depends on
+(`work/tmp/portrait/gsdis.py`; mind that a disassembly helper must not be
+called `dis.py`, which shadows the stdlib module capstone imports).
+
+A correction first: **the guest link register is not reliable here.** The DMA
+reported `lr=0x03001B10`, and the bytes there are a data table
+(`00 04 80 20 | 00 00 80 20 | ...`), not code -- a static recompiler does not
+maintain `lr` for every call. The addresses that *were* real came off the
+**stack**: `0x0801A2D7` and `0x0801A567`.
+
+**The chain**, from the portrait's own entry point down:
+
+```
+0x0801A2A4   the portrait entry
+             alloc 0x608 bytes from heap 0x11 (0x080048B0)
+             decode
+             copy 0x200 bytes (32x32, 4bpp) from buffer+0x400 to r2
+             free (0x08002DD8); r2 is the video-memory destination
+  -> 0x08077018   look the character's record up
+  -> 0x0801A088   the builder
+       -> 0x0801A5A4   the per-piece worker, called FIVE times
+            -> 0x080048B0   alloc, heap 0x31
+            -> an INDIRECT call through 0x080072F0, which is a `bx`
+               trampoline table (`bx r3`, `bx r4`, ...), with
+                 the function pointer from IWRAM [0x03001F14]
+                 the asset pointer from [context + 0x604]
+            -> 0x08002DD8   free
+  -> 0x080022FC
+```
+
+So the picture is **not** composed out of nothing: it is a sprite whose codec
+is **dispatched per record through a function pointer**, exactly as
+`djinn_tracker.h` describes for the field sprites (its `+0xA` "frame codec"
+byte, and its `decode()` refuses anything that is not codec 3). The portrait
+simply uses a codec nobody has ported. That is why five cartridge formats and
+a raw search all missed, and it is a much better answer than "composed".
+
+**The codec is ARM code, and `0x08015AFC` is its bit-stream reader.** It
+disassembles as nonsense in Thumb and cleanly in ARM -- worth remembering,
+since the rest of this game's code is Thumb:
+
+```
+08015AFC  push   {r5, r6}
+08015B00  add    r5, pc, #0x28
+08015B04  ldm    r5, {r2, r3}        ; two constants from the pool
+08015B10  ands   r6, r0, #3          ; r0's low 2 bits are a BIT offset
+08015B18  rsbs   r6, ip, r6, lsl #3  ; -> bit position within the word
+08015B1C  bic    r0, r0, #3          ; align the pointer
+08015B20  ldr    ip, [r0], #4        ; fetch a word, post-increment
+08015B24  rrx    ip, ip              ; bit-level extraction
+08015B28  lsr    ip, ip, r6
+```
+
+A **bit-granular source pointer** is the signature of a Huffman or
+arithmetic-coded stream, which is consistent with everything the byte searches
+found: nothing, in any byte-aligned format.
+
+**One value still missing**, and it is the next thing to get: the live codec
+pointer at `[0x03001F14]`. It reads 0 at every frame boundary sampled (3690,
+3695, 3700, 3706, 3712), because the builder sets it up and tears it down
+inside a single frame, and `GBARECOMP_MEM_DUMP` only fires at frame
+boundaries. Read it from inside a hook instead -- the write observer already
+runs mid-execution -- or hook the alloc at `0x080048B0` with heap id 0x31 and
+read it there.
+
+**What remains for Shape C**: read `0x08015AFC` and its callees in full,
+reimplement host-side as `djinn_tracker.h` did for codec 3, then find the
+asset through `[context + 0x604]`. The profile is then Shape A after all --
+an asset address, a codec id and a palette source, all numbers and no
+pixels.
+
 **The fallback this replaces, for the record.** Because the picture
 is composed rather than stored, there is a second way to have it: **read the
 finished portrait out of the game's own memory when a status screen is
