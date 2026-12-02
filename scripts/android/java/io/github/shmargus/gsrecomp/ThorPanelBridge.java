@@ -38,18 +38,34 @@ final class ThorPanelBridge {
     // life of a game process, and an engine that has not composed its first
     // frame yet answers 0.
     private static int cached;   // (width << 16) | height, 0 until known
+    private static long askedAgainAt;
 
-    private static int size() {
+    /**
+     * (width &lt;&lt; 16) | height of the composed panel, or the fallback while
+     * the engine has not answered. Call this ONCE per tick and split it --
+     * width() and height() are conveniences that each ask again, and in a
+     * process with no engine every ask is a thrown UnsatisfiedLinkError.
+     */
+    static int size() {
         if (cached != 0) return cached;
+        // Never latched, for the same reason fetch() does not latch: the panel
+        // polls before the engine library is loaded, so the first calls throw
+        // by design. Latching would pin the fallback size and The Broken
+        // Seal's 1200x800 panel would never be read at all.
+        //
+        // But it is not asked ten times a second either. The launcher and
+        // session processes never load an engine, and the panel polls in all
+        // of them for as long as the app is up; unthrottled, that was ~20
+        // thrown link errors a second and a wall of "No implementation found"
+        // in logcat. Once a second still picks the size up promptly.
+        final long now = android.os.SystemClock.uptimeMillis();
+        if (now - askedAgainAt < RETRY_MS) return FALLBACK;
+        askedAgainAt = now;
         try {
             final int packed = nativeSize();
             if (packed > 0) cached = packed;
             return packed > 0 ? packed : FALLBACK;
         } catch (UnsatisfiedLinkError notLoadedYet) {
-            // Never latched, for the same reason fetch() does not latch: the
-            // panel polls before the engine library is loaded, so the first
-            // calls throw by design. Latching here would pin the fallback
-            // size and The Broken Seal's panel would never be read at all.
             return FALLBACK;
         }
     }
@@ -58,6 +74,7 @@ final class ThorPanelBridge {
     // 1024x768. fetch() refuses a short array, so guessing wrong costs a tick
     // of the waiting state, not a torn picture.
     private static final int FALLBACK = (1024 << 16) | 768;
+    private static final long RETRY_MS = 1000L;
 
     static int width()  { return size() >>> 16; }
     static int height() { return size() & 0xFFFF; }
