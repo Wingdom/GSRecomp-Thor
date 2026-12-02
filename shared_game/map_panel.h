@@ -63,6 +63,7 @@
 #include "gba_ppu.h"             // the console's latched picture, for the hold
 #include "game_options.h"         // the PNG dump switch, game_options.ini
 #include "host_overlay.h"        // overlay_glyph: the engine's 5x7 font
+#include "portrait.h"             // the party's faces, from the player's ROM
 #include "runtime_bus_bridge.h"   // write_png
 
 namespace gsr::map_panel {
@@ -364,6 +365,11 @@ struct RestingMember {
     std::int32_t level = -1;
     std::int32_t hp = -1, max_hp = -1;
     std::int32_t pp = -1, max_pp = -1;
+    // Which character this is, in the games' own canonical order (0 Isaac ..
+    // 7 Piers). It is the index the portrait container is keyed by
+    // (portrait.h), and -1 where the reader could not name one -- in which
+    // case the row keeps its reserved portrait slot and draws no face.
+    std::int32_t hero = -1;
 };
 
 struct Resting {
@@ -550,12 +556,41 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     // so the party rows do not move when that roadmap item lands.
     const int row_h = (p.ph - top - 16 * unit) / rows;
     const int slots = std::min<int>(r->members, kPartySlots);
+
+    // The portrait slot at the left of every row, reserved whether or not a
+    // face can be decoded, so a cartridge revision whose container moved gets
+    // rows that still line up instead of two different layouts. Scaled to the
+    // row, which comes out at 4x (a 128 px face) on both games' panels.
+    const int face = portrait::kSize;
+    const int pscale = std::max(1, (row_h - 6 * unit) / face);
+    const int face_px = face * pscale;
+
     for (int i = 0; i < slots; ++i) {
         const RestingMember& m = r->party[std::size_t(i)];
         const int y = top + i * row_h;
         p.fill(3 * unit, y, p.pw - 6 * unit, row_h - 2 * unit, 24, 27, 38);
 
-        const int tx = 6 * unit;
+        // The face, from the player's own cartridge. Rows of one colour are
+        // merged into single fills, as the Djinn tracker draws its pictures.
+        const int fx = 6 * unit;
+        const int fy = y + (row_h - 2 * unit - face_px) / 2;
+        p.frame(fx - unit, fy - unit, face_px + 2 * unit, face_px + 2 * unit, unit,
+                44, 48, 62);
+        if (const portrait::Picture* pic = portrait::of(m.hero)) {
+            for (int py = 0; py < face; ++py)
+                for (int px = 0; px < face;) {
+                    const std::uint32_t c = pic->pixels[std::size_t(py) * face + px];
+                    int end = px + 1;
+                    while (end < face && pic->pixels[std::size_t(py) * face + end] == c) ++end;
+                    if ((c >> 24) != 0u)
+                        p.fill(fx + px * pscale, fy + py * pscale, (end - px) * pscale, pscale,
+                               std::uint8_t((c >> 16) & 255u), std::uint8_t((c >> 8) & 255u),
+                               std::uint8_t(c & 255u));
+                    px = end;
+                }
+        }
+
+        const int tx = fx + face_px + 4 * unit;
         // Name, then class under it. An unread name leaves the row's text
         // blank rather than printing a placeholder over real numbers.
         if (m.name[0] != '\0')

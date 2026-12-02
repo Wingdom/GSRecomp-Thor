@@ -39,6 +39,7 @@
 #include "gba_bus.h"
 #include "gs_text_encode.h"
 #include "map_panel.h"
+#include "portrait.h"
 #include "run_sheet.h"
 #include "runtime_bus_bridge.h"
 
@@ -167,9 +168,15 @@ inline bool read(map_panel::Resting* out, bool running) {
     if (bus == nullptr || cg == nullptr || sg == nullptr) return false;
     if (cg->records == 0 || cg->record_size == 0 || cg->heroes <= 0) return false;
 
+    // The party's faces, decoded from the cartridge once and kept (portrait.h).
+    // Done here rather than in the composer because this is the side that has
+    // the bus, and it runs on the same thread at the same frame boundary.
+    portrait::prime(bus->rom_ptr(), bus->rom_size());
+
     const auto slot = [&](unsigned id, int at) {
         const std::uint32_t record = cg->records + id * cg->record_size;
         map_panel::RestingMember& m = out->party[std::size_t(at)];
+        m.hero = int(id);
         put(m.name, hero_name(*bus, *sg, record, id));
         put(m.job, class_name(*bus, *sg, bus->read8(record + kClass)));
         m.level = int(bus->read8(record + kLevel));

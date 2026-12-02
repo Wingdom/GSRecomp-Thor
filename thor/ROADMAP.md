@@ -89,7 +89,7 @@ Each needs its address measured, then published through the existing
 snapshot. **Always via `gs::rom()`, never a raw USA address** — that is what
 buys Reloaded and the nine other revisions for free.
 
-- [x] **Party status** (2026-12-02) -- **portraits excepted, see below**.
+- [x] **Party status** (2026-12-02) -- **including portraits**.
       HP/PP with gauges, level, class and name for the active party, in the
       game's own party order, on the bottom screen's resting panel in both
       games. `shared_game/party_status.h` reads it,
@@ -104,9 +104,40 @@ buys Reloaded and the nine other revisions for free.
       own title screen, and the panel showed it there until the map number
       became the test (0 until a file is loaded). The two obvious tests are
       measured wrong in the note.
-      **Portraits are NOT done**, and the brute-force rig was built and run
-      rather than merely planned: it does **not** find the picture, which is
-      itself the finding. Every ROM offset, four codecs (the game's own two
+      **Portraits are DONE** (2026-12-02), in both games. The codec is The
+      Broken Seal's **`0x08015AFC`** -- ARM code in an otherwise Thumb game,
+      a bit-granular **move-to-front nibble coder**: a 16-entry recency list
+      seeded from two literal-pool constants (so **no table is built in RAM**),
+      a prefix code for the list position, and a unary run length, ending on
+      its own end-of-stream code at exactly 1024 pixels. Ported host-side into
+      `shared_game/portrait.h`, **one copy for both games** -- the codec, the
+      container and the character order are identical in the pair.
+      The asset is a **container indexed by u16 offsets from its own base**,
+      one per character id, each entry `<16 BGR555 colours><packed stream>`:
+      asset **240** of `GS_ROM(0x08320000)` in The Broken Seal and asset
+      **470** of `TLA_ROM(0x08680000)` in The Lost Age, both tables the map art
+      already resolves. **No new ROM address**, and a portrait is identified by
+      its asset NUMBER as the map is.
+      Proved against an oracle, not by eye: the decoder's 1024 pixels, packed
+      with the game's own tile blitter (`0x08015D74`), are **byte-identical to
+      all 512** bytes The Broken Seal staged at IWRAM `0x030042EC` and DMA'd to
+      object tile 264 on Isaac's status screen. Then **35 of 35** entries
+      across the two containers decode to exactly 1024 pixels and render as the
+      right faces, while **448 of 448** arbitrary offsets are refused -- so the
+      size test is a real test. Entries 0..7 are Isaac, Garet, Ivan, Mia,
+      Felix, Jenna, Sheba, Piers in both games, which is the order the party
+      records already use, so the id the panel reads IS the index.
+      One correction worth keeping: the `ff 02` after each Lost Age palette is
+      **not** a header, it is the first two bytes of the stream; the shape is
+      `<32-byte palette><stream>` with nothing between.
+      See `thor/notes/2026-12-02-portrait-codec.md`.
+
+      *The four rounds of negative results below are kept as the record of the
+      hunt, and because two of their findings -- the call chain that named the
+      codec, and the oracle the VRAM dump produced -- are what made the port
+      possible. Their forward-looking guidance is superseded.*
+      The brute-force rig was built and run rather than merely planned, and it
+      does **not** find the picture, which was itself the finding: Every ROM offset, four codecs (the game's own two
       plus the BIOS's LZ77 and RLE), six needle forms -- the tiled block and
       windows of it, linear rows in both nibble orders, nibbles swapped, and
       one byte per pixel -- and a search of EWRAM/IWRAM/VRAM for a staged
@@ -179,11 +210,10 @@ buys Reloaded and the nine other revisions for free.
       `g_runtime_fast_iwram_write_observer` carries **no PC** -- only
       (address, size, phase). Naming the routine needs instruction-level
       tracing of a different kind, which is its own piece of work.
-      **A cheaper alternative for the owner to weigh**: since the picture is
-      composed, read the finished portrait out of the game's own memory when a
-      status screen is visited and cache it per character. No reverse
-      engineering at all, at the cost of the calibration-visit dependency this
-      project removed from the map palette. A product decision.
+      (Both of those are moot: the picture was not composed out of nothing but
+      decoded by a codec dispatched per record, `0x030042EC` is written by that
+      codec, and the host-side port needs no hook, no guest call and no
+      calibration visit.)
       The earlier savestate sweeps, kept because the measurements are the
       reason: From `tla.state2` (menu open) six buttons held 30 frames
       over 570 frames upload nothing; from `tla.state1` (field) six more over
@@ -191,16 +221,12 @@ buys Reloaded and the nine other revisions for free.
       field unchanged. Input is fine: R opens the overworld map from that same
       state. Both states are on the **world map** (map number 2), and this
       session does not know the button that opens the main menu.
-      **The unblock is a normal session played with `TLA_VRAM_WATCH=1` and the
-      menu opened once** -- no savestate needed; the
-      `DMA3 -> 060133xx src=0202xxxx` line is the answer. Then dump that EWRAM
-      staging buffer and scan the ROM for what unpacks to *it*, which is also
-      why every needle so far missed (all were taken from video memory after
-      the DMA). Caveat: the upload may not be observable by this hook at all
-      -- self-healed native code, or a DMA destination written as two
-      halfwords -- so do not promise a savestate is enough until an upload has
-      actually appeared in the log. Scanner at
-      `work/tmp/portrait/scan.cpp` (five codecs, `--probe` mode).
+      (Superseded: `tbs.state7` reached the status screen and the dumped
+      staging buffer became the oracle the port was tested against. The needles
+      missed because the format is the codec above, which no byte-aligned
+      search can match.) Scanner at `work/tmp/portrait/scan.cpp` (five codecs,
+      `--probe` mode); the codec's own test is
+      `work/tmp/portrait/test_portrait.cpp`.
       See `thor/notes/2026-12-01-status-panel.md` §3b.
       **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8
@@ -214,9 +240,11 @@ buys Reloaded and the nine other revisions for free.
       **No new ROM address**, so nothing to hand-maintain in
       `config/<rev>/address-overrides.toml`. Read back from the owner's
       savestates and self-checked two ways (Djinn popcount == the count byte;
-      HP share == 0x4000 at full HP). **The portraits are the exception** and
-      are a cartridge search like The Broken Seal's map asset; until then they
-      are absent, never invented. So this is a presentation job.
+      HP share == 0x4000 at full HP). The portraits **were** the exception, and
+      they turned out to be a cartridge search like The Broken Seal's map
+      asset after all -- the same asset tables, found the same way (above). A
+      character whose portrait does not decode keeps its reserved slot empty,
+      never another face. So this is a presentation job.
       See `thor/notes/2026-12-01-status-panel.md` §3.
 - [ ] **Djinn on standby**, four element counts in the corner, Dark Dawn's
       exact idiom. `shared_game/djinn_tracker.h` already exists upstream.

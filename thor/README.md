@@ -49,11 +49,12 @@ Measurements and method: [thor/notes/](notes/).
   See `notes/2026-12-01-status-panel.md`.
 - **The bottom screen rests on PARTY STATUS and the map is summoned with R**,
   in both games — name, class, level and HP/PP with gauges for the active
-  party, in the game's own party order. **No new ROM address**: every value
-  was already measured and installed (`gsr::challenge::game`, `run_sheet`,
-  `radial_psynergy`). Verified against the game's own menu, which displays
-  exactly this data, and on the Thor against the owner's own save. Portraits
-  are the one part not done; §3b of the note says where to start.
+  party, in the game's own party order, **each with its own portrait**.
+  **No new ROM address**: every value was already measured and installed
+  (`gsr::challenge::game`, `run_sheet`, `radial_psynergy`), and the portraits
+  come through the asset table each game's map already resolves. Verified
+  against the game's own menu, which displays exactly this data, and on the
+  Thor against the owner's own save.
 - **R is the game's own button and the game still handles it.** The map
   screen is detected from guest memory (`is_map_screen`), never from input,
   so none of Tier 4's desync risk applies — all that changes is what each
@@ -67,9 +68,24 @@ Measurements and method: [thor/notes/](notes/).
   consecutive framedumps on The Broken Seal. F1 > Game > "Keep the field on
   the top screen", on by default.
   See `notes/2026-12-01-status-panel.md` §3a.
+- **The portraits are on the panel in BOTH games**, decoded from the player's
+  own cartridge in memory on the first frame a file is loaded, and never
+  stored. The codec is The Broken Seal's `0x08015AFC` — ARM code in an
+  otherwise Thumb game, a bit-granular move-to-front nibble coder — ported
+  host-side into `shared_game/portrait.h`, one copy for both games because the
+  codec, the container and the character order are identical in the pair.
+  **No new ROM address**: the containers are asset **240** of
+  `GS_ROM(0x08320000)` and asset **470** of `TLA_ROM(0x08680000)`, both tables
+  the map art already resolves, and a portrait is identified by its asset
+  number as the map is. Proved against an oracle rather than by eye: the
+  decoder's output, packed to tiles, is **byte-identical** to the 512 bytes The
+  Broken Seal staged and DMA'd to object tile 264 on Isaac's status screen, and
+  all 35 entries of the two containers decode to exactly 1024 pixels while 448
+  of 448 arbitrary offsets are refused. See
+  `notes/2026-12-02-portrait-codec.md`.
 
 Known-wrong or unfinished: items, Psynergy, equipment and Djinn-on-standby are
-still missing from the bottom screen, and the party panel has no portraits.
+still missing from the bottom screen.
 **Djinn on standby is deliberately absent rather than wrong**: `+0x118` counts
 Djinn *owned*, not Djinn *on standby*, and the standby state is unmeasured, so
 the row is reserved in the layout and left at -1.
@@ -106,6 +122,7 @@ affine overworld, not the flat map).
 
 | file | role |
 |---|---|
+| `shared_game/portrait.h` | the party's faces: The Broken Seal's `0x08015AFC` MTF nibble codec ported host-side, the portrait container and the per-session cache. One copy for both games; its header comment is the format. |
 | `shared_game/map_panel.h` | the composer, the published snapshot, the PNG dump and the JNI entry point. One copy for both games; geometry arrives in a `View`. |
 | `The Lost Age/src/tla_map_panel.h` | TLA's map source, marker projection and `publish_from_bus()` |
 | `The Lost Age/src/tla_flat_map.h` | upstream's reconstruction of the flat world map from ROM file `0x24`: 512×384 behind a scrolling window. Its header comment documents the tile layout, the palette conversion and the registers. Read it first. |

@@ -125,12 +125,24 @@ inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) 
     return out;
 }
 
+// The party's portraits, from the cartridge's own asset table -- the same
+// table and the same resolver this game's map already uses, so no new ROM
+// address. The container is identified by its asset NUMBER, as this game
+// rests the flat map's identity on file 0x24; entries 0..7 are the characters
+// in the canonical party order. A revision that renumbered assets decodes
+// nothing and the rows simply draw no face
+// (shared_game/portrait.h, thor/notes/2026-12-02-portrait-codec.md).
+inline constexpr std::uint32_t kPortraitAsset = 470u;
+inline const gsr::portrait::Game kPortraitGame{&tla_rom::asset_offset, kPortraitAsset,
+                                               gsr::portrait::kHeroes};
+
 // What rests on the panel: the active party, read through the tables both
 // runners already install (shared_game/party_status.h -- no new address).
 // Re-read once per presented frame, on the emulation thread, and composed
 // there too, so the Android reader never sees half of it. A read that fails
 // leaves every number -1 and the composer draws its placeholder.
 inline const gsr::map_panel::Resting* tla_resting(bool running) {
+    gsr::portrait::install(kPortraitGame);
     static gsr::map_panel::Resting resting;
     gsr::party_status::read(&resting, running);
     return &resting;
