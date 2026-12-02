@@ -398,7 +398,40 @@ while this was happening.** It was only visible in a log nobody had to read.
   rather than blitting it, noted at the end of 2026-11-29-map-palette.md and
   untouched here.
 
-## 7. What did not port
+## 7. Parity: what differs between the two games, and why
+
+Asked after the fact: are both games doing this the same way, with the same
+features, and is every difference forced? Audited file by file.
+
+**The same, and verifiably so.** The two `publish_from_bus()` bodies are line
+for line identical bar the reader they name. Same throttle, same ~1 Hz log,
+same F1 switch read, same bus guards, same cartridge-palette-with-live-
+fallback, same hold-the-last-position marker, same `View` fill, same compose,
+same JNI. One call site each, from each game's present hook; one translation
+unit each emitting the JNI entry point; the dump switch in the same place in
+each game's F1 Game page.
+
+**Forced differences**, each with the technical reason:
+
+| difference | why it cannot be the same |
+|---|---|
+| 512x384 vs 240x160 map | the cartridges' maps are those sizes |
+| scale 2 vs 5 | **not** a difference any more: one shared rule, "largest whole scale that fits 1240x1080", which gives 2 and 5 |
+| ring of 48 packed rows vs one packed picture | The Lost Age scrolls its map by rewriting tile graphics; The Broken Seal's fits the screen and never scrolls |
+| viewport rectangle drawn vs not | the composer draws it when the console's window is smaller than the map. It always is in The Lost Age and never is in The Broken Seal |
+| world map number 2 or 3 vs 2 | The Lost Age's credits flyover is a second number over the same world (`kTlaCreditsWorldMapNumber`); The Broken Seal has no second |
+| different marker origin and scale | different worlds. Both are `round((world - origin) / scale)` with the ratio pinned to the map's aspect, 4/3 and 3/2 |
+| palette entry 0 forced to black in The Broken Seal only | its map uses index 0, which a 256-colour background treats as transparent; The Lost Age's never does, and changing it there would move a verified panel for nothing |
+
+**A shared limit, equal in both.** Each game's map is identified by a number in
+the cartridge's own table -- file `0x24` for The Lost Age, asset `27` for The
+Broken Seal -- so a revision that renumbered assets would show a different
+picture rather than none. The Lost Age additionally has a second map file
+(`0x23`, selected by EWRAM `0x0202A640`) that its panel does not follow; The
+Broken Seal has no counterpart, so there is nothing for it to ignore. Neither
+is worse off than the other.
+
+## 8. What did not port
 
 - **`gbarecomp::WorldMapSource`** — §1. It is the affine overworld, not the
   flat map.
