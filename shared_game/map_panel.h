@@ -520,13 +520,20 @@ inline void compose_resting(const Paint& p, const Resting* r) {
 
     const bool have = r != nullptr && r->members > 0;
     if (!have) {
-        // The placeholder. Marked as one, in as many words as fit: a panel
-        // that merely looks sparse reads as a bug.
+        // No party to show. In practice that means no file is loaded yet --
+        // the title screen, the file select, the save list -- so it says so
+        // rather than looking like an empty panel, which reads as a bug.
+        //
+        // The two lines are placed from the title's own height and not by
+        // eye: at 2 * unit the glyphs are 16 * unit tall, so a subtitle four
+        // units below the midpoint sits *inside* them. It did, on the device,
+        // and the two lines overlapped.
         const int mid = p.ph / 2;
-        p.text_centred(mid - 10 * unit, "PARTY STATUS", 2 * unit, kTextR, kTextG, kTextB);
-        p.text_centred(mid + 4 * unit, "PLACEHOLDER - NOT BUILT YET", unit,
+        p.text_centred(mid - 16 * unit, "PARTY STATUS", 2 * unit,
+                       kTextR, kTextG, kTextB);
+        p.text_centred(mid + 6 * unit, "WAITING FOR A SAVED GAME", unit,
                        kDimR, kDimG, kDimB);
-        p.text_centred(p.ph - 8 * unit - 2 * unit, "PRESS R FOR THE MAP", unit,
+        p.text_centred(p.ph - 10 * unit, "PRESS R FOR THE MAP", unit,
                        kEdgeR, kEdgeG, kEdgeB);
         return;
     }
