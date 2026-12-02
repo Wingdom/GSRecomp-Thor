@@ -269,7 +269,8 @@ runs every presented frame whatever the renderer is doing.
 
 ## 5. Verified
 
-The Lost Age, before and after, `GSR_MAP_PANEL` with `--window --frames 90`:
+All on the desktop build; §6 has the device. The Lost Age, before and after,
+`GSR_MAP_PANEL` with `--window --frames 90`:
 
 | savestate | SHA-1 before | after |
 |---|---|---|
@@ -304,49 +305,98 @@ directory before parsing its arguments and then reports the mismatch as
 "Supply --rom with your USA/Europe ROM". README §3 now says so. The Broken
 Seal's was a clean 677-object build in `build/gs-linux`.
 
-## 6. What still needs the device
+## 6. On the Thor
 
-**The Thor was not plugged in for any of this** — `adb devices` listed nothing
-all session — so everything above is the desktop build.
+The device turned up partway through, so this section is results rather than a
+list of things to do. Device b063d8b9, APK installed and the engine symlinks
+re-pointed (README §4), both games rebuilt on the phone.
 
-The APK does build (`scripts/android/build_apk.py`, full, 64 MB), and one
-pre-device check is worth having because it is the half of the JNI story that
-can be answered without a phone: **both engines export both symbols**, TBS's
-included, which has never carried the panel before.
+**The Broken Seal's panel works.** `libgs_engine.so` has never carried the
+panel before, so this is the JNI registration path running for the first time:
 
 ```
-libtla_engine.so  T Java_..._ThorPanelBridge_nativeFetch
-                  T Java_..._ThorPanelBridge_nativeSize
-libgs_engine.so   T Java_..._ThorPanelBridge_nativeFetch
-                  T Java_..._ThorPanelBridge_nativeSize
+on_map=0 rows=38400 rom=10109207
+published generation=1 rom_palette=1 party=0,0(0)
 ```
 
-So what is left is whether `register_bridge()` finds the class and whether
-Java's end of it behaves — which needs the device. One pass:
+`rows=38400` is the whole 240x160 picture and `rom_palette=1` is the cartridge
+palette, and the map was on the bottom screen **while the game sat on its title
+screen** — no save loaded, no button pressed, the map never opened. That is the
+cold-boot condition, on the device.
 
-1. **TBS's panel on the bottom screen at all.** The symbols are there and the
-   compose is verified pixel for pixel, but `RegisterNatives` from
-   `libgs_engine.so` has never run. `adb logcat -s GSR_THOR_PANEL` should show
-   `JNI bridge registered` and then `published generation=… rom_palette=1`
-   from the game process.
-2. **`nativeSize()` reaching Java.** The 1200x800 snapshot is a new size and
-   the bridge's cache is new code. The failure mode is benign and visible —
-   the panel sits in its waiting state — but it has not been seen working.
-3. **TLA's panel still coming up**, since the bridge it binds through changed
-   under it. The fallback path (an engine without `nativeSize`) cannot occur
-   in a freshly built APK, so what matters is that the normal path still
-   works.
-4. **The marker on TBS while walking on the device**, the counterpart of the
-   TLA check in `2026-11-29-player-marker.md`.
-5. **Whether 1200x800 at 10 Hz costs anything through JNI.** TLA pushes
-   786 432 ints a tick and TBS will push 960 000, 22% more. Nothing suggests
-   it matters; nothing has measured it either.
+**The marker tracks, and the cursor does not move it.** The owner's "Isaac —
+World Map" save loads at map **(83, 56)** — the same pixel the desktop
+savestate gives, which is a pleasing coincidence and a free cross-check. Then:
 
-Also still open, carried from the palette note and not touched here: the
-`published generation=` counter advancing by 6 between log lines that are a
-second apart, which suggests either a ~6 Hz compose on the device or two
-copies of the header's statics in that process. Now that two games share the
-header, that question is worth more than it was.
+| | marker |
+|---|---|
+| save loaded | (83, 56) |
+| after walking DOWN | (83, 60) |
+| after walking RIGHT | (86, 62) |
+| map screen opened (`on_map=1`) | (86, 62) |
+| **cursor steered RIGHT x12** | **(86, 62)** |
+| map closed (`on_map=0`) | (86, 62) |
+
+The screenshots make the last row the whole point: the game's own pointer ends
+up on the far east coast, labelled "Present location.", while the red disc on
+the bottom panel stays in the west where the party actually is. RIGHT moving
+both axes is the affine overworld, as on the desktop.
+
+**The Lost Age has not regressed**, through the changed bridge: `rows=196608`,
+`rom=19524427` (the figure 2026-11-29-map-palette.md recorded), `rom_palette=1`,
+Weyard on the panel at 4:3.
+
+**`nativeSize()` reaches Java**, which the two panels prove between them
+without needing a log line: The Broken Seal's fills the width with ~126 px of
+background above and below (1200x800, 3:2) and The Lost Age's with ~75 px
+(1024x768, 4:3). A wrong size would have left the panel in its waiting state,
+because `nativeFetch` refuses a short array.
+
+**The cost is nothing measurable.** `publish_from_bus()` runs 60 times a second
+on the device with the 1200x800 panel — a full frame rate — which also answers
+the question this note opened about pushing 22% more pixels through JNI.
+
+### The log line that was never wrong
+
+2026-11-29-map-palette.md left an open question: on the Thor, `published
+generation=` advanced by only **6** between log lines a second apart, where 60
+calls a second "should" give +60, and it wondered whether the engine being a
+plug-in had given the header two copies of its statics.
+
+It had not. The device gives exactly +6 per log line, every line, for both
+games — and that is correct. `publish()` returns early on nine calls in ten
+(`calls % 10`, the compose throttle), and the generation only moves past that
+return. 60 presented frames a second, 6 composes. The desktop cross-check in
+that note measured the PNG dump's index, which is keyed on `calls / 60` — a
+**call** rate, not a compose rate — so the two numbers were always consistent
+and were being compared as though they were not. Nothing to fix; one open
+question closed.
+
+### What the device did find
+
+Not in the panel — in logcat. The launcher process was filling the log with
+`No implementation found for ThorPanelBridge.nativeSize`, at **3580 throws
+against nativeFetch's 1794**, exactly 2:1. `width()` and `height()` each asked
+`size()`, and `size()` retried on every call; the launcher and session
+processes never load an engine and poll for as long as the app is up. Before
+this work there was one throw per poll in total, so I had tripled it.
+
+Fixed (6317141): the poll asks once and splits the packed value, and `size()`
+backs off a second after a failed ask. It is still never latched — that would
+pin The Lost Age's size and The Broken Seal's panel would never be read.
+After: **12 throws in 12 s against nativeFetch's 118**, 1 Hz against the poll's
+10 Hz. Both games re-verified on the repackaged APK.
+
+The lesson is the one worth keeping: **the panel looked perfect in both games
+while this was happening.** It was only visible in a log nobody had to read.
+
+### Still not answered
+
+- Whether anything in the panel costs battery over a long session. Nothing
+  here ran for more than a few minutes.
+- The panel view still scales and filters the bitmap on the Android side
+  rather than blitting it, noted at the end of 2026-11-29-map-palette.md and
+  untouched here.
 
 ## 7. What did not port
 

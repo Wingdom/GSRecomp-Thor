@@ -31,15 +31,15 @@ Measurements and method: [thor/notes/](notes/).
   something the hardware cannot do; The Broken Seal's is 240×160 at 5× and its map
   screen does show all of it, so what the panel adds there is the map being up
   everywhere else. Correct colours from the cartridge on the first frame after a cold
-  boot in both. See `notes/2026-12-01-tbs-map-panel.md`.
+  boot in both, **verified on the Thor** for both — including that walking moves
+  the party marker and steering the game's own map cursor does not. See
+  `notes/2026-12-01-tbs-map-panel.md`.
 - **Layer and sprite attribution is measured** for six scenes of The Lost Age.
 - **Per-BG and per-sprite-priority suppression works on the device**, for both games,
   through F1 > Video > Layers.
 
 Known-wrong or unfinished: everything except the map is missing from the bottom
-screen. The Broken Seal's panel is verified on the desktop only — the Thor was not
-plugged in when it was written, and `notes/2026-12-01-tbs-map-panel.md` §6 lists
-exactly what one device pass still has to confirm.
+screen.
 
 ---
 
@@ -109,8 +109,12 @@ affine overworld, not the flat map).
    `nativeSize()` and cache the first positive answer. It is deliberately not cached
    on `UnsatisfiedLinkError`: the panel polls before the engine library is loaded, so
    the first calls throw by design, and latching there would pin The Lost Age's size
-   and The Broken Seal's panel would never be read. `nativeFetch`'s name and signature
-   are left alone for the reason in §2.3.
+   and The Broken Seal's panel would never be read. It is asked **once per tick
+   and at most once a second**, because the launcher and session processes never
+   load an engine and every ask there is a thrown `UnsatisfiedLinkError` — a
+   first cut asked three times a tick and filled logcat while the panel itself
+   looked perfect. `nativeFetch`'s name and signature are left alone for the
+   reason in §2.3.
 5. **The display is matched by size (1240×1080) and nothing else.** `Display.getUniqueId()`
    is hidden API and reflection is blocked. An earlier "any other display" fallback put
    the panel on the 1920×1080 **top** screen, over the game, whenever the activity itself

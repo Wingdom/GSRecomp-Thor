@@ -75,8 +75,13 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
       within **0.508 px**. Verified on the desktop: cold boot matches the
       cartridge in all 960 000 pixels, walking moves the marker, steering the
       in-game map cursor does not, and The Lost Age's panel is byte-identical
-      to its pre-change dumps. **Device pass outstanding** — the Thor was not
-      plugged in. See `thor/notes/2026-12-01-tbs-map-panel.md`.
+      to its pre-change dumps. **Verified on the Thor**: The Broken Seal's map
+      is on the bottom screen at its title screen, before a save is loaded or
+      the map is ever opened; the marker tracks the party and ignores the
+      cursor; The Lost Age is unaffected; both panel sizes reach Java; the
+      game holds 60 fps. The device also found a defect the panel's own
+      picture could not show — see the note's §6.
+      See `thor/notes/2026-12-01-tbs-map-panel.md`.
 
 ## Tier 2 — read-only panels (the Dark Dawn resting screen)
 
