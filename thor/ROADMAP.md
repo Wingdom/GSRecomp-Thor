@@ -164,11 +164,26 @@ buys Reloaded and the nine other revisions for free.
       a portrait; and `0x080310A4` proves some sprite art IS stored verbatim,
       so "produced rather than copied" is a property of portraits and not of
       this game's sprites generally.
-      **What is left is reaching the screen that draws a face**: a session
-      played with `GSR_VRAM_WATCH=1` with the **Status** screen opened, or a
-      savestate one press away from it. Backing out and re-entering The Lost
-      Age's item menu does not retrigger its portrait -- on `tla.state2` the
-      picture is already resident.
+      **The status screen was then reached** from `tbs.state7` (the owner's,
+      one A press away) and the upload is caught: twelve transfers from
+      `pc=0x08004016`, one from ROM `0x080AEA4C` (the UI arrows again) and
+      **nine from IWRAM `0x030042EC`, which is the portrait** -- the dumped
+      source renders as Isaac's face. The staged form is the finished 4bpp
+      tile form, and five codecs plus a raw search over the whole Broken Seal
+      ROM find nothing that unpacks to it. So **the picture is composed at run
+      time, in both games** -- settled, and confirmed in the second game
+      against the staged bytes rather than video memory.
+      **The last link is what writes `0x030042EC`, and this instrumentation
+      cannot name it**: IWRAM stores take the engine's fast path, which emits
+      no trace event, and the purpose-built
+      `g_runtime_fast_iwram_write_observer` carries **no PC** -- only
+      (address, size, phase). Naming the routine needs instruction-level
+      tracing of a different kind, which is its own piece of work.
+      **A cheaper alternative for the owner to weigh**: since the picture is
+      composed, read the finished portrait out of the game's own memory when a
+      status screen is visited and cache it per character. No reverse
+      engineering at all, at the cost of the calibration-visit dependency this
+      project removed from the map palette. A product decision.
       The earlier savestate sweeps, kept because the measurements are the
       reason: From `tla.state2` (menu open) six buttons held 30 frames
       over 570 frames upload nothing; from `tla.state1` (field) six more over

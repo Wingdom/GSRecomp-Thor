@@ -608,8 +608,55 @@ state allows it at all. Both `tla.state1` and `tla.state2` read **map number
 2**, the world map, so the measured menu was opened out there rather than in
 a town.
 
-**So the honest status is: blocked on reaching the screen that draws a
-face.** What would unblock it:
+### Slot 7: the status screen, and the upload caught at last
+
+The owner supplied `tbs.state7`, one A press from The Broken Seal's status
+screen. It works, and the chain is now mapped end to end -- bar one link.
+
+**The screen.** Isaac at Lv 1, Exp 5, HP 41/41, PP 18/18, Squire, Normal, and
+his **face** in the lower window. (It also shows the Djinn counts, 1/0/0/0,
+matching the `+0x118` owned counts measured in §3 -- relevant to that separate
+roadmap item.)
+
+**The upload.** Twelve transfers into object video memory, from
+`pc=0x08004016`:
+
+| destination | source | what |
+|---|---|---|
+| obj tile 260 | **ROM `0x080AEA4C`** | the UI arrows, uncompressed again |
+| obj tiles 264, 280, 284, 288, 292, 296, 300, 304, 308 | **IWRAM `0x030042EC`** | **the portrait** |
+
+Rendering the dumped source as 4bpp tiles shows **Isaac's face** plainly. So
+the portrait is staged in an **IWRAM** buffer -- not EWRAM, as the room loads
+use -- and DMA'd into object video memory in pieces, the buffer being refilled
+between transfers.
+
+**And the staged form is the finished 4bpp tile form.** Five codecs over the
+whole of The Broken Seal's ROM, plus a raw search, find nothing that unpacks
+to it -- the same answer The Lost Age gave, now confirmed independently in the
+second game and against the *staged* bytes rather than video memory. The
+portrait is **composed at run time**, in both games. That is settled.
+
+**Why it stops here.** The last link is whatever writes `0x030042EC`. IWRAM
+stores take the engine's fast path, which does not emit a trace event, so the
+ordinary write observer never sees them; the purpose-built
+`g_runtime_fast_iwram_write_observer` does, but its callback is
+`(address, size, phase)` -- **it carries no PC**. It can say the buffer was
+written and not by what. Naming the routine therefore needs instruction-level
+tracing of a different kind from anything this instrumentation provides, and
+that is a different piece of work rather than one more run.
+
+**An option worth putting in front of the owner instead.** Because the picture
+is composed rather than stored, there is a second way to have it: **read the
+finished portrait out of the game's own memory when a status screen is
+visited, and cache it per character.** That is the "calibration visit"
+dependency this project deliberately removed from the map palette
+(`2026-11-29-map-palette.md`), so it is a step down in quality -- but it is
+cheap, needs no reverse engineering at all, and the panel would show real
+portraits for every character the player has looked at. Whether that trade is
+worth making is a product decision, not this session's.
+
+### What was blocked before, for the record What would unblock it:
 
 1. **A session played normally with `GSR_VRAM_WATCH=1` set, opening the
    STATUS screen** -- the one that shows a character's face, not the
