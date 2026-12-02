@@ -89,9 +89,32 @@ Each needs its address measured, then published through the existing
 snapshot. **Always via `gs::rom()`, never a raw USA address** — that is what
 buys Reloaded and the nine other revisions for free.
 
-- [ ] **Party status**: portraits, HP/PP, level, class. The resting state of
-      Dark Dawn's bottom screen, so this is the single highest-value panel.
-      **No reverse engineering needed** (2026-12-01): every value is already
+- [x] **Party status** (2026-12-02) -- **portraits excepted, see below**.
+      HP/PP with gauges, level, class and name for the active party, in the
+      game's own party order, on the bottom screen's resting panel in both
+      games. `shared_game/party_status.h` reads it,
+      `gsr::map_panel::compose_resting` draws it. Verified against the game's
+      own menu, which displays exactly this data: `work/states/tla.state2`
+      shows **Felix, Lv 5, Squire, HP 77/77, PP 27/27** and the panel
+      publishes the same, with `members=3`. Three party configurations across
+      the pair, including the owner's own save on the Thor. The class names
+      decode from the cartridge to Squire, Flame User, Wind Seer and Guard --
+      a third source agreeing, by a different path from the numbers.
+      **Only while a file is loaded:** the game sets up a party behind its
+      own title screen, and the panel showed it there until the map number
+      became the test (0 until a file is loaded). The two obvious tests are
+      measured wrong in the note.
+      **Portraits are NOT done** and are the one genuinely reverse-engineered
+      part. Measured so far, on `tla.state2`: OAM entry 0, **x 8 y 48,
+      32x32, priority 0, 4bpp, OBJ palette bank 14, object VRAM tiles
+      412..427**; the 512 bytes are **not stored uncompressed** in the ROM,
+      and it is **not** the field-sprite format either (`djinn_tracker`'s
+      codec 3 emits a pixel-run stream, not 4bpp tiles). Next step is the rig
+      that found The Broken Seal's map asset: brute-force every ROM offset
+      through both of `gsr::rom_unpack`'s formats looking for those 512
+      bytes. Read from the player's ROM at run time, never committed.
+      See `thor/notes/2026-12-01-status-panel.md` §3b.
+      **No reverse engineering needed** for the rest (2026-12-01): every value is already
       measured and installed in both games. Records `0x02000520` (TLA, 8
       heroes) / `0x02000500` (TBS, 4), stride `0x14C`; name +0x00 (14 bytes),
       level +0x0F, HP share +0x14, max HP +0x34, max PP +0x36, HP +0x38,
@@ -126,7 +149,24 @@ buys Reloaded and the nine other revisions for free.
       `0x428`; TBS tests EWRAM `0x408 == 2`), never from input.
       **One thing the decision did NOT settle**, and it is the next question
       anyone picking this up must answer first: see the open item below.
-- [ ] **Decide whether R suppresses the top screen's map.** The design
+- [x] **Decide whether R suppresses the top screen's map -- ANSWERED
+      2026-12-02: neither. The top screen HOLDS THE LAST FIELD PICTURE.**
+      Suppression cannot work (nothing underneath) and re-rendering cannot
+      either (the map takes all 48 KB of background video memory; 2-3% of the
+      field's tilemap region survives against a 76% control between two real
+      field scenes). So the top screen keeps the console's own last picture
+      of the field for as long as the map is up -- which is what The Lost Age
+      already did for Retreat's native map, on the same code path. It costs
+      animation, not the picture, and the player cannot walk while the map is
+      open anyway. Verified in pixels in both games: The Lost Age's held top
+      screen is the field, 99.18% different from the game's map and frozen to
+      0.000% across 20 presents; The Broken Seal gives an 87-frame frozen run
+      across 120 consecutive framedumps, 100.00% different from the same
+      frames with the switch off. F1 > Game > "Keep the field on the top
+      screen", on by default. See
+      `thor/notes/2026-12-01-status-panel.md` §3a.
+      The original question, kept because the measurements are the reason:
+- [x] ~~**Decide whether R suppresses the top screen's map.**~~ The design
       assumed the top screen could keep showing the game once the game's own
       map overlay was hidden. **It cannot.** Measured 2026-12-01 in both
       games, under launcher conditions and byte-identical bare: hiding BG1 and
@@ -172,6 +212,17 @@ hidden up top.
       non-deterministic picture (hiding BG0 twice differs from itself by
       81.69%), because that is the scene the card exists to render.
       See `thor/notes/2026-12-01-tbs-layers.md`.
+- [x] **Map → bottom, on R** (2026-12-02). The first "hide on top, draw
+      below" feature, except that nothing is hidden: the bottom screen rests
+      on party status and swaps to the whole map while the game's own map
+      screen is up, and the top screen holds the last field picture instead
+      of showing the map. The state is detected from guest memory
+      (`is_map_screen`, which both games already had), never from input --
+      the game keeps handling R itself, so none of Tier 4's desync risk
+      applies. Verified entering and leaving repeatedly in both games,
+      including leaving by B rather than by R, with the hold released every
+      time. The map panel does not regress: `tla.state7`'s dump is still
+      `8bef0085...`.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons). **This is the one scene where

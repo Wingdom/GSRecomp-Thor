@@ -365,13 +365,40 @@ class index at +0x129). A third source agreeing.
 **What the device caught, which no desktop savestate could.** The panel
 showed Felix and Jenna with levels and full bars while the top screen still
 said PRESS START. The records had not been loaded from anywhere; that is
-what EWRAM held, and the read was faithful to it. Stale rather than
-invented -- but the -1 rule is there to stop exactly that. `challenge_mode.h`
-already carries the test, in the table both runners already install: the
-field and battle context words are nonzero on the field and in battle and
-zero on the title, the file select and the save list. Zero now means no
-party. Re-checked against all five savestates that have one; none lost a
-member.
+simply what EWRAM held, because **the game sets up a party behind its own
+title screen**, and the read was faithful to it. Stale rather than invented
+-- but the -1 rule is there to stop exactly that.
+
+The first fix was wrong, and wrong in a way worth recording because the
+mistake was method and not arithmetic. `challenge_mode.h` describes its
+field and battle context words as "nonzero on the field" and "nonzero in
+battle", so they were used as the test on the strength of that comment,
+with a confident code comment asserting they were both zero on the title.
+**Nobody measured it.** They are not:
+
+| | field `0x0300006C` | battle `0x03000024` | joined | map number `0x428` |
+|---|---|---|---|---|
+| title screen | `0x02030000` | 0 | **0x30** | **0** |
+| in-game menu (`tla.state2`) | `0x02030000` | 0 | 0x70 | **2** |
+
+The field word is identical on both, so the gate could never fire and the
+device went on showing the party exactly as before. The joined flags are no
+better: 0x30 at the title is Felix and Jenna, so "somebody is joined" is
+true in both.
+
+**The map number is the one that separates them**, 0 against 2, and each
+game already reads its own (The Lost Age EWRAM `0x428`, The Broken Seal
+`0x408`) for the map panel -- so the test costs no address and no new table.
+It is passed into `party_status::read` as the caller's own answer and the
+shared file stays game-agnostic.
+
+The second lesson is cheaper than the first: **a cold boot with no savestate
+reproduces the title screen on the desktop in one command**, and it publishes
+the same `hp78/78 pp44/44` the Thor did. That is where this should have been
+checked before an APK was built, and it is now in `work/tmp/title-screen.sh`.
+
+Verified both ways: a cold boot publishes no party at all, and all five
+savestates that have one still read every member.
 
 This is the second time the device has found something the panel's own
 picture could not (`2026-12-01-tbs-map-panel.md` §6 was the first, a log
