@@ -16,10 +16,9 @@
 // every other screen -- a town, a dungeon, a battle, a menu -- with the party
 // on it, which is still something the GBA cannot do.
 //
-// The scale is 5 rather than The Lost Age's 2: 240x160 at 5x is 1200x800
-// against the Thor's 1240x1080, so the panel's own scale up to the screen is
-// 1.03x and the pixels stay very nearly square. At 2x it would be 480x320 and
-// the panel would be doing all the magnifying.
+// The scale comes out at 5 against The Lost Age's 2, from the same shared
+// rule (gsr::map_panel::panel_scale): neither game writes a number down, they
+// both ask for the largest whole scale that fits the bottom screen.
 
 #include <cstddef>
 #include <cstdint>
@@ -40,8 +39,13 @@ using gsr::map_panel::Marker;
 
 constexpr int kMapW = tbs_flat_map::kWidth;    // 240
 constexpr int kMapH = tbs_flat_map::kHeight;   // 160
-constexpr int kScale = 5;
-constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;   // 1200x800
+// The same shared rule The Lost Age uses: 5 here, so 1200x800 of 1240x1080.
+constexpr int kScale = gsr::map_panel::panel_scale(kMapW, kMapH);
+constexpr int kPanelW = kMapW * kScale, kPanelH = kMapH * kScale;
+static_assert(kScale == 5 && kPanelW == 1200 && kPanelH == 800,
+              "The Broken Seal's panel has changed size; ThorPanelBridge reads "
+              "it from the engine, but the dumps this was verified against are "
+              "5x.");
 
 // ---------------------------------------------------------------------------
 // Where the party is, in map pixels: from its live world position, projected.
