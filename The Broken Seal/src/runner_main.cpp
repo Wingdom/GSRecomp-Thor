@@ -7932,14 +7932,52 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     const std::shared_ptr<const gsr::GpuFieldCapture> last_scene = g_history.count()
         ? std::dynamic_pointer_cast<const gsr::GpuFieldCapture>(g_history.back(0).scene)
         : nullptr;
-    const bool held = ppu && g_history.count() &&
+    // There is a picture worth showing again: one exists, it predates nothing
+    // (a state load clears the ring), and it is this frame's size.
+    const bool can_hold = ppu && g_history.count() &&
         (!g_history.back(0).rgb.empty() || (last_scene && g_history.back(0).gpu_drawn)) &&
         runtime_current_frame() >= g_history.back(0).guest_frame &&
-        g_history.back(0).width == width && g_history.back(0).height == height &&
+        g_history.back(0).width == width && g_history.back(0).height == height;
+    // The battle-heap test belongs to the spell cases alone: it is what says
+    // a battle is running, and the two spell predicates are meaningless
+    // outside one.
+    const bool spell_hold = can_hold &&
         bus_read_u32(gsr::battle_speed::kBattleHeapSlot) != 0u &&
         (gbarecomp::spell_setup_torn_frame(*ppu) ||
          battle_spell_position_pending(*ppu));
-    const bool held_on_card = held && last_scene && g_history.back(0).gpu_drawn &&
+    // The bottom screen's map is summoned with R, the button the game itself
+    // uses, so the game still opens its own map screen -- and there is
+    // nothing under that screen to reveal (measured: hiding BG1 leaves
+    // 38 400 of 38 400 pixels of backdrop, the same as The Lost Age, and the
+    // field's video memory is overwritten besides;
+    // thor/notes/2026-12-01-status-panel.md). So the top screen keeps the
+    // last field picture for as long as the map is up. The Lost Age does the
+    // same, on the same path, and already did it for Retreat's native map.
+    //
+    // A sustained hold needs no store of its own: record() copies the picture
+    // we hand it into the ring, so the held frame becomes the next frame's
+    // back(0) and the field picture carries itself forward.
+    //
+    // **It must not go to the card.** The card redraws a held frame from the
+    // last scene snapshot it captured, which works for the spell frames
+    // because those are still field scenes it can read. It does not survive
+    // the map screen: the map takes the video memory the snapshot reads, and
+    // the card then reports a successful draw of a BLACK frame -- measured on
+    // The Lost Age, held_on_card=1 drawn=1 gpu_drawn=1 against a black top
+    // screen. So the map hold takes the CPU copy, which is a picture and
+    // cannot go stale, and it only engages when there IS one: otherwise the
+    // hold stands aside and the game's own map shows as it always did. That
+    // also keeps it clear of this function's magenta-on-refusal branches,
+    // which a requested copy-back with nothing painted would reach.
+    // The picture it shows is the one the panel keeps from the console's own
+    // latched framebuffer (map_panel.h TopKeep), not the ring's last frame
+    // and not `rgb`: around the transition the ring holds the field
+    // renderer's refusal, and `rgb` is an output buffer nobody fills while
+    // the card is drawing. Both were tried; both gave a black top screen.
+    const bool map_hold = tbs_map_panel::hold_top_frame() &&
+        gsr::map_panel::have_top_keep(int(width), int(height));
+    const bool held = spell_hold || map_hold;
+    const bool held_on_card = spell_hold && last_scene && g_history.back(0).gpu_drawn &&
         gpu_field_enabled();
     // A torn spell picture is an explicit synchronous boundary. So is the
     // Quality of Life menu when the picture is copied back (the queued copy
@@ -7963,6 +8001,9 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     }
     if (held && held_on_card && frame.gpu_drawn) {
         frame.held_frame = true;
+    } else if (map_hold && gsr::map_panel::paint_top(rgb, int(width), int(height))) {
+        frame.held_frame = true;
+        drawn = true;
     } else if (held && !g_history.back(0).rgb.empty()) {
         const auto& last = g_history.back(0);
         std::copy(last.rgb.begin(), last.rgb.end(), rgb);
@@ -7970,6 +8011,24 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
         frame.rgb.clear();
         frame.held_frame = true;
         drawn = true;
+    }
+    // One line the first time the map hold takes a frame, naming how that
+    // frame reached the screen and whether the kept picture is a picture at
+    // all. The Lost Age prints the same line from the same place: when the
+    // top screen comes out wrong on the device this is the only thing that
+    // can say which path was taken, and kept_mean is what tells a real field
+    // picture (140 measured) from the flat frame a refusal paints (0).
+    if (map_hold) {
+        static bool said = false;
+        if (!said) {
+            said = true;
+            std::fprintf(stderr,
+                "[map-hold] first held frame: held=%d held_on_card=%d "
+                "direct=%d kept=%d kept_mean=%d\n",
+                int(held), int(held_on_card), int(direct),
+                int(gsr::map_panel::have_top_keep(int(width), int(height))),
+                gsr::map_panel::top_keep_mean());
+        }
     }
     const bool battle = frame.battle_2x;
     const bool card_drawn = frame.gpu_drawn;  // red save files done on the card

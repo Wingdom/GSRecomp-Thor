@@ -1602,7 +1602,7 @@ void draw_game_page() {
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];
         if (std::strcmp(s.key, walk_through_walls::kOptionKey) == 0) continue;
-        bool on = game_option_get(s.key, 0) != 0;
+        bool on = game_option_get(s.key, s.fallback) != 0;
         if (setting_checkbox(s.label, &on)) game_option_set(s.key, on ? 1 : 0);
         caption(s.caption);
     }
@@ -1773,7 +1773,7 @@ void draw_cheats_page(ConfigUiState* st) {
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];
         if (std::strcmp(s.key, walk_through_walls::kOptionKey) != 0) continue;
-        bool on = cheat_option_get(s.key, 0) != 0;
+        bool on = cheat_option_get(s.key, s.fallback) != 0;
         if (setting_checkbox(s.label, &on)) game_option_set(s.key, on ? 1 : 0);
         caption(s.caption);
     }

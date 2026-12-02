@@ -508,6 +508,12 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // is the only reason the panel exists. The variable still wins when set.
     {tbs_map_panel::kDumpSwitchLabel, tbs_map_panel::kDumpSwitchCaption,
      tbs_map_panel::kDumpOptionKey},
+    // The bottom screen rests on the party and the map is summoned with R.
+    // This is the top screen's half of that: while the game's own map is up,
+    // keep showing the last picture of the field. On by default -- it is the
+    // chosen arrangement, and the switch is there to feel it both ways.
+    {tbs_map_panel::kHoldSwitchLabel, tbs_map_panel::kHoldSwitchCaption,
+     tbs_map_panel::kHoldOptionKey, 1},
     {gbarecomp::walk_through_walls::kSwitchLabel,
      gbarecomp::walk_through_walls::kSwitchCaption,
      gbarecomp::walk_through_walls::kOptionKey}};

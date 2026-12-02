@@ -12,6 +12,7 @@
 #define GSR_MAP_PANEL_JNI   // this unit emits the JNI entry point
 #include "tla_map_panel.h"
 
+#include "gba_ppu.h"
 #include "frame_history.h"
 #include "gpu_present.h"
 #include "host_overlay.h"
@@ -48,10 +49,45 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
         g_history.back(0).height == height;
     const bool last_on_card = same_size && g_history.back(0).gpu_drawn &&
         g_history.back(0).scene;
-    const bool held_frame = same_size &&
-        (last_on_card || !g_history.back(0).rgb.empty()) && tla_battle_spell_setup_frame();
+    // The bottom screen's map is summoned with R, the button the game itself
+    // uses, so the game still opens its own map screen -- and there is
+    // nothing under that screen to reveal (measured: hiding BG1 leaves
+    // 38 400 of 38 400 pixels of backdrop, and the field's video memory is
+    // overwritten besides; thor/notes/2026-12-01-status-panel.md). So the top
+    // screen keeps the last field picture for as long as the map is up,
+    // exactly as Retreat's native map already does one line below.
+    //
+    // A sustained hold needs no store of its own: record() copies the picture
+    // we hand it into the ring, so the held frame becomes the next frame's
+    // back(0) and the field picture carries itself forward.
+    const bool spell_setup = tla_battle_spell_setup_frame();
+    const bool have_picture = same_size && !g_history.back(0).rgb.empty();
+    // The hold shows the picture the panel keeps (map_panel.h TopKeep), not
+    // the ring's last frame: in a launcher session the ring's last frame
+    // around the transition is the field renderer's own refusal, and holding
+    // that gave a black top screen. It engages only when a kept picture of
+    // this frame's size exists, so the fallback is the game's own map rather
+    // than a blank screen.
+    const bool map_hold = tla_map_panel::hold_top_frame() &&
+        gsr::map_panel::have_top_keep(int(width), int(height));
+    const bool held_frame =
+        (same_size && (last_on_card || have_picture) && spell_setup) || map_hold;
     const bool retreat_hold = tla_retreat_hold_frame();
-    const bool held_on_card = (held_frame || retreat_hold) && last_on_card;
+    // **The map hold must not go to the card.** The card redraws a held frame
+    // from the last scene snapshot it captured, which works for a torn spell
+    // frame and for Retreat because those snapshots are still field scenes
+    // the card can read. It does not survive the map screen: the map takes
+    // the video memory the snapshot reads, and the card then reports a
+    // successful draw of a BLACK frame -- measured, with
+    // held_on_card=1 drawn=1 gpu_drawn=1 and a black top screen, which is
+    // the one outcome this feature exists to avoid. So the map hold paints
+    // the picture the panel kept instead, and because map_hold already
+    // requires have_top_keep() there is always one to paint. If there is
+    // not, the hold does not engage and the game's own map shows as it
+    // always did.
+    const bool held_on_card =
+        ((same_size && (last_on_card || have_picture) && spell_setup) || retreat_hold) &&
+        last_on_card;
     if (held_on_card) {
         frame.scene = g_history.back(0).scene;
         frame.scene_frame = g_history.back(0).scene_frame;
@@ -85,6 +121,9 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     const bool direct = gbarecomp::gpu_present_current() != nullptr;
     if (held_on_card && drawn && frame.gpu_drawn) {
         frame.held_frame = true;
+    } else if (map_hold && gsr::map_panel::paint_top(rgb, int(width), int(height))) {
+        frame.held_frame = true;
+        drawn = true;
     } else if (held_frame && !g_history.back(0).rgb.empty()) {
         const auto& last = g_history.back(0);
         std::copy(last.rgb.begin(), last.rgb.end(), rgb);
@@ -92,6 +131,23 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
         frame.rgb.clear();
         frame.held_frame = true;
         drawn = true;
+    }
+    // One line the first time the map hold takes a frame, naming how that
+    // frame reached the screen. The same shape as the layer work's
+    // "[layers] present:" line, and for the same reason: when the top screen
+    // comes out wrong on the device this is the only thing that can say which
+    // of the two paths was taken.
+    if (map_hold) {
+        static bool said = false;
+        if (!said) {
+            said = true;
+            std::fprintf(stderr,
+                "[map-hold] first held frame: held_frame=%d held_on_card=%d "
+                "direct=%d kept=%d kept_mean=%d\n",
+                int(held_frame), int(held_on_card), int(direct),
+                int(gsr::map_panel::have_top_keep(int(width), int(height))),
+                gsr::map_panel::top_keep_mean());
+        }
     }
     const bool card_drawn = frame.gpu_drawn;  // red save files done on the card
     // The indicator belongs to the delivered picture, not the live guest.
