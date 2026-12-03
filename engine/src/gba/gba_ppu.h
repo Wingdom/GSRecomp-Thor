@@ -329,6 +329,29 @@ public:
                               const uint8_t* oam,
                               const uint8_t* pal) const;
 
+    // GoldenSunRecomp edit (Thor). The frame the VBlank latch captured
+    // (latch_native_scene_state: every row's registers, and VRAM, OAM and
+    // palette before VBlank DMA touched them), drawn again with ONLY the BG
+    // layers in `show_bg` (bit n = BG n) and the sprite priorities in
+    // `show_obj_prio` (bit n = priority n), whatever the player's or the
+    // panel's suppression flags say, and with `pal` in place of the latched
+    // palette (null: the latched one). This is the bottom panel's mirror: the
+    // complement of what the panel hides on the top screen, from exactly the
+    // frame the top screen shows, so a blink, a cursor or a highlight stays
+    // in step with the game.
+    //
+    // Not render_current_lines(): a present can run after the next frame's
+    // first rows have overwritten this frame's records (measured on the
+    // title menu, about one present in twelve), and the mirror must not fail
+    // where the picture above it did not. False with no latched scene, a row
+    // missing from it, or the expanded view.
+    bool render_latched_scene_showing(uint8_t* rgb,
+                                      const uint8_t* pal,
+                                      unsigned show_bg,
+                                      unsigned show_obj_prio) const;
+    const uint8_t* latched_native_oam() const { return latched_native_oam_.data(); }
+    const uint8_t* latched_native_pal() const { return latched_native_pal_.data(); }
+
 private:
     void render_deferred_native_rows();
     void dump_row_state(uint16_t dispcnt);
@@ -649,9 +672,21 @@ bool hide_suppression_env_set();
 // is not a transient. This was once a read-the-environment-once check; the
 // Layers page can turn suppression on mid-session, which such a check cannot
 // see, so it asks the live flags as well.
+// GoldenSunRecomp edit (Thor): suppression that belongs to the BOTTOM PANEL,
+// not to the player. Bit n of g_panel_hide_bg hides BG n and bit n of
+// g_panel_hide_obj_prio hides OBJ priority n, OR'd with the F1 Layers flags
+// above wherever those are consulted. Kept apart so the panel never writes
+// the player's switches and the Layers page never shows the panel's: the
+// game's panel code (shared_game/pregame_panel.h) sets these once per
+// presented frame, only while the same elements are being shown on the
+// bottom screen, and clears them the moment it is not.
+extern "C" unsigned g_panel_hide_bg;
+extern "C" unsigned g_panel_hide_obj_prio;
+
 inline bool hide_suppression_requested() {
     return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
-           g_hide_obj || g_hide_obj_prio != 0u || hide_suppression_env_set();
+           g_hide_obj || g_hide_obj_prio != 0u || g_panel_hide_bg != 0u ||
+           g_panel_hide_obj_prio != 0u || hide_suppression_env_set();
 }
 
 }  // namespace gba

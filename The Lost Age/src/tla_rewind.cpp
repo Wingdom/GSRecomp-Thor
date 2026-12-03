@@ -36,6 +36,9 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     // presented frame whatever the renderer is doing, so the panel does not
     // depend on the opt-in GPU field path.
     tla_map_panel::publish_from_bus();
+    // Whatever this present decided for the pre-game screens takes effect at
+    // its end, on every way out of this function (pregame_panel.h).
+    gsr::pregame::ApplyAtEnd pregame_apply;
     // GSR_VRAM_WATCH research switch (shared_game/vram_watch.h). Installed
     // from here because this is the one place that certainly runs every
     // frame; the engine's function_entry_observer is gated on the ROM SHA-1
