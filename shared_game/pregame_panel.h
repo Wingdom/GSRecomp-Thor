@@ -129,6 +129,12 @@ struct State {
     bool enabled = true;          // F1's switch
     Screen screen = Screen::None; // decided this frame
     bool latched = false;         // the menu latch
+    // The intro and the attract loop: everything before the first title, and
+    // again after a title that ended WITHOUT a START press (it timed out).
+    // Never the menu, New Game's name entry or the game. See update().
+    bool intro = true;
+    std::uint64_t last_start_frame = 0;   // KEYINPUT's START last seen held
+    bool start_seen = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     Screen applied_screen = Screen::None; // what the current masks were for
     std::array<std::uint8_t, kW * kH * 3> mirror{};
@@ -243,11 +249,29 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     st.screen = classify(io, oam, map);
 
     static const bool trace = gbarecomp::env_flag("GSR_PREGAME_TRACE");
+    // Was START held this frame? Read from KEYINPUT itself (pressed = 0), so
+    // it sees the pad, a touch's press and an input replay alike.
+    if ((bus->io().raw()[0x130] & 0x08u) == 0u) {
+        st.last_start_frame = ppu->frame_count();
+        st.start_seen = true;
+    }
+    // The intro, as a state. The title ends it; the title giving way with no
+    // START in the last second means the attract loop (measured: the PRESS
+    // START sprites leave on the first frame of that fade, both games), and
+    // with START it means the menu. The menu latch ends it too, which covers
+    // The Broken Seal with no saves, whose boot goes straight to the menu.
+    if (st.screen == Screen::Title) st.intro = false;
+    if (st.latched) st.intro = false;
+    if (before == Screen::Title && st.screen != Screen::Title)
+        st.intro = !(st.start_seen && ppu->frame_count() - st.last_start_frame <= 60u);
+    if (map != 0u) st.intro = false;
     if (trace)
-        std::fprintf(stderr, "[pregame] frame=%llu map=%u screen=%s dc=0x%04X applied=%u/%u\n",
+        std::fprintf(stderr, "[pregame] frame=%llu map=%u screen=%s intro=%d dc=0x%04X "
+                     "applied=%u/%u\n",
                      static_cast<unsigned long long>(ppu->frame_count()), map,
-                     screen_name(st.screen), io16(io, 0), gba::g_panel_hide_bg,
+                     screen_name(st.screen), int(st.intro), io16(io, 0), gba::g_panel_hide_bg,
                      gba::g_panel_hide_obj_prio);
+
 
     // What the frame being presented was rastered with, and what this frame
     // would hide on the next one.
@@ -268,7 +292,23 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // bottom screen says "press start", so a tap there means nothing. Every
     // other pre-game screen has no touch action yet, and its taps are
     // dropped so none fires later on a screen that has one.
-    if (st.screen == Screen::Title && allowed) {
+    // During the intro (and the attract loop), START skips to the title --
+    // the game's own behaviour, measured in both games -- and a tap on the
+    // bottom screen is the same START. The bottom screen shows only the empty
+    // frame then, so there is nothing to hit-test: any tap. Only while the
+    // panel is up and F1's switch is on, like everything else here.
+    const bool intro_taps = st.screen == Screen::None && st.intro && map == 0u &&
+                            st.enabled && gsr::map_panel::panel_up();
+    if (intro_taps) {
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            gsr::panel_touch::press(gsr::panel_touch::kStart);
+            std::fprintf(stderr, "[touch] intro: tap at panel %d,%d -> START at frame %llu\n",
+                         tap.x, tap.y, static_cast<unsigned long long>(ppu->frame_count()));
+            GSR_PANEL_LOG("touch intro tap -> START");
+            gsr::panel_touch::drop_taps();
+        }
+    } else if (st.screen == Screen::Title && allowed) {
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             gsr::panel_touch::press(gsr::panel_touch::kStart);
