@@ -22,6 +22,11 @@
 #include "../../shared_game/party_status.h"
 #include "../../shared_game/pregame_panel.h"
 
+// The save box's own painter (tla_save_files.cpp), drawn into the bottom
+// screen's mirror while the title menu is down there.
+bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
+                          std::uint32_t width, std::uint32_t height);
+
 namespace tla_map_panel {
 
 // The panel's own names, kept so the F1 Game page and tla_rewind.cpp read the
@@ -152,7 +157,14 @@ inline const gsr::map_panel::Resting* tla_resting(bool running) {
 // One frame's panel, straight from the running machine. Called once per
 // presented frame from tla_rewind.cpp, which is the seam that runs whatever
 // renderer is in use; it needs no screen of its own to be on.
-inline const gsr::pregame::Game kPregame{};
+// The title menu's copyright notice is BG2 rows 116..126 on black, with black
+// from 107 to 115 and from 127 to 131 (measured on the menu with BG0 and the
+// sprites hidden; thor/notes/2026-12-02-title-screens.md). Painted out over
+// 113..129 so the flat-row test reads rows 112 and 130.
+inline bool pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
+    return tla_save_files_paint(rgb, rgb, std::uint32_t(width), std::uint32_t(height));
+}
+inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;
@@ -282,7 +294,12 @@ inline void publish_from_bus() {
     // this the panel shows the party the game sets up behind its own title
     // screen (party_status.h says more). The Broken Seal's line is the same
     // but for its own constant.
-    view.resting = tla_resting(map_number >= tla_flat_map::kFirstPlayableMap);
+    //
+    // And not while the title menu's screens are up, whatever the number
+    // says: mid-Copy it reads 2, the chosen file's own map, because the game
+    // has read that file's header (measured; pregame_panel.h).
+    view.resting = tla_resting(map_number >= tla_flat_map::kFirstPlayableMap &&
+                               !gsr::pregame::in_menu());
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

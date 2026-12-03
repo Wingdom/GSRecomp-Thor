@@ -335,8 +335,9 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // thing that swaps it. The snapshot keeps the SAME SIZE either way, so
 // nativeSize() never changes its answer and Java never re-makes its bitmap.
 //
-// PreGame is the title screen's PRESS START, mirrored from the console
-// (shared_game/pregame_panel.h); it is shown only while the title is up.
+// PreGame is the title screen's PRESS START and the title menu with its save
+// lists, mirrored from the console (shared_game/pregame_panel.h); it is shown
+// only while the game is on one of those screens.
 enum class Content { Resting, Map, PreGame };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
