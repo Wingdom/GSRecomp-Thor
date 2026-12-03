@@ -406,6 +406,15 @@ hidden up top.
 Every item here writes to guest state, so each one can desync. Read-only
 panels cannot.
 
+- [x] **Touch foundation, and tap = START on the title** (2026-12-02). Java
+      sends every touch in panel pixels; `shared_game/panel_touch.h` turns
+      them into taps once a frame; the screen that owns the panel decides
+      what a tap means; actions press the game's own buttons through
+      `keyinput_filter`, which the input recorder sees too. Verified on the
+      Thor (The Broken Seal) and the desktop (both), including taps that must
+      do nothing. **The design and the recipe for the next interaction are
+      `thor/notes/2026-12-02-panel-touch.md`.** Next, in order: a press
+      queue, taps on the title menu's icons, drags.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.
 - [ ] **Tap an item or Psynergy to use it.**

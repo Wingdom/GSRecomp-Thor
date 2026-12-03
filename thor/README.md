@@ -105,6 +105,15 @@ Measurements and method: [thor/notes/](notes/).
   about 1.5 ms a frame at worst. F1 > Game "Title screens on the bottom
   screen". See `notes/2026-12-02-title-screens.md`.
 
+- **Touch on the bottom screen has a foundation, and its first use**: on the
+  title, a tap anywhere on the bottom screen is START, in both games
+  (verified on the Thor for The Broken Seal, on the desktop for both). A
+  touch goes Java → panel pixels → `shared_game/panel_touch.h` (queue, taps)
+  → the screen's own action → the game's own buttons through
+  `keyinput_filter`, so the game, F12's capture and input replays see an
+  ordinary button press. **Read `notes/2026-12-02-panel-touch.md` before
+  adding any touch interaction**: it is the design and the recipe.
+
 Known-wrong or unfinished: items, Psynergy, equipment and Djinn-on-standby are
 still missing from the bottom screen.
 **Djinn on standby is deliberately absent rather than wrong**: `+0x118` counts
@@ -145,6 +154,7 @@ affine overworld, not the flat map).
 |---|---|
 | `shared_game/portrait.h` | the party's faces: The Broken Seal's `0x08015AFC` MTF nibble codec ported host-side, the portrait container and the per-session cache. One copy for both games; its header comment is the format. |
 | `shared_game/map_panel.h` | the composer, the published snapshot, the PNG dump and the JNI entry point. One copy for both games; geometry arrives in a `View`. |
+| `shared_game/panel_touch.h` | bottom-screen touch: the event queue from JNI, tap recognition, synthesised button presses and the `keyinput_filter` link. Its header comment and `notes/2026-12-02-panel-touch.md` are the design. |
 | `shared_game/pregame_panel.h` | the title, title menu and save lists on the bottom screen: detection by construction, the menu latch, the mirror and the panel's own hide mask. Its header comment is the design. |
 | `The Lost Age/src/tla_map_panel.h` | TLA's map source, marker projection and `publish_from_bus()` |
 | `The Lost Age/src/tla_flat_map.h` | upstream's reconstruction of the flat world map from ROM file `0x24`: 512×384 behind a scrolling window. Its header comment documents the tile layout, the palette conversion and the registers. Read it first. |
