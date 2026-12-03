@@ -6,6 +6,7 @@ import android.app.Presentation;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Point;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -16,6 +17,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -252,6 +254,33 @@ public final class ThorPanel extends Application
             root.addView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+            // Touch on the bottom screen, to the engine in PANEL pixels: the
+            // composed snapshot's own coordinates, mapped back through the
+            // ImageView's FIT_CENTER scaling, so the engine hit-tests against
+            // exactly what it drew. The engine decides what a touch means
+            // (shared_game/panel_touch.h); here it is only translated.
+            // The primary pointer only, for now.
+            view.setOnTouchListener((v, e) -> {
+                final int action = e.getActionMasked();
+                if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP
+                        && action != MotionEvent.ACTION_MOVE
+                        && action != MotionEvent.ACTION_CANCEL) return true;
+                int px = -1, py = -1;
+                if (frame != null) {
+                    final Matrix inverse = new Matrix();
+                    if (view.getImageMatrix().invert(inverse)) {
+                        final float[] p = { e.getX(0), e.getY(0) };
+                        inverse.mapPoints(p);
+                        if (p[0] >= 0 && p[1] >= 0 && p[0] < frame.getWidth()
+                                && p[1] < frame.getHeight()) {
+                            px = (int) p[0];
+                            py = (int) p[1];
+                        }
+                    }
+                }
+                ThorPanelBridge.touch(action, px, py);
+                return true;
+            });
             status = new TextView(getContext());
             status.setTextColor(Color.rgb(170, 200, 255));
             status.setTextSize(22);

@@ -622,6 +622,28 @@ inline void compose_pregame_frame(const Paint& p) {
     diamond(p.pw - 1 - in, p.ph / 2, 2 * unit);
 }
 
+// Where compose_pregame() last put the console's picture on the panel, so a
+// touch in panel pixels can be taken back to the console pixel it landed on
+// (shared_game/panel_touch.h, thor/notes/2026-12-02-panel-touch.md §4).
+// Invalid whenever the panel shows anything else.
+struct MirrorGeometry {
+    bool valid = false;
+    int x0 = 0, y0 = 0, scale = 1;               // panel pixel of crop (0,0)
+    int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;   // console pixels
+};
+inline MirrorGeometry& mirror_geometry_state() { static MirrorGeometry g; return g; }
+inline const MirrorGeometry& mirror_geometry() { return mirror_geometry_state(); }
+// Panel pixel -> console pixel. False off the mirrored rectangle.
+inline bool panel_to_console(int px, int py, int* cx, int* cy) {
+    const MirrorGeometry& g = mirror_geometry();
+    if (!g.valid || px < g.x0 || py < g.y0) return false;
+    const int x = (px - g.x0) / g.scale, y = (py - g.y0) / g.scale;
+    if (x >= g.crop_w || y >= g.crop_h) return false;
+    if (cx) *cx = g.crop_x + x;
+    if (cy) *cy = g.crop_y + y;
+    return true;
+}
+
 // The frame, and the mirrored part of the console's picture centred in it.
 //
 // Magnified by a whole number, nearest-sampled like everything else here,
@@ -643,6 +665,7 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
         frame_h = p.ph;
     }
     std::copy(frame.begin(), frame.end(), p.rgb);
+    mirror_geometry_state().valid = false;
     if (v == nullptr || v->mirror == nullptr || v->crop_w <= 0 || v->crop_h <= 0) return;
     const int unit = std::max(1, p.pw / 256);
     const int pad = 8 * unit;
@@ -650,6 +673,8 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
                                            (p.ph - 2 * pad) / kViewH));
     const int w = v->crop_w * scale, h = v->crop_h * scale;
     const int x0 = (p.pw - w) / 2, y0 = (p.ph - h) / 2;
+    mirror_geometry_state() = MirrorGeometry{true, x0, y0, scale, v->crop_x, v->crop_y,
+                                             v->crop_w, v->crop_h};
     if (v->boxed)
         p.frame(x0 - 2 * unit, y0 - 2 * unit, w + 4 * unit, h + 4 * unit,
                 std::max(1, unit / 2), 150, 116, 52);
@@ -918,6 +943,7 @@ inline void publish(const View& v) {
         dump_panel(panel, panel_w, panel_h, v, calls);
         return;
     }
+    if (v.content != Content::PreGame) mirror_geometry_state().valid = false;
     if (v.content == Content::Resting) {
         compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
         publish_snapshot(panel, panel_w, panel_h);
@@ -1005,6 +1031,7 @@ inline unsigned reg(const std::uint8_t* io, unsigned at) {
 #if defined(__ANDROID__) && defined(GSR_MAP_PANEL_JNI)
 #include <jni.h>
 #include <SDL.h>
+#include "panel_touch.h"
 
 // Java binds a `native` method by searching libraries loaded with
 // System.loadLibrary. This engine is a PLUG-IN that the game process
@@ -1055,6 +1082,16 @@ Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeGeneration(
     return snapshot_pixels().empty() ? 0 : jint(snapshot_generation());
 }
 
+// A touch on the bottom screen: MotionEvent's masked action and the point in
+// PANEL pixels, (-1, -1) off the picture. Called on the UI thread; it only
+// queues (shared_game/panel_touch.h, which is the design).
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeTouch(
+        JNIEnv*, jclass, jint action, jint x, jint y) {
+    gsr::map_panel::note_poll();
+    gsr::panel_touch::push(int(action), int(x), int(y));
+}
+
 namespace gsr::map_panel {
 
 // Once, as soon as there is a VM to talk to.
@@ -1075,8 +1112,11 @@ inline void register_bridge() {
         { const_cast<char*>("nativeGeneration"), const_cast<char*>("()I"),
           reinterpret_cast<void*>(
               Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeGeneration) },
+        { const_cast<char*>("nativeTouch"), const_cast<char*>("(III)V"),
+          reinterpret_cast<void*>(
+              Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeTouch) },
     };
-    const jint rc = env->RegisterNatives(cls, methods, 3);
+    const jint rc = env->RegisterNatives(cls, methods, 4);
     env->DeleteLocalRef(cls);
     if (rc != JNI_OK) { env->ExceptionClear(); return; }
     done = true;

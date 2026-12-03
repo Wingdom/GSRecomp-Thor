@@ -1,0 +1,242 @@
+#pragma once
+
+// Touch on the bottom screen, from the Thor's panel to the game. One copy for
+// both games.
+//
+// This is the foundation the project's "full bottom-screen touch" is built
+// on, one step at a time across sessions, so the layers are kept apart and
+// each one says what it is for. thor/notes/2026-12-02-panel-touch.md is the
+// design and the how-to for adding the next interaction; read it first.
+//
+//   1. RAW EVENTS. ThorPanel (Java, display 1) hands every touch to
+//      nativeTouch(action, x, y) on the UI thread, in PANEL pixels -- the
+//      composed snapshot's own coordinates, the same ones compose_*() draw
+//      in, already mapped back through the ImageView's scaling. A touch on
+//      the screen outside the picture arrives as (-1, -1). push() queues it
+//      under a mutex; nothing else runs on the UI thread.
+//   2. GESTURES. pump(), once per presented frame on the emulation thread
+//      (each game's publish_from_bus calls it first), drains the queue and
+//      recognises taps: down then up within kTapMs and kTapSlop panel px.
+//      A tap waits at most kTapFreshMs to be taken; an untaken tap is
+//      dropped, so a touch on a screen with no touch action never fires
+//      later on one that has one.
+//   3. ACTIONS. The screen that owns the bottom panel decides what a tap
+//      means, because only it knows what it drew where: pregame_panel.h's
+//      title turns any tap into START. An action that drives the game does it
+//      by pressing the game's OWN buttons through press(): the game handles
+//      them exactly as if the player had pressed them. No game state is
+//      written and no game code is called.
+//   4. THE BUTTONS. apply() is a keyinput filter, chained into each game's
+//      RunOptions::keyinput_filter by install(). The run loop passes every
+//      host input pump through that chain before the guest sees KEYINPUT and
+//      before the input recorder logs it, so a synthesised press is
+//      indistinguishable from a physical one to the game, to F12's capture
+//      and to an input replay. It is applied FIRST in the chain, so a host
+//      menu that swallows keys (the Quality of Life page, the cheat menu)
+//      swallows a touch's keys too.
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+#include "gba_ppu.h"
+#include "runtime.h"
+#include "runtime_bus_bridge.h"   // gbarecomp::active_ppu
+
+namespace gsr::panel_touch {
+
+// MotionEvent's masked actions, as Java sends them.
+inline constexpr int kDown = 0, kUp = 1, kMove = 2, kCancel = 3;
+
+// GBA KEYINPUT bits (pressed = 0 in the register; these are the masks).
+inline constexpr std::uint16_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2,
+                               kStart = 1u << 3, kRight = 1u << 4, kLeft = 1u << 5,
+                               kUpKey = 1u << 6, kDownKey = 1u << 7, kR = 1u << 8,
+                               kL = 1u << 9;
+
+// A tap: down and up within this long, without moving further than this
+// (panel pixels; the panel is ~1024-1200 px across a 1240 px screen, so this
+// is about a fingertip).
+inline constexpr long long kTapMs = 600;
+inline constexpr int kTapSlop = 48;
+// An untaken tap is forgotten after this long.
+inline constexpr long long kTapFreshMs = 250;
+// How long a synthesised press is held, in guest frames. The games poll the
+// pad once a frame and act on the press edge; six frames is what the
+// scripted traces used and is well under any auto-repeat.
+inline constexpr int kPressFrames = 6;
+
+inline long long now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+struct Event {
+    int action = kCancel;
+    int x = -1, y = -1;     // panel pixels; -1 off the picture
+    long long ms = 0;
+};
+struct Tap {
+    int x = -1, y = -1;     // where the finger went DOWN, panel pixels
+    long long ms = 0;       // when it lifted
+};
+
+struct State {
+    std::mutex lock;                 // guards `queue` only
+    std::vector<Event> queue;
+    // Emulation thread only from here.
+    bool down = false;
+    Event first;                     // the down that started this touch
+    bool moved_far = false;
+    std::vector<Tap> taps;
+    std::uint16_t pressed = 0;       // synthesised buttons
+    std::uint64_t until_frame = 0;   // held while frame_count() < this
+    unsigned long long taps_seen = 0, presses = 0;
+};
+inline State& state() { static State s; return s; }
+
+// 1. Any thread (JNI's nativeTouch). Cheap: one lock, one push.
+inline void push(int action, int x, int y) {
+    State& s = state();
+    std::lock_guard<std::mutex> held(s.lock);
+    if (s.queue.size() > 256) s.queue.erase(s.queue.begin());   // never grows unbounded
+    s.queue.push_back(Event{action, x, y, now_ms()});
+}
+
+inline std::uint64_t frame_now() {
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    return ppu ? ppu->frame_count() : 0;
+}
+
+// The desktop has no bottom screen to touch.
+// GSR_PANEL_TAP_AT=<frame>[@<x>:<y>][,...] pushes a tap at panel pixel (x, y)
+// -- the middle of a 1024x768 panel when no point is given -- when the guest
+// reaches each frame, so the whole chain below the JNI call can be measured
+// from a script.
+inline void desktop_taps(std::uint64_t frame) {
+#if !defined(__ANDROID__)
+    struct At { std::uint64_t frame; int x, y; };
+    static const std::vector<At> at = [] {
+        std::vector<At> v;
+        const char* e = std::getenv("GSR_PANEL_TAP_AT");
+        for (const char* c = e; c && *c;) {
+            char* end = nullptr;
+            const unsigned long long f = std::strtoull(c, &end, 10);
+            if (end == c) break;
+            At a{f, 512, 384};
+            if (*end == '@') {
+                a.x = int(std::strtol(end + 1, &end, 10));
+                if (*end == ':') a.y = int(std::strtol(end + 1, &end, 10));
+            }
+            v.push_back(a);
+            c = *end == ',' ? end + 1 : end;
+        }
+        return v;
+    }();
+    static std::size_t next = 0;
+    while (next < at.size() && frame >= at[next].frame) {
+        std::fprintf(stderr, "[touch] desktop tap at frame %llu, panel %d,%d\n",
+                     static_cast<unsigned long long>(frame), at[next].x, at[next].y);
+        push(kDown, at[next].x, at[next].y);
+        push(kUp, at[next].x, at[next].y);
+        ++next;
+    }
+#else
+    (void)frame;
+#endif
+}
+
+// 2. Emulation thread, once per presented frame, before anything asks for a
+// tap. Drains the queue into gestures.
+inline void pump() {
+    State& s = state();
+    desktop_taps(frame_now());
+    std::vector<Event> events;
+    {
+        std::lock_guard<std::mutex> held(s.lock);
+        events.swap(s.queue);
+    }
+    for (const Event& e : events) {
+        switch (e.action) {
+        case kDown:
+            s.down = true;
+            s.first = e;
+            s.moved_far = false;
+            break;
+        case kMove:
+            if (s.down && (std::abs(e.x - s.first.x) > kTapSlop ||
+                           std::abs(e.y - s.first.y) > kTapSlop))
+                s.moved_far = true;
+            break;
+        case kUp:
+            if (s.down && !s.moved_far && e.ms - s.first.ms <= kTapMs &&
+                std::abs(e.x - s.first.x) <= kTapSlop &&
+                std::abs(e.y - s.first.y) <= kTapSlop) {
+                s.taps.push_back(Tap{s.first.x, s.first.y, e.ms});
+                ++s.taps_seen;
+            }
+            s.down = false;
+            break;
+        default:
+            s.down = false;
+            break;
+        }
+    }
+    const long long now = now_ms();
+    s.taps.erase(std::remove_if(s.taps.begin(), s.taps.end(),
+                                [&](const Tap& t) { return now - t.ms > kTapFreshMs; }),
+                 s.taps.end());
+}
+
+// 3. The oldest waiting tap, if any. Taking it removes it.
+inline bool take_tap(Tap* out) {
+    State& s = state();
+    if (s.taps.empty()) return false;
+    if (out) *out = s.taps.front();
+    s.taps.erase(s.taps.begin());
+    return true;
+}
+inline void drop_taps() { state().taps.clear(); }
+
+// Press the game's own buttons for `frames` guest frames, starting with the
+// next input pump. A press already held is extended, not doubled.
+inline void press(std::uint16_t buttons, int frames = kPressFrames) {
+    State& s = state();
+    s.pressed = buttons;
+    s.until_frame = frame_now() + std::uint64_t(std::max(1, frames));
+    ++s.presses;
+}
+
+// 4. The keyinput filter body. KEYINPUT is active low: a pressed button's bit
+// is 0. Never releases a button the player is holding.
+inline std::uint16_t apply(std::uint16_t keyinput) {
+    State& s = state();
+    if (s.pressed == 0) return keyinput;
+    if (frame_now() >= s.until_frame) {
+        s.pressed = 0;
+        return keyinput;
+    }
+    return std::uint16_t(keyinput & ~s.pressed);
+}
+
+// Chained into a game's RunOptions. Call AFTER every other installer that
+// sets keyinput_filter, so this runs first and the rest see its keys.
+inline std::uint16_t (*&next_filter())(std::uint16_t) {
+    static std::uint16_t (*next)(std::uint16_t) = nullptr;
+    return next;
+}
+inline std::uint16_t filter(std::uint16_t keyinput) {
+    keyinput = apply(keyinput);
+    return next_filter() ? next_filter()(keyinput) : keyinput;
+}
+inline void install(gbarecomp::RunOptions& options) {
+    next_filter() = options.keyinput_filter;
+    options.keyinput_filter = filter;
+}
+
+}  // namespace gsr::panel_touch

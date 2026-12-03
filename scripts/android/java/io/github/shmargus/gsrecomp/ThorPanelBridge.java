@@ -114,7 +114,27 @@ final class ThorPanelBridge {
     }
     private static long generationFailedAt = -RETRY_MS;
 
+    /**
+     * A touch on the bottom screen: MotionEvent's masked action (0 down, 1 up,
+     * 2 move, 3 cancel) and the point in PANEL pixels -- the snapshot's own
+     * coordinates -- or (-1, -1) off the picture. The engine only queues it;
+     * shared_game/panel_touch.h decides what it means. Dropped silently before
+     * the engine is loaded or by an engine without the call.
+     */
+    static void touch(int action, int x, int y) {
+        final long now = android.os.SystemClock.uptimeMillis();
+        if (now - touchFailedAt < RETRY_MS) return;
+        try {
+            nativeTouch(action, x, y);
+        } catch (UnsatisfiedLinkError notLoadedOrOlder) {
+            touchFailedAt = now;
+        }
+    }
+    private static long touchFailedAt = -RETRY_MS;
+
     private static native int nativeFetch(int[] out);
+
+    private static native void nativeTouch(int action, int x, int y);
 
     /** Generation of the current snapshot, 0 before the first. */
     private static native int nativeGeneration();
