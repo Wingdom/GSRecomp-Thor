@@ -3,7 +3,8 @@
 The owner wants **full bottom-screen touch input** by the end of the project,
 built across several sessions. This session laid the foundation and shipped
 the first interaction: **on the title screen, a tap anywhere on the bottom
-screen is START**, in both games. Verified on the desktop and on the Thor (§5).
+screen is START**, in both games, and the same day a tap became the START
+that skips the intro (§5). Verified on the desktop and on the Thor (§6).
 
 Read this note before adding the next interaction. §4 is the recipe.
 
@@ -13,12 +14,12 @@ Read this note before adding the next interaction. §4 is the recipe.
 |---|---|---|
 | title, PRESS START on the bottom screen | **START** | PRESS START is what the bottom screen shows |
 | title, panel not up or F1's switch off | nothing | the bottom screen does not say "press start" |
-| **the intro, and the attract loop's replay of it** (bottom screen: the empty frame) | **START**, which skips to the title where the game allows it | the game's own skip, added the same day at the owner's request (§6) |
+| **the intro, and the attract loop's replay of it** (bottom screen: the empty frame) | **START**, which skips to the title where the game allows it | the game's own skip, added the same day at the owner's request (§5) |
 | every other screen, **New Game's name entry included** | nothing, and the tap is dropped | no action defined yet; START in name entry would confirm the name |
 
 A dropped tap never fires later. A tap made during the intro does not become
 START when PRESS START appears a moment afterwards; that was measured, not
-assumed (§5).
+assumed (§6).
 
 ## 2. The design: four layers, each with one job
 
@@ -96,7 +97,7 @@ game's auto-repeat. `kPressFrames` is the constant.
 
 The panel's window is `FLAG_NOT_FOCUSABLE`. A tap on display 1 therefore does
 not move input focus away from the game on display 0, and the controller
-keeps driving the game after a tap. Checked on the Thor (§5).
+keeps driving the game after a tap. Checked on the Thor (§6).
 
 ## 3. Testing
 
@@ -161,7 +162,7 @@ which this does not use. Use the display id `dumpsys display` gives the
   Djinn and party reordering in Tier 4.
 - Long press and multi-touch: only the primary pointer is forwarded today.
 
-## 6. The intro skip (added the same day)
+## 5. The intro skip (added the same day)
 
 During the intro, a real START skips to the title, so a tap does the same.
 Measured first, with START replayed at different frames:
@@ -194,7 +195,7 @@ press and an input replay alike. Taps act only while that flag is set, the
 screen is neither title nor menu, the map number is 0, the panel is up and
 F1's switch is on.
 
-## 5. Verification
+## 6. Verification
 
 **Desktop**, launcher conditions, cold boots with no replayed input:
 
