@@ -30,6 +30,7 @@
 #include "view_config.h"
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
+#include "../../shared_game/panel_touch.h"
 #include "../../shared_game/battle_retarget.h"
 #include "host_config_ui.h"
 #include "../../shared_game/autosave.h"
@@ -178,6 +179,10 @@ int main(int argc, char** argv) {
     tla_install_save_files(options);
     tla_install_radial_psynergy(options);
     tla_install_new_game(options);
+    // Bottom-screen touch presses the game's own buttons, first in the
+    // keyinput chain so every host menu above still sees (and can swallow)
+    // them. Installed after every other keyinput_filter (panel_touch.h).
+    gsr::panel_touch::install(options);
     {
         namespace field = gsr::field_character;
         static const field::Game walking_character{

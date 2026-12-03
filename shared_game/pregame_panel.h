@@ -79,6 +79,7 @@
 #include "gba_ppu.h"
 #include "game_options.h"
 #include "map_panel.h"
+#include "panel_touch.h"
 #include "runtime_bus_bridge.h"
 
 namespace gsr::pregame {
@@ -228,6 +229,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
     st.next_bg = st.next_obj = 0;
+    // The bottom screen's touches, turned into taps once a frame
+    // (panel_touch.h). Before anything below can return early.
+    gsr::panel_touch::pump();
     // The frame the top screen is showing, as the VBlank latch captured it:
     // its first row's registers and its OAM. The live bus can already be
     // part-way into the next frame by the time this runs.
@@ -255,6 +259,34 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
     if (allowed && st.screen == Screen::Menu) { want_bg = kMenuBg; want_obj = kMenuObj; }
     const unsigned show_bg = want_bg | applied_bg, show_obj = want_obj | applied_obj;
+
+    // Touch. On the title, a tap anywhere on the bottom screen is START --
+    // the button PRESS START asks for, pressed through the game's own pad
+    // (panel_touch.h press()), so the game handles it exactly as a real
+    // press. Only while PRESS START is actually on the bottom screen
+    // (`allowed`): with the panel down or F1's switch off, nothing on the
+    // bottom screen says "press start", so a tap there means nothing. Every
+    // other pre-game screen has no touch action yet, and its taps are
+    // dropped so none fires later on a screen that has one.
+    if (st.screen == Screen::Title && allowed) {
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            gsr::panel_touch::press(gsr::panel_touch::kStart);
+            // Where it landed, for the log: the console pixel when it was on
+            // the mirrored PRESS START, which proves the geometry the next
+            // interactions will hit-test with (panel_touch.h).
+            int cx = -1, cy = -1;
+            gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            std::fprintf(stderr, "[touch] title: tap at panel %d,%d (console %d,%d) -> "
+                         "START at frame %llu\n", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(ppu->frame_count()));
+            GSR_PANEL_LOG("touch title tap panel=%d,%d console=%d,%d -> START", tap.x, tap.y,
+                          cx, cy);
+            gsr::panel_touch::drop_taps();
+        }
+    } else {
+        gsr::panel_touch::drop_taps();
+    }
 
     if (st.screen != before) {
         std::fprintf(stderr, "[pregame] %s -> %s (map %u, panel %s)\n", screen_name(before),

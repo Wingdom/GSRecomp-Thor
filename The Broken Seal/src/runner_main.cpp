@@ -9161,6 +9161,10 @@ int main(int argc, char** argv) {
     options.swi_override = golden_sun_swi_override;
     options.conditional_branch_override = golden_sun_conditional_branch;
     options.keyinput_filter = cheat_menu_keyinput_filter;
+    // Bottom-screen touch presses the game's own buttons, first in the
+    // keyinput chain so the cheat menu still sees (and can swallow) them
+    // (shared_game/panel_touch.h). Nothing below sets keyinput_filter again.
+    gsr::panel_touch::install(options);
     options.paused_overlay = cheat_menu_paint;
     options.save_extension_bytes = gsr::save_files::tbs::kExtensionBytes;
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
