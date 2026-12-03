@@ -114,6 +114,8 @@ inline std::uint64_t frame_now() {
     return ppu ? ppu->frame_count() : 0;
 }
 
+inline void press(std::uint16_t buttons, int frames = kPressFrames);
+
 // The desktop has no bottom screen to touch.
 // GSR_PANEL_TAP_AT=<frame>[@<x>:<y>][,...] pushes a tap at panel pixel (x, y)
 // -- the middle of a 1024x768 panel when no point is given -- when the guest
@@ -139,6 +141,40 @@ inline void desktop_taps(std::uint64_t frame) {
         }
         return v;
     }();
+    // GSR_PANEL_PAD_AT=<frame>:<keys>[,...] (keys from A B S U D L R) presses
+    // those buttons through press(), the filter chain a real pad goes
+    // through. GBARECOMP_INPUT_REPLAY writes KEYINPUT past that chain, so the
+    // recomp's own screens that read keys in a filter (New Game's questions)
+    // can only be driven by button from a script this way.
+    struct Pad { std::uint64_t frame; std::uint16_t keys; };
+    static const std::vector<Pad> pad = [] {
+        std::vector<Pad> v;
+        const char* e = std::getenv("GSR_PANEL_PAD_AT");
+        for (const char* c = e; c && *c;) {
+            char* end = nullptr;
+            const unsigned long long f = std::strtoull(c, &end, 10);
+            if (end == c || *end != ':') break;
+            Pad p{f, 0};
+            for (++end; *end && *end != ','; ++end) {
+                switch (*end) {
+                case 'A': p.keys |= kA; break;      case 'B': p.keys |= kB; break;
+                case 'S': p.keys |= kStart; break;  case 'U': p.keys |= kUpKey; break;
+                case 'D': p.keys |= kDownKey; break; case 'L': p.keys |= kLeft; break;
+                case 'R': p.keys |= kRight; break;  default: break;
+                }
+            }
+            v.push_back(p);
+            c = *end == ',' ? end + 1 : end;
+        }
+        return v;
+    }();
+    static std::size_t next_pad = 0;
+    while (next_pad < pad.size() && frame >= pad[next_pad].frame) {
+        std::fprintf(stderr, "[touch] desktop pad 0x%03X at frame %llu\n", unsigned(pad[next_pad].keys),
+                     static_cast<unsigned long long>(frame));
+        press(pad[next_pad].keys);
+        ++next_pad;
+    }
     static std::size_t next = 0;
     while (next < at.size() && frame >= at[next].frame) {
         std::fprintf(stderr, "[touch] desktop tap at frame %llu, panel %d,%d\n",
@@ -206,7 +242,7 @@ inline void drop_taps() { state().taps.clear(); }
 
 // Press the game's own buttons for `frames` guest frames, starting with the
 // next input pump. A press already held is extended, not doubled.
-inline void press(std::uint16_t buttons, int frames = kPressFrames) {
+inline void press(std::uint16_t buttons, int frames) {
     State& s = state();
     s.pressed = buttons;
     s.until_frame = frame_now() + std::uint64_t(std::max(1, frames));

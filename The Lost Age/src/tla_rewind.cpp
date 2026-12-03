@@ -182,7 +182,10 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     // screen's mirror while the menu is down there (pregame_panel.h).
     if (!gsr::pregame::menu_hidden_on_top())
         drawn = tla_save_files_paint(layer, card_drawn ? nullptr : rgb, width, height) || drawn;
-    drawn = tla_new_game_paint(layer, width, height) || drawn;
+    // New Game's questions likewise: on the bottom screen while they are
+    // shown there (pregame_panel.h), and then left out of this one.
+    if (!gsr::pregame::flow_hidden_on_top())
+        drawn = tla_new_game_paint(layer, width, height) || drawn;
     g_history.record(direct ? nullptr : rgb, width, height, std::move(frame));
 
     std::string unpacker_note;

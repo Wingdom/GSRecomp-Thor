@@ -131,6 +131,10 @@ std::uint16_t g_hard_prompt_held = 0;
 bool g_skip_opening_pending = false;        // "Skip Prologue & Sol Sanctum" chosen
 // Frame the highlighted row was entered: its help text waits, then scrolls.
 unsigned long long g_check_row_since = 0;
+// A tap on the bottom screen (pregame_panel.h): A on row g_tap_at, or B, for
+// the key handler's next turn, which hands it to the flow with the buttons'.
+std::uint16_t g_tap_down = 0;
+int g_tap_at = -1;
 
 // The naming loop (FACTS.md "New Game onboarding").
 //   - The title overlay names heroes 0..r5-1 by calling 0x08020BD8(index)
@@ -185,6 +189,8 @@ void prompt_open(bool names) {
     else g_flow.open(flow_options());
     g_hard_prompt_open = true;
     g_hard_prompt_held = 0x3FFu;
+    g_tap_down = 0;
+    g_tap_at = -1;
     g_check_row_since = runtime_current_frame();
     if (!names) g_skip_opening_pending = false;
 }
@@ -199,6 +205,7 @@ void prompt_finish() {
     namespace rp = gsr::random_psynergy::tbs;
     namespace rw = gsr::random_weapons::tbs;
     const ng::Result& r = g_flow.result();
+    std::fprintf(stderr, "[new-game] result: %s\n", ng::describe(r).c_str());
     g_hard_prompt_open = false;
     g_cheat_menu_swallow = true;
     using namespace gsr::hard_mode;
@@ -537,8 +544,11 @@ std::uint16_t cheat_menu_keyinput_filter(std::uint16_t keyinput) {
     const std::uint16_t pressed = static_cast<std::uint16_t>(~keyinput & 0x3FFu);
     if (g_hard_prompt_open) {
         const std::uint16_t down =
-            static_cast<std::uint16_t>(pressed & ~g_hard_prompt_held);
+            static_cast<std::uint16_t>((pressed & ~g_hard_prompt_held) | g_tap_down);
         g_hard_prompt_held = pressed;
+        const int at = g_tap_at;
+        g_tap_down = 0;
+        g_tap_at = -1;
         if (down) {
             // The settings screen's sounds (settings_page.h kSoundPc).
             const bool grid = g_flow.stage() == gsr::new_game::Stage::CodeEntry;
@@ -547,10 +557,12 @@ std::uint16_t cheat_menu_keyinput_filter(std::uint16_t keyinput) {
             else if (down & (kKeyA | kKeyStart)) g_menu_sounds.push_back(gsr::custom_battle::kSelectSound);
             else if (move) g_menu_sounds.push_back(gsr::custom_battle::kMoveSound);
             const bool names = g_flow.stage() == gsr::new_game::Stage::Names;
-            g_flow.keys(down);
+            g_flow.keys(down, at);
             if (g_flow.moved()) g_check_row_since = runtime_current_frame();
             if (!g_flow.is_open()) {
                 if (names) {
+                    std::fprintf(stderr, "[new-game] names: %s\n",
+                                 gsr::new_game::describe(g_flow.result()).c_str());
                     g_names = g_flow.result().name_others ? Names::Yes : Names::No;
                     g_hard_prompt_open = false;
                     g_cheat_menu_swallow = true;
@@ -581,7 +593,10 @@ namespace {
 // line at 12. Rows start at 18 (30 with the second line) and are 12 apart.
 // Eight rows plus a gap end by 120. The code's letter grid draws in the same
 // window.
-void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height) {
+// `touch`: the bottom screen's layout, with a Back at the title line's left
+// when B goes somewhere (pregame_panel.h hit-tests it).
+void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height,
+                         bool touch = false) {
     using namespace gsr::cheat_menu;
     namespace rc = gsr::run_code;
     constexpr int kTileX = 1, kTiles = 28;
@@ -665,16 +680,20 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
                 for (int dy = 2; dy < 5; ++dy)
                     for (int dx = 2; dx < 5; ++dx) paint(x + dx, y + dy, ink);
         };
-        centred(view.title, 0);
-        int first = 18;
-        if (!view.subtitle.empty()) {
-            centred(view.subtitle, 12);
-            first = 30;
+        using View = gsr::new_game::View;
+        {
+            int x = inner_x + (kInnerWidth - text_width(view.title)) / 2;
+            if (touch && view.back) {
+                const std::string back = settings_text("Back");
+                draw_text(back, inner_x + View::kLabelX, inner_y + View::kTitleY);
+                x = std::max(x, inner_x + View::kLabelX + text_width(back) + 8);
+            }
+            draw_text(view.title, x, inner_y + View::kTitleY);
         }
-        constexpr int kPitch = 12, kGapY = 4;
+        if (!view.subtitle.empty()) centred(view.subtitle, View::kSubtitleY);
         for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
             const auto& r = view.rows[static_cast<std::size_t>(row)];
-            const int y = inner_y + first + row * kPitch + (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
+            const int y = inner_y + view.row_y(row);
             if (row == view.cursor) draw_text(">", inner_x + kLabelX, y);
             int x = inner_x + kLabelX + 10 + r.indent;
             if (r.box >= 0) {
@@ -690,7 +709,9 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
 namespace gsr_runner {
 void cheat_menu_paint(std::uint8_t* rgb, std::uint32_t width,
                       std::uint32_t height) {
-    if (g_hard_prompt_open) paint_new_game_flow(rgb, width, height);
+    // Not while the questions are on the bottom screen (pregame_panel.h).
+    if (g_hard_prompt_open && !gsr::pregame::flow_hidden_on_top())
+        paint_new_game_flow(rgb, width, height);
 }
 
 // Custom Battle's opponent panel (custom_battle.h): the number of opponents,
@@ -779,3 +800,22 @@ bool battle_spell_position_pending(const gba::GbaPpu& ppu) {
 namespace {
 
 }  // namespace
+
+// New Game's questions on the bottom screen (pregame_panel.h NewGame): the
+// View while open, its painter with the bottom screen's Back, and a tap for
+// the key handler above (A on a row, or B).
+bool tbs_new_game_view(gsr::new_game::View* out) {
+    if (!gsr_runner::g_hard_prompt_open) return false;
+    if (out) *out = g_flow.view();
+    return true;
+}
+void tbs_new_game_paint_bottom(std::uint8_t* rgb, int width, int height) {
+    if (gsr_runner::g_hard_prompt_open)
+        paint_new_game_flow(rgb, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), true);
+}
+bool tbs_new_game_tap(std::uint16_t down, int at) {
+    if (g_tap_down != 0 || !gsr_runner::g_hard_prompt_open) return false;
+    g_tap_down = down;
+    g_tap_at = at;
+    return true;
+}

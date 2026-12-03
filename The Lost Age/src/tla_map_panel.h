@@ -27,6 +27,13 @@
 bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
                           std::uint32_t width, std::uint32_t height);
 
+// New Game's questions on the bottom screen (pregame_panel.h NewGame), from
+// tla_new_game.cpp: the View while open, its painter with the bottom
+// screen's Back, and a tap for the flow's key handler (A on a row, or B).
+bool tla_new_game_view(gsr::new_game::View* out);
+void tla_new_game_paint_bottom(std::uint8_t* rgb, int width, int height);
+bool tla_new_game_tap(std::uint16_t down, int at);
+
 namespace tla_map_panel {
 
 // The panel's own names, kept so the F1 Game page and tla_rewind.cpp read the
@@ -167,8 +174,11 @@ inline bool pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
 // The menu context slot is the one tla_custom_battle.cpp's Yes/No uses; the
 // title menu is the same generic menu (cursor +0x8C, measured).
 inline std::uint32_t pregame_menu_context_slot() { return 0x030000E8u; }
+// New Game's questions (tla_new_game.cpp), on the bottom screen.
+inline const gsr::pregame::NewGame kPregameNewGame{&tla_new_game_view, &tla_new_game_paint_bottom,
+                                                   &tla_new_game_tap};
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
-                                         &pregame_menu_context_slot};
+                                         &pregame_menu_context_slot, &kPregameNewGame};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;

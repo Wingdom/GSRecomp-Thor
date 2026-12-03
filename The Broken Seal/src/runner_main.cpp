@@ -8112,7 +8112,7 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
             ? "CRASH CAUGHT REPORT SAVED" : "BUG REPORT SAVED");
     }
     // The new-game questions, over the running game.
-    const bool question = g_hard_prompt_open;
+    const bool question = g_hard_prompt_open && !gsr::pregame::flow_hidden_on_top();
     if (question) cheat_menu_paint(layer, width, height);
     if (direct) g_overlay_layer.finish();
     return drawn || battle || hp_bar || panel.open || files || travel || radial || notice || question;
