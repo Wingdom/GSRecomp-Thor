@@ -69,8 +69,10 @@
 //     a frame that cannot read the bus at all hides nothing on the next one.
 //     A layer stuck hidden is a far worse bug than a missing feature.
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -110,7 +112,26 @@ struct Game {
     // The host painters that belong to the moved menu (the save box), drawn
     // into a 240x160 RGB picture. Null when there are none.
     bool (*paint_overlays)(std::uint8_t* rgb, int width, int height) = nullptr;
+    // The IWRAM slot that points at the game's menu context: the title menu
+    // is the game's generic menu, the same context the custom battle's Yes/No
+    // uses (tla_custom_battle.cpp, custom_battle_tbs.cpp). A function, so a
+    // revision's mapping (gs::ram) is asked when it is first needed. Null: no
+    // title-menu taps.
+    std::uint32_t (*menu_context_slot)() = nullptr;
 };
+
+// Inside that context, measured on the title menu in both games
+// (thor/notes/2026-12-03-title-menu-touch.md): the cursor and the option count
+// as halfwords. Left and Right move the cursor and wrap at both ends.
+inline constexpr std::uint32_t kMenuCursor = 0x8Cu, kMenuCount = 0x8Eu;
+inline constexpr int kMaxOptions = 8;
+// After any A (the pad's, a replay's or a tap's), taps on the menu wait this
+// many frames: the game takes up to 3 frames to clear the icons after an A,
+// and a tap then must not become a second A.
+inline constexpr int kMenuAfterA = 30;
+// A walk to a tapped option that has not reached it in this many frames is
+// abandoned without an A (each step is 8 frames; the longest walk is 3).
+inline constexpr int kWalkFrames = 120;
 
 constexpr int kW = gsr::map_panel::kViewW, kH = gsr::map_panel::kViewH;
 
@@ -135,6 +156,12 @@ struct State {
     bool intro = true;
     std::uint64_t last_start_frame = 0;   // KEYINPUT's START last seen held
     bool start_seen = false;
+    std::uint64_t last_a_frame = 0;       // KEYINPUT's A last seen held
+    bool a_seen = false;
+    // The title menu's walk to a tapped option: Left/Right, one press at a
+    // time with the cursor re-read before each, then A. -1: no walk.
+    int walk_target = -1, walk_steps = 0;
+    std::uint64_t walk_since = 0;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     Screen applied_screen = Screen::None; // what the current masks were for
     std::array<std::uint8_t, kW * kH * 3> mirror{};
@@ -223,6 +250,85 @@ inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned
     return st.latched ? Screen::Menu : Screen::None;
 }
 
+// The title menu as the game has it this frame: the cursor and the option
+// count from the menu context in RAM, and each option's icon from the
+// latched OAM. The menu draws exactly one icon per option, left to right in
+// option order, with the highlighted one an affine sprite at double size
+// (measured, both games). False unless RAM and screen agree on all of it:
+// the count is the number of icons, and the one highlighted icon is the
+// cursor's. That also rejects a context pointer left over from another menu.
+struct MenuRow {
+    int n = 0, cursor = -1;
+    int x[kMaxOptions]{}, y[kMaxOptions]{};   // icon centres, console pixels
+    int half = 16;                            // half the icons' spacing
+};
+inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, MenuRow* out) {
+    if (g.menu_context_slot == nullptr || bus == nullptr) return false;
+    const std::uint32_t slot = g.menu_context_slot();
+    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
+    // Straight from the arrays: no bus side effects.
+    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if (ctx < 0x02000000u || ctx + kMenuCount + 2u > 0x02040000u) return false;
+    const std::uint8_t* ew = bus->ewram_ptr() + (ctx - 0x02000000u);
+    const int cursor = ew[kMenuCursor] | (ew[kMenuCursor + 1] << 8);
+    const int n = ew[kMenuCount] | (ew[kMenuCount + 1] << 8);
+    if (n < 1 || n > kMaxOptions || cursor >= n) return false;
+
+    static constexpr int kWH[3][4][2] = {
+        {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
+        {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
+        {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
+    struct Icon { int x, y; bool lit; };
+    Icon icon[kMaxOptions];
+    int k = 0;
+    for (int i = 0; i < 128; ++i) {
+        const std::uint8_t* e = oam + i * 8;
+        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8);
+        if (!(a0 & 0x100u) && (a0 & 0x200u)) continue;       // disabled
+        const unsigned shape = (a0 >> 14) & 3u;
+        if (shape == 3u) continue;
+        const int y = int(a0 & 0xFFu), x = int(a1 & 0x1FFu);
+        if (y >= kH || x >= kW) continue;                     // parked
+        const bool twice = (a0 & 0x300u) == 0x300u;           // affine, double size
+        const int w = kWH[shape][(a1 >> 14) & 3u][0] * (twice ? 2 : 1);
+        const int h = kWH[shape][(a1 >> 14) & 3u][1] * (twice ? 2 : 1);
+        if (k == n) return false;                             // more sprites than options
+        icon[k++] = Icon{x + w / 2, y + h / 2, (a0 & 0x100u) != 0u};
+    }
+    if (k != n) return false;
+    std::sort(icon, icon + n, [](const Icon& a, const Icon& b) { return a.x < b.x; });
+    int lit = -1;
+    for (int i = 0; i < n; ++i)
+        if (icon[i].lit) {
+            if (lit >= 0) return false;
+            lit = i;
+        }
+    if (lit != cursor) return false;
+    MenuRow r;
+    r.n = n;
+    r.cursor = cursor;
+    for (int i = 0; i < n; ++i) {
+        r.x[i] = icon[i].x;
+        r.y[i] = icon[i].y;
+        if (i > 0) r.half = std::min(r.half, (icon[i].x - icon[i - 1].x) / 2);
+    }
+    if (r.half < 4) return false;
+    *out = r;
+    return true;
+}
+
+// The option under console pixel (cx, cy): its icon's column, split halfway
+// to each neighbour, and 20 rows either side of the icon's centre (the
+// highlighted icon is drawn larger and bobs). -1 between or beside them,
+// which includes the label box.
+inline int hit_option(const MenuRow& r, int cx, int cy) {
+    for (int i = 0; i < r.n; ++i)
+        if (cx >= r.x[i] - r.half && cx < r.x[i] + r.half && std::abs(cy - r.y[i]) <= 20)
+            return i;
+    return -1;
+}
+
 inline std::uint32_t fnv(const std::uint8_t* p, std::size_t n, std::uint32_t h) {
     for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 16777619u;
     return h;
@@ -254,6 +360,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if ((bus->io().raw()[0x130] & 0x08u) == 0u) {
         st.last_start_frame = ppu->frame_count();
         st.start_seen = true;
+    }
+    if ((bus->io().raw()[0x130] & 0x01u) == 0u) {
+        st.last_a_frame = ppu->frame_count();
+        st.a_seen = true;
     }
     // The intro, as a state. The title ends it; the title giving way with no
     // START in the last second means the attract loop (measured: the PRESS
@@ -289,9 +399,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // (panel_touch.h press()), so the game handles it exactly as a real
     // press. Only while PRESS START is actually on the bottom screen
     // (`allowed`): with the panel down or F1's switch off, nothing on the
-    // bottom screen says "press start", so a tap there means nothing. Every
-    // other pre-game screen has no touch action yet, and its taps are
-    // dropped so none fires later on a screen that has one.
+    // bottom screen says "press start", so a tap there means nothing. The
+    // title menu's taps are below; every other pre-game screen has no touch
+    // action yet, and its taps are dropped so none fires later on a screen
+    // that has one.
     // During the intro (and the attract loop), START skips to the title --
     // the game's own behaviour, measured in both games -- and a tap on the
     // bottom screen is the same START. The bottom screen shows only the empty
@@ -324,8 +435,89 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           cx, cy);
             gsr::panel_touch::drop_taps();
         }
+    } else if (st.screen == Screen::Menu && allowed && st.walk_target < 0) {
+        // The title menu: a tap on an option walks the game's cursor to it
+        // with Left/Right and presses A (below). Only on the main menu (the
+        // strip; the save lists and dialogs are the whole picture), once its
+        // box has settled and the panel shows that box, when RAM and the
+        // screen agree on the menu, and not just after an A. Otherwise the
+        // tap is dropped, like every tap on a screen with no action.
+        const auto& geo = gsr::map_panel::mirror_geometry();
+        MenuRow row;
+        const bool ready =
+            st.menu_strip && st.strip_x1 > st.strip_x0 && geo.valid &&
+            geo.crop_x == st.strip_x0 && geo.crop_y == st.strip_y0 &&
+            geo.crop_w == st.strip_x1 - st.strip_x0 && geo.crop_h == st.strip_y1 - st.strip_y0 &&
+            gsr::panel_touch::idle() &&
+            !(st.a_seen && ppu->frame_count() - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
+            read_menu(g, bus, oam, &row);
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            int cx = -1, cy = -1;
+            const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            const int option = ready && on ? hit_option(row, cx, cy) : -1;
+            std::fprintf(stderr, "[touch] menu: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "-> %s%d (cursor %d of %d)\n", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(ppu->frame_count()),
+                         !ready ? "dropped, not ready " : option < 0 ? "dropped, no option " :
+                         "option ", option, row.cursor, row.n);
+            GSR_PANEL_LOG("touch menu tap panel=%d,%d console=%d,%d ready=%d option=%d cursor=%d n=%d",
+                          tap.x, tap.y, cx, cy, int(ready), option, row.cursor, row.n);
+            if (option >= 0) {
+                st.walk_target = option;
+                st.walk_steps = 0;
+                st.walk_since = ppu->frame_count();
+            }
+        }
+        gsr::panel_touch::drop_taps();
     } else {
         gsr::panel_touch::drop_taps();
+    }
+
+    // The walk. One press at a time, each after the last has been released
+    // (panel_touch::idle), choosing it from the cursor the game has NOW, so a
+    // press the game ignored is made again and nothing overshoots. A only
+    // when the cursor is on the tapped option. Abandoned, with no A, if the
+    // main menu goes away, if RAM and the screen stop agreeing for too long,
+    // or after more steps than there are options.
+    if (st.walk_target >= 0) {
+        gsr::panel_touch::drop_taps();   // taps during a walk are dropped
+        MenuRow row;
+        const std::uint64_t now = ppu->frame_count();
+        const char* abandon = nullptr;
+        if (st.screen != Screen::Menu || !allowed || !st.menu_strip)
+            abandon = "the main menu went away";
+        else if (now - st.walk_since > std::uint64_t(kWalkFrames))
+            abandon = "timed out";
+        else if (gsr::panel_touch::idle() && read_menu(g, bus, oam, &row)) {
+            if (st.walk_target >= row.n) {
+                abandon = "the option is gone";
+            } else if (row.cursor == st.walk_target) {
+                gsr::panel_touch::press(gsr::panel_touch::kA);
+                std::fprintf(stderr, "[touch] menu: A on option %d at frame %llu (%d moves)\n",
+                             st.walk_target, static_cast<unsigned long long>(now), st.walk_steps);
+                GSR_PANEL_LOG("touch menu A option=%d moves=%d", st.walk_target, st.walk_steps);
+                st.walk_target = -1;
+            } else if (st.walk_steps >= row.n) {
+                abandon = "too many moves";
+            } else {
+                // The shorter way round; the cursor wraps at both ends.
+                const int right = (st.walk_target - row.cursor + row.n) % row.n;
+                const bool go_right = right <= row.n - right;
+                gsr::panel_touch::press(go_right ? gsr::panel_touch::kRight
+                                                 : gsr::panel_touch::kLeft);
+                ++st.walk_steps;
+                std::fprintf(stderr, "[touch] menu: %s at frame %llu (cursor %d -> option %d)\n",
+                             go_right ? "Right" : "Left", static_cast<unsigned long long>(now),
+                             row.cursor, st.walk_target);
+            }
+        }
+        if (abandon != nullptr) {
+            std::fprintf(stderr, "[touch] menu: walk to option %d abandoned at frame %llu: %s\n",
+                         st.walk_target, static_cast<unsigned long long>(now), abandon);
+            GSR_PANEL_LOG("touch menu walk abandoned option=%d: %s", st.walk_target, abandon);
+            st.walk_target = -1;
+        }
     }
 
     if (st.screen != before) {

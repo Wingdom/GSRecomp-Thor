@@ -15,7 +15,8 @@ Read this note before adding the next interaction. §4 is the recipe.
 | title, PRESS START on the bottom screen | **START** | PRESS START is what the bottom screen shows |
 | title, panel not up or F1's switch off | nothing | the bottom screen does not say "press start" |
 | **the intro, and the attract loop's replay of it** (bottom screen: the empty frame) | **START**, which skips to the title where the game allows it | the game's own skip, added the same day at the owner's request (§5) |
-| every other screen, **New Game's name entry included** | nothing, and the tap is dropped | no action defined yet; START in name entry would confirm the name |
+| **title menu** (New Game, Continue, Copy, Erase, Battle, Update), on the bottom screen | **that option**: Left/Right to it, then A | added 2026-12-03, `2026-12-03-title-menu-touch.md`; a tap off the options, or before the menu is ready, is dropped |
+| every other screen, **the save lists, Copy and Erase confirmations and New Game's name entry included** | nothing, and the tap is dropped | no action defined yet; START in name entry would confirm the name |
 
 A dropped tap never fires later. A tap made during the intro does not become
 START when PRESS START appears a moment afterwards; that was measured, not

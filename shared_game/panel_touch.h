@@ -22,7 +22,8 @@
 //      later on one that has one.
 //   3. ACTIONS. The screen that owns the bottom panel decides what a tap
 //      means, because only it knows what it drew where: pregame_panel.h's
-//      title turns any tap into START. An action that drives the game does it
+//      title turns any tap into START, and its title menu walks the cursor
+//      to the tapped option and presses A. An action that drives the game does it
 //      by pressing the game's OWN buttons through press(): the game handles
 //      them exactly as if the player had pressed them. No game state is
 //      written and no game code is called.
@@ -210,6 +211,16 @@ inline void press(std::uint16_t buttons, int frames = kPressFrames) {
     s.pressed = buttons;
     s.until_frame = frame_now() + std::uint64_t(std::max(1, frames));
     ++s.presses;
+}
+
+// A sequence of presses ("Right, Right, A") is made one press at a time by
+// the screen that wants it: it waits for idle() before the next press, so
+// every press is released for kReleaseFrames and the game sees a separate
+// edge for each. pregame_panel.h's title menu re-reads the game's cursor
+// before each step, so a press the game ignored is simply made again.
+inline constexpr int kReleaseFrames = 2;
+inline bool idle() {
+    return frame_now() >= state().until_frame + std::uint64_t(kReleaseFrames);
 }
 
 // 4. The keyinput filter body. KEYINPUT is active low: a pressed button's bit

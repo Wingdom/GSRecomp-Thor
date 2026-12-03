@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "gba_bus.h"
+#include "rom_version.h"
 #include "tbs_flat_map.h"
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
@@ -177,7 +178,15 @@ inline const gsr::map_panel::Resting* tbs_resting(bool running) {
 // own to be on.
 // The Broken Seal draws no copyright notice on its title menu (measured;
 // thor/notes/2026-12-02-title-screens.md), so there is none to paint out.
-inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays};
+// The menu context slot is the one custom_battle_tbs.cpp's Yes/No uses; the
+// title menu is the same generic menu (cursor +0x8C, measured). German moves
+// the slot, so it goes through gs::ram().
+inline std::uint32_t tbs_pregame_menu_context_slot() {
+    static const std::uint32_t slot = gs::ram(0x03001F38u);
+    return slot;
+}
+inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
+                                         &tbs_pregame_menu_context_slot};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;

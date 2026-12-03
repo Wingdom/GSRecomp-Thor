@@ -416,6 +416,13 @@ panels cannot.
       nothing. **The design and the recipe for the next interaction are
       `thor/notes/2026-12-02-panel-touch.md`.** Next, in order: a press
       queue, taps on the title menu's icons, drags.
+- [x] **Tap an option on the title menu** (2026-12-03). The cursor is read
+      from the games' generic menu context and walked to the tapped icon
+      with Left/Right, one press at a time, then A; hit-tested against the
+      live icons in OAM. Desktop: every option in both games, one A each;
+      taps off the options, too early, on the save lists and with no saves
+      are dropped. `thor/notes/2026-12-03-title-menu-touch.md`. Next: the
+      save list.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.
 - [ ] **Tap an item or Psynergy to use it.**
