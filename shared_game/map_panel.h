@@ -437,10 +437,15 @@ struct PreGameView {
 };
 
 // The pre-game ground: navy, and exactly representable as a GBA colour, so
-// the mirror's substituted backdrop (BGR555 2,2,3) unpacks to precisely this
-// and the mirrored rectangle has no visible edge.
+// the mirror's substituted backdrop (BGR555 2,2,3) comes out as precisely
+// this and the mirrored rectangle has no edge. "Comes out" through the
+// PPU's own 5-to-8-bit expansion, (v << 3) | (v >> 2), which is NOT this
+// file's unpack(): blue 3 is 24 there and 25 here. The first cut used 25,
+// so every pixel of the mirror's background differed from the ground by one
+// level -- invisible, but it made the menu's strip test see content on
+// every row and the title menu never showed as a strip (caught on the Thor).
 inline constexpr std::uint16_t kPreGroundBgr555 = 2u | (2u << 5) | (3u << 10);
-inline constexpr std::uint8_t kPreGroundR = 16, kPreGroundG = 16, kPreGroundB = 25;
+inline constexpr std::uint8_t kPreGroundR = 16, kPreGroundG = 16, kPreGroundB = 24;
 
 // One map, and what the console is doing with it this frame.
 struct View {
