@@ -159,6 +159,9 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
         }
     }
     const bool card_drawn = frame.gpu_drawn;  // red save files done on the card
+    // The title menu's copyright notice, out of the top screen while the menu
+    // is on the bottom one (The Broken Seal does not draw one there at all).
+    gsr::pregame::paint_top(tla_map_panel::kPregame, rgb, int(width), int(height), direct);
     // The indicator belongs to the delivered picture, not the live guest.
     std::uint8_t* const layer = direct ? g_overlay_layer.begin(width, height) : rgb;
     if (frame.battle_2x) {
@@ -175,7 +178,10 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     drawn = tla_retreat_travel_paint(layer, direct || card_drawn ? nullptr : rgb,
                                      width, height) || drawn;
     drawn = tla_radial_psynergy_paint(layer, width, height) || drawn;
-    drawn = tla_save_files_paint(layer, card_drawn ? nullptr : rgb, width, height) || drawn;
+    // The save box's scrollbar and red rows go with the box: to the bottom
+    // screen's mirror while the menu is down there (pregame_panel.h).
+    if (!gsr::pregame::menu_hidden_on_top())
+        drawn = tla_save_files_paint(layer, card_drawn ? nullptr : rgb, width, height) || drawn;
     drawn = tla_new_game_paint(layer, width, height) || drawn;
     g_history.record(direct ? nullptr : rgb, width, height, std::move(frame));
 

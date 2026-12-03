@@ -7917,6 +7917,21 @@ void paint_enemy_hp_bar(std::uint8_t* rgb, std::uint32_t width,
 // none of them reads the picture).
 gbarecomp::GpuOverlayLayer g_overlay_layer;
 
+}  // namespace
+
+// The save box's painters, into the bottom screen's mirror: the same calls
+// the present hook makes over the top screen, on a 240x160 picture that is
+// both the layer and the native pixels (the mirror is the console's own).
+bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
+    if (!gsr::save_files::tbs::g_picker.open) return false;
+    auto put = window_pixel_painter(rgb, std::uint32_t(width), std::uint32_t(height));
+    auto pixel = native_pixel_at(rgb, std::uint32_t(width), std::uint32_t(height));
+    gsr::save_files::tbs::paint(put, pixel);
+    return true;
+}
+
+namespace {
+
 bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
                                  std::uint32_t height) {
     // The Thor's bottom screen. This hook is the one place that runs every
@@ -8055,7 +8070,10 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     const auto panel = gsr::custom_battle::panel_view();
     if (panel.open) paint_custom_battle_panel(layer, width, height, panel);
     // Nine save files: the file box's scrollbar and red Challenge files.
-    const bool files = gsr::save_files::tbs::g_picker.open;
+    // While the title menu is on the bottom screen the box's scrollbar and
+    // red rows go there with it (tbs_pregame_paint_overlays, pregame_panel.h).
+    const bool files = gsr::save_files::tbs::g_picker.open &&
+                       !gsr::pregame::menu_hidden_on_top();
     if (files) {
         auto put = window_pixel_painter(layer, width, height);
         auto pixel = native_pixel_at(rgb, width, height);

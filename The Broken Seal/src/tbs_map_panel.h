@@ -30,6 +30,11 @@
 #include "../../shared_game/party_status.h"
 #include "../../shared_game/pregame_panel.h"
 
+// The nine-file save box's own painter, drawn into a 240x160 picture: the
+// bottom screen's mirror while the title menu is down there. Defined in
+// runner_main.cpp, beside the painters it shares with the top screen.
+bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height);
+
 namespace tbs_map_panel {
 
 using gsr::map_panel::kDumpOptionKey;
@@ -170,7 +175,9 @@ inline const gsr::map_panel::Resting* tbs_resting(bool running) {
 // presented frame from golden_sun_present_override() in runner_main.cpp, which
 // is the seam that runs whatever renderer is in use; it needs no screen of its
 // own to be on.
-inline const gsr::pregame::Game kPregame{};
+// The Broken Seal draws no copyright notice on its title menu (measured;
+// thor/notes/2026-12-02-title-screens.md), so there is none to paint out.
+inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
@@ -297,7 +304,12 @@ inline void publish_from_bus() {
     // this the panel shows the party the game sets up behind its own title
     // screen (party_status.h says more). The Lost Age's line is the same but
     // for its own constant.
-    view.resting = tbs_resting(map_number >= tbs_flat_map::kFirstPlayableMap);
+    //
+    // And not while the title menu's screens are up, whatever the number
+    // says: mid-Copy it reads 2, the chosen file's own map, because the game
+    // has read that file's header (measured; pregame_panel.h).
+    view.resting = tbs_resting(map_number >= tbs_flat_map::kFirstPlayableMap &&
+                               !gsr::pregame::in_menu());
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
