@@ -653,14 +653,21 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
     if (v->boxed)
         p.frame(x0 - 2 * unit, y0 - 2 * unit, w + 4 * unit, h + 4 * unit,
                 std::max(1, unit / 2), 150, 116, 52);
+    // The crop may run past the console's picture (the menu strip's margin
+    // does, where the game draws its menu against the right edge); the
+    // frame's ground is already there, so only the overlap is drawn.
+    const int cx0 = std::max(0, -v->crop_x);
+    const int cx1 = std::min(v->crop_w, kViewW - v->crop_x);
     for (int y = 0; y < v->crop_h; ++y) {
-        const std::uint8_t* row =
-            v->mirror + (std::size_t(v->crop_y + y) * kViewW + v->crop_x) * 3u;
-        for (int x = 0; x < v->crop_w;) {
+        const int my = v->crop_y + y;
+        if (my < 0 || my >= kViewH || cx1 <= cx0) continue;
+        const std::uint8_t* line = v->mirror + std::size_t(my) * kViewW * 3u;
+        auto at = [&](int x) { return line + std::size_t(v->crop_x + x) * 3u; };
+        for (int x = cx0; x < cx1;) {
             // Runs of one colour as single fills, as the portraits are drawn.
-            const std::uint8_t* c = row + std::size_t(x) * 3u;
+            const std::uint8_t* c = at(x);
             int end = x + 1;
-            while (end < v->crop_w && std::equal(c, c + 3, row + std::size_t(end) * 3u)) ++end;
+            while (end < cx1 && std::equal(c, c + 3, at(end))) ++end;
             p.fill(x0 + x * scale, y0 + y * scale, (end - x) * scale, scale, c[0], c[1], c[2]);
             x = end;
         }

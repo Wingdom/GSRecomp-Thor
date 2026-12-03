@@ -116,6 +116,13 @@ constexpr int kW = gsr::map_panel::kViewW, kH = gsr::map_panel::kViewH;
 // The menu's strip: the main menu lives in the bottom rows, and showing it as
 // a strip rather than a mostly-empty picture is what makes it read as a menu.
 inline constexpr int kStripTop = 104;
+// The strip's margin round the menu, console pixels: wider than the
+// highlight's 5 px overhang and the icons' 2 px bob (see update()).
+inline constexpr int kStripMarginX = 8, kStripMarginY = 4;
+// Frames the menu's width must hold before the strip's box is fixed: the
+// menu draws in over a few frames, and fixing the box on the first of them
+// (tried) fixed it round a fragment.
+inline constexpr int kStripSettle = 8;
 
 struct State {
     bool enabled = true;          // F1's switch
@@ -129,6 +136,12 @@ struct State {
     // the menu keeps its last layout across a frame with nothing on it.
     int title_x0 = kW, title_y0 = kH, title_x1 = 0, title_y1 = 0;
     bool menu_strip = true;
+    // The strip's content box, grown only while it stays a strip: what is
+    // centred on the panel (the games draw their menu right of centre).
+    int strip_x0 = kW, strip_y0 = kH, strip_x1 = 0, strip_y1 = 0;
+    // Until the box is fixed: the menu's width as last seen, how many frames
+    // in a row it has held, and the highest row reached meanwhile.
+    int seen_x0 = -1, seen_x1 = -1, seen_y0 = kH, seen_y1 = 0, seen_frames = 0;
     // Cost, for the note and the device log.
     double mirror_us = 0, frames = 0;
 };
@@ -251,6 +264,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         if (st.screen != Screen::Title) {
             st.title_x0 = kW; st.title_y0 = kH; st.title_x1 = 0; st.title_y1 = 0;
         }
+        st.strip_x0 = kW; st.strip_y0 = kH; st.strip_x1 = 0; st.strip_y1 = 0;
+        st.seen_x0 = st.seen_x1 = -1; st.seen_y0 = kH; st.seen_y1 = 0; st.seen_frames = 0;
     }
     if (show_bg == 0u && show_obj == 0u) return nullptr;
 
@@ -309,28 +324,93 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // Full picture as soon as anything is drawn above the strip; back to
         // the strip when nothing is. A frame with nothing at all keeps the
         // last layout, so a fade does not flip it.
-        int top = kH;
-        for (int y = 0; y < kH && top == kH; ++y) {
-            const std::uint8_t* row = st.mirror.data() + std::size_t(y) * kW * 3u;
-            for (int x = 0; x < kW; ++x) {
-                const std::uint8_t* p = row + std::size_t(x) * 3u;
-                if (p[0] != gsr::map_panel::kPreGroundR || p[1] != gsr::map_panel::kPreGroundG ||
-                    p[2] != gsr::map_panel::kPreGroundB) { top = y; break; }
+        const auto ground = [&](int x, int y) {
+            const std::uint8_t* p = st.mirror.data() + (std::size_t(y) * kW + x) * 3u;
+            return p[0] == gsr::map_panel::kPreGroundR && p[1] == gsr::map_panel::kPreGroundG &&
+                   p[2] == gsr::map_panel::kPreGroundB;
+        };
+        int x0 = kW, y0 = kH, x1 = 0, y1 = 0;
+        for (int y = 0; y < kH; ++y)
+            for (int x = 0; x < kW; ++x)
+                if (!ground(x, y)) {
+                    x0 = std::min(x0, x); y0 = std::min(y0, y);
+                    x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1);
+                }
+        if (trace && x1 > x0)
+            std::fprintf(stderr, "[pregame] frame=%llu content x %d..%d y %d..%d\n",
+                         static_cast<unsigned long long>(ppu->frame_count()), x0, x1, y0, y1);
+        if (x1 > x0) {
+            const bool strip = y0 >= kStripTop;
+            if (strip != st.menu_strip) {
+                st.strip_x0 = kW; st.strip_y0 = kH; st.strip_x1 = 0; st.strip_y1 = 0;
+        st.seen_x0 = st.seen_x1 = -1; st.seen_y0 = kH; st.seen_y1 = 0; st.seen_frames = 0;
+            }
+            st.menu_strip = strip;
+            if (strip) {
+                if (st.strip_x1 <= st.strip_x0) {
+                    // The menu as the game draws it is right of centre --
+                    // The Lost Age's spans console x 24..240, The Broken
+                    // Seal's 40..232 -- and sits low in its rows. So the
+                    // strip is the menu's own box with the same margin on
+                    // opposite sides, and the composer centres it. The
+                    // margin is wider than what moves inside it: the
+                    // highlight reaches 5 px past the leftmost icon, and the
+                    // icons bob between rows 130 and 132 (both measured, both
+                    // games). So once the menu's width has held for
+                    // kStripSettle frames the box is fixed, and the row never
+                    // shifts as the cursor moves. It may run past the
+                    // console's edge; the composer draws ground there.
+                    if (x0 == st.seen_x0 && x1 == st.seen_x1) {
+                        ++st.seen_frames;
+                    } else {
+                        st.seen_x0 = x0; st.seen_x1 = x1; st.seen_frames = 1;
+                        st.seen_y0 = kH; st.seen_y1 = 0;
+                    }
+                    st.seen_y0 = std::min(st.seen_y0, y0);
+                    st.seen_y1 = std::max(st.seen_y1, y1);
+                    if (st.seen_frames >= kStripSettle) {
+                        st.strip_x0 = x0 - kStripMarginX; st.strip_x1 = x1 + kStripMarginX;
+                        st.strip_y0 = st.seen_y0 - kStripMarginY;
+                        st.strip_y1 = st.seen_y1 + kStripMarginY;
+                    }
+                } else if (x0 < st.strip_x0 || x1 > st.strip_x1 ||
+                           y0 < st.strip_y0 || y1 > st.strip_y1) {
+                    // Something reached past the margin: grow rather than
+                    // cut it off.
+                    st.strip_x0 = std::min(st.strip_x0, x0); st.strip_x1 = std::max(st.strip_x1, x1);
+                    st.strip_y0 = std::min(st.strip_y0, y0); st.strip_y1 = std::max(st.strip_y1, y1);
+                }
             }
         }
-        if (top < kH) st.menu_strip = top >= kStripTop;
-        v.crop_x = 0;
-        v.crop_w = kW;
-        v.crop_y = st.menu_strip ? kStripTop : 0;
-        v.crop_h = kH - v.crop_y;
+        if (st.menu_strip && st.strip_x1 > st.strip_x0) {
+            v.crop_x = st.strip_x0;
+            v.crop_w = st.strip_x1 - st.strip_x0;
+            v.crop_y = st.strip_y0;
+            v.crop_h = st.strip_y1 - st.strip_y0;
+        } else if (st.menu_strip && st.seen_x1 > st.seen_x0) {
+            // Still settling: the box as it is this frame.
+            v.crop_x = st.seen_x0 - kStripMarginX;
+            v.crop_w = st.seen_x1 - st.seen_x0 + 2 * kStripMarginX;
+            v.crop_y = st.seen_y0 - kStripMarginY;
+            v.crop_h = st.seen_y1 - st.seen_y0 + 2 * kStripMarginY;
+        } else {
+            v.crop_x = 0;
+            v.crop_w = kW;
+            v.crop_y = st.menu_strip ? kStripTop : 0;
+            v.crop_h = kH - v.crop_y;
+        }
         v.boxed = true;
     }
     std::uint32_t h = 2166136261u;
-    for (int y = v.crop_y; y < v.crop_y + v.crop_h; ++y)
-        h = fnv(st.mirror.data() + (std::size_t(y) * kW + v.crop_x) * 3u,
-                std::size_t(v.crop_w) * 3u, h);
+    const int hx0 = std::max(0, v.crop_x), hx1 = std::min(kW, v.crop_x + v.crop_w);
+    for (int y = std::max(0, v.crop_y); y < std::min(kH, v.crop_y + v.crop_h); ++y)
+        if (hx1 > hx0)
+            h = fnv(st.mirror.data() + (std::size_t(y) * kW + hx0) * 3u,
+                    std::size_t(hx1 - hx0) * 3u, h);
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_y), sizeof v.crop_y, h);
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_x), sizeof v.crop_x, h);
+    h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_w), sizeof v.crop_w, h);
+    h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_h), sizeof v.crop_h, h);
     v.hash = h;
     return &v;
 }

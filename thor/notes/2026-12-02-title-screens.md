@@ -176,10 +176,25 @@ is **redirected** into the mirror rather than redrawn (§6).
   the desktop it means the PNG dump is on, so an ordinary desktop run hides
   nothing.
 - **Layout.** PRESS START is cropped to its sprites' box and centred. The menu
-  is a strip (rows 104–159) while nothing is drawn above row 104, and the
-  whole 240×160 picture once anything is (the save list, the dialogs). Both
-  use the same ×4 scale, so a console pixel is one size on every pre-game
-  screen.
+  is a strip while nothing is drawn above row 104, and the whole 240×160
+  picture once anything is (the save list, the dialogs). Both use the same ×4
+  scale, so a console pixel is one size on every pre-game screen.
+- **The strip is centred on the menu, not on the console** (added after the
+  owner saw it sit right of centre on the Thor). The games draw their menu
+  off-centre: The Lost Age's spans console x 24–240 and The Broken Seal's
+  40–232, both low in their rows. So the strip is the menu's own box with an
+  equal margin on opposite sides (8 px across, 4 down), and the composer
+  centres that box. The margin is wider than what moves inside it: the
+  highlight reaches 5 px past the leftmost icon (24→19, 40→35), and the icons
+  bob between rows 130 and 132 (measured, both games). The box is fixed once
+  the menu's width has held for 8 frames. Fixing it on the first frame was
+  tried, and fixed it round a fragment of a menu still drawing in. Where the
+  margin runs past the console's edge (The Lost Age's label box touches it),
+  the composer draws ground. On the Thor: The Broken Seal **223 / 223 px**
+  left and right and 480 / 480 above and below (it was 289 / 157 and 540 /
+  424); The Lost Age 148 / 149 and 475 / 470 (the 5 px is the bob). The box
+  does not move as the cursor walks the icons, on the desktop or the
+  device.
 - **The frame.** Ours and procedural, in the party panel's vocabulary: navy
   ground, the marker's gold as an outer rule, a deep-gold inner rule with
   corner brackets, and diamonds at the corners and edge midpoints. It also
