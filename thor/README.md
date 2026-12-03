@@ -107,7 +107,7 @@ Measurements and method: [thor/notes/](notes/).
 
 - **Touch on the bottom screen has a foundation, and its first use**: on the
   title, a tap anywhere on the bottom screen is START, in both games
-  (verified on the Thor for The Broken Seal, on the desktop for both). A
+  (verified on the Thor and the desktop for both). A
   touch goes Java → panel pixels → `shared_game/panel_touch.h` (queue, taps)
   → the screen's own action → the game's own buttons through
   `keyinput_filter`, so the game, F12's capture and input replays see an

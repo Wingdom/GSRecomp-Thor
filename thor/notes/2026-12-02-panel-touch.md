@@ -182,5 +182,6 @@ because on the title any tap is.
 - A tap on the menu did nothing: no `touch` line in the log, and the cursor
   did not move.
 
-The Lost Age was verified on the desktop only. Its code path is the same, but
-it hasn't been tapped on the device yet.
+**The Lost Age on the Thor**, the same tap: panel (512,384), the middle of its
+1024×768 panel, which is console (128,128) → START → its menu. Both games
+are verified on the device.
