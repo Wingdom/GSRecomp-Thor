@@ -7924,6 +7924,9 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     // depend on the opt-in GPU field path -- the same seam The Lost Age uses
     // (tla_rewind.cpp), and for the same reason (thor/README.md 2.1).
     tbs_map_panel::publish_from_bus();
+    // Whatever this present decided for the pre-game screens takes effect at
+    // its end, on every way out of this function (pregame_panel.h).
+    gsr::pregame::ApplyAtEnd pregame_apply;
     // GSR_VRAM_WATCH research switch (shared_game/vram_watch.h), installed
     // the same way and for the same reason as The Lost Age's.
     gsr::vram_watch::install();

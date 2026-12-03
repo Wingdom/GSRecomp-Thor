@@ -93,7 +93,31 @@ final class ThorPanelBridge {
         }
     }
 
+    /**
+     * The current snapshot's generation, or 0 when there is none, the engine
+     * is not loaded yet, or it is an older engine without the call. Cheap:
+     * the panel asks this every display frame and copies the pixels only
+     * when it moved; on 0 it falls back to its old 10 Hz fetch.
+     */
+    static int generation() {
+        // The launcher and session processes never load an engine, and a
+        // thrown UnsatisfiedLinkError sixty times a second is not free: after
+        // one, stop asking for a second (the same rule as size()).
+        final long now = android.os.SystemClock.uptimeMillis();
+        if (now - generationFailedAt < RETRY_MS) return 0;
+        try {
+            return nativeGeneration();
+        } catch (UnsatisfiedLinkError notLoadedOrOlder) {
+            generationFailedAt = now;
+            return 0;
+        }
+    }
+    private static long generationFailedAt = -RETRY_MS;
+
     private static native int nativeFetch(int[] out);
+
+    /** Generation of the current snapshot, 0 before the first. */
+    private static native int nativeGeneration();
 
     /** (width << 16) | height of the composed panel, or 0 before the first. */
     private static native int nativeSize();

@@ -129,6 +129,24 @@ static unsigned hide_obj_prio_env_initial() {
 }
 extern "C" unsigned g_hide_obj_prio = hide_obj_prio_env_initial();
 
+// GoldenSunRecomp edit (Thor): the bottom panel's own suppression. See
+// gba_ppu.h. Never seeded from the environment and never shown on the F1
+// Layers page; the game's panel code sets it once per presented frame.
+extern "C" unsigned g_panel_hide_bg = 0;
+extern "C" unsigned g_panel_hide_obj_prio = 0;
+
+// While render_latched_scene_showing() runs, THIS decides what is hidden and
+// every other flag is ignored, so the bottom panel's mirror cannot be
+// emptied by the very suppression it exists to compensate for. Thread-local
+// because the override is a property of one call, not of the session.
+static thread_local bool t_hide_override = false;
+static thread_local unsigned t_override_bg = 0;
+static thread_local unsigned t_override_obj_prio = 0;
+
+static inline bool hide_all_obj() {
+    return t_hide_override ? false : g_hide_obj;
+}
+
 // See gba_ppu.h. Deliberately asks whether the variables were SET, not what
 // they resolved to: "off" names no layer and so hides nothing, which is
 // exactly how a measurement baseline forces a live render.
@@ -146,7 +164,9 @@ bool hide_suppression_env_set() {
 
 // True when this sprite's OBJ priority is one the caller asked to suppress.
 static inline bool hide_obj_priority(unsigned priority) {
-    return (g_hide_obj_prio & (1u << (priority & 3u))) != 0;
+    const unsigned bit = 1u << (priority & 3u);
+    if (t_hide_override) return (t_override_obj_prio & bit) != 0;
+    return ((g_hide_obj_prio | g_panel_hide_obj_prio) & bit) != 0;
 }
 
 GbaPpu::GbaPpu()  = default;
@@ -629,6 +649,7 @@ bool hide_bg_layer(uint32_t layer) {
     // moment, and when a layer refuses to disappear the first thing worth
     // knowing is whether the renderer ever saw the flag -- so the trigger is
     // the flags themselves, not the environment.
+    if (t_hide_override) return ((t_override_bg >> (layer & 3u)) & 1u) != 0;
     static bool announced = false;
     if (!announced && (g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
                        g_hide_obj || g_hide_obj_prio != 0u)) {
@@ -643,6 +664,7 @@ bool hide_bg_layer(uint32_t layer) {
                      static_cast<int>(g_hide_bg3),
                      static_cast<int>(g_hide_obj), g_hide_obj_prio);
     }
+    if (layer < 4u && ((g_panel_hide_bg >> layer) & 1u) != 0) return true;
     switch (layer) {
         case 0: return g_hide_bg0;
         case 1: return g_hide_bg1;
@@ -965,7 +987,7 @@ void render_scanline_internal(uint8_t* rgb,
         render_affine_bg(2, 0x0C, 0x20);
     }
 
-    if ((dispcnt & 0x1000u) && !g_hide_obj) {
+    if ((dispcnt & 0x1000u) && !hide_all_obj()) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
@@ -2001,7 +2023,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
         render_affine_bg(2, 0x0C, 0x20);
     }
 
-    if ((dispcnt & 0x1000u) && !g_hide_obj) {
+    if ((dispcnt & 0x1000u) && !hide_all_obj()) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
@@ -2475,7 +2497,9 @@ uint32_t hide_state_now() {
     return (g_hide_bg0 ? 1u : 0u) | (g_hide_bg1 ? 2u : 0u) |
            (g_hide_bg2 ? 4u : 0u) | (g_hide_bg3 ? 8u : 0u) |
            (g_hide_obj ? 16u : 0u) |
-           ((g_hide_obj_prio & 0xFu) << 5);
+           ((g_hide_obj_prio & 0xFu) << 5) |
+           ((g_panel_hide_bg & 0xFu) << 9) |
+           ((g_panel_hide_obj_prio & 0xFu) << 13);
 }
 }  // namespace
 
@@ -2502,6 +2526,27 @@ bool GbaPpu::render_current_lines(uint8_t* rgb,
                                  kScreenWidth, kScreenHeight,
                                  &affine_line_ref_[y][0][0]);
     }
+    return true;
+}
+
+bool GbaPpu::render_latched_scene_showing(uint8_t* rgb,
+                                          const uint8_t* pal,
+                                          unsigned show_bg,
+                                          unsigned show_obj_prio) const {
+    if (!rgb || !has_latched_native_state_ || view_expanded()) return false;
+    for (uint32_t y = 0; y < kScreenHeight; ++y) {
+        if (!latched_native_line_io_valid_[y] ||
+            !latched_native_affine_line_ref_valid_[y])
+            return false;
+    }
+    t_hide_override = true;
+    t_override_bg = ~show_bg & 0xFu;
+    t_override_obj_prio = ~show_obj_prio & 0xFu;
+    render_captured_scene(rgb, latched_native_line_io(),
+                          latched_native_affine_line_refs(),
+                          latched_native_vram_.data(), latched_native_oam_.data(),
+                          pal ? pal : latched_native_pal_.data());
+    t_hide_override = false;
     return true;
 }
 

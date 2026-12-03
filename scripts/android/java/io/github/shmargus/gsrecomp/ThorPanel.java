@@ -269,11 +269,29 @@ public final class ThorPanel extends Application
                 // One ask per tick, split here. width() and height() would
                 // ask twice, and in the launcher and session processes --
                 // which never load an engine -- every ask throws.
+                // Every display frame, but the pixels are copied only when
+                // the engine composed something new. The pre-game screens
+                // mirror the game's menu cursor and PRESS START's fade, and
+                // a 10 Hz tick visibly lagged both; the map and the party
+                // panel change a few times a second, so they cost no more.
+                final int seen = ThorPanelBridge.generation();
+                if (seen > 0 && seen == lastGeneration) {
+                    tick.postDelayed(this, FRAME_MS);
+                    return;
+                }
+                if (seen <= 0 && ++idleTicks < IDLE_EVERY) {
+                    // No generation yet (engine not loaded, or an older one
+                    // without the call): the old 10 Hz fetch, not 60 Hz.
+                    tick.postDelayed(this, FRAME_MS);
+                    return;
+                }
+                idleTicks = 0;
                 final int size = ThorPanelBridge.size();
                 final int w = size >>> 16, h = size & 0xFFFF;
-                final int[] pixels = new int[w * h];
+                if (pixels == null || pixels.length != w * h) pixels = new int[w * h];
                 final int generation = ThorPanelBridge.fetch(pixels);
                 if (generation > 0) {
+                    lastGeneration = generation;
                     // Re-made if the size changes: the engine reports it (the
                     // two games' panels differ), and the first answer can
                     // arrive after the first bitmap.
@@ -297,9 +315,14 @@ public final class ThorPanel extends Application
                     frame.setPixels(pixels, 0, w, 0, 0, w, h);
                     view.invalidate();
                 }
-                tick.postDelayed(this, 100);   // 10 Hz; the map changes slowly
+                tick.postDelayed(this, FRAME_MS);
             }
         };
+        private static final long FRAME_MS = 16;
+        private static final int IDLE_EVERY = 6;   // about 10 Hz without a generation
+        private int lastGeneration;
+        private int idleTicks;
+        private int[] pixels;
 
         @Override public void onStop() { tick.removeCallbacksAndMessages(null); super.onStop(); }
     }

@@ -45,6 +45,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +62,7 @@
 #include <string>
 #include <vector>
 
+#include "env_flag.h"            // gbarecomp::env_flag
 #include "gba_ppu.h"             // the console's latched picture, for the hold
 #include "game_options.h"         // the PNG dump switch, game_options.ini
 #include "host_overlay.h"        // overlay_glyph: the engine's 5x7 font
@@ -112,6 +115,38 @@ inline Dump& dump() {
 inline void set_dump_enabled(bool on) {
     Dump& d = dump();
     if (!d.env_locked) d.enabled = on;
+}
+
+// ---------------------------------------------------------------------------
+// Is the bottom screen actually up?
+//
+// Anything that HIDES part of the top screen because the bottom screen shows
+// it may only do so while somebody is showing the bottom screen. On Android
+// that is the panel's own poll: ThorPanel asks for the snapshot many times a
+// second while its Presentation is on display 1, and stops the moment it is
+// not -- another process holding the display during the launcher handoff,
+// the activity on the wrong screen, the app in the background. So every ask
+// is stamped here and the panel counts as up for half a second after the
+// last one.
+//
+// The desktop has no bottom screen. There it counts as up only while the
+// panel is being written out as PNGs (GSR_MAP_PANEL, or F1's switch), which
+// is the one way to look at it; an ordinary desktop run hides nothing.
+inline std::atomic<long long>& last_poll_ms() {
+    static std::atomic<long long> t{-1000000};
+    return t;
+}
+inline long long now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+inline void note_poll() { last_poll_ms().store(now_ms()); }
+inline bool panel_up() {
+#if defined(__ANDROID__)
+    return now_ms() - last_poll_ms().load() < 500;
+#else
+    return dump().enabled;
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +334,10 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // Resting is where the panel sits, and the game's own map screen is the only
 // thing that swaps it. The snapshot keeps the SAME SIZE either way, so
 // nativeSize() never changes its answer and Java never re-makes its bitmap.
-enum class Content { Resting, Map };
+//
+// PreGame is the title screen's PRESS START, mirrored from the console
+// (shared_game/pregame_panel.h); it is shown only while the title is up.
+enum class Content { Resting, Map, PreGame };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
@@ -381,6 +419,28 @@ struct Resting {
     std::array<std::int32_t, kElements> standby{{-1, -1, -1, -1}};
 };
 
+// ---------------------------------------------------------------------------
+// The pre-game panel's contents: part of the console's own picture, drawn
+// again with only the layers and sprites the top screen is hiding.
+//
+// The mirror is 240x160 RGB888 with the console's backdrop replaced by the
+// panel's ground colour (kPreGroundBgr555 below), so a sprite the game fades
+// with its own alpha blend fades against the panel exactly as it fades
+// against the title on the console -- the blink comes from the game, never
+// from a timer here. `crop` is the part worth showing.
+struct PreGameView {
+    const std::uint8_t* mirror = nullptr;   // null: an empty frame
+    int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;
+    bool boxed = false;                     // a rule round it (the menu)
+    std::uint32_t hash = 0;                 // of what is drawn; recompose on change
+};
+
+// The pre-game ground: navy, and exactly representable as a GBA colour, so
+// the mirror's substituted backdrop (BGR555 2,2,3) unpacks to precisely this
+// and the mirrored rectangle has no visible edge.
+inline constexpr std::uint16_t kPreGroundBgr555 = 2u | (2u << 5) | (3u << 10);
+inline constexpr std::uint8_t kPreGroundR = 16, kPreGroundG = 16, kPreGroundB = 25;
+
 // One map, and what the console is doing with it this frame.
 struct View {
     const std::uint8_t* rows = nullptr;      // 8bpp, GBA 8x8 tile order
@@ -404,6 +464,8 @@ struct View {
     // which is what the R-toggle was proven with before there was a party
     // panel to show.
     const Resting* resting = nullptr;
+    // For Content::PreGame.
+    const PreGameView* pregame = nullptr;
 };
 
 // ---------------------------------------------------------------------------
@@ -502,6 +564,104 @@ inline void publish_snapshot(const std::vector<std::uint8_t>& rgb, int w, int h)
 }
 
 // ---------------------------------------------------------------------------
+// The pre-game frame: the bottom screen before a file is loaded.
+//
+// Ours and procedural, in the party panel's vocabulary -- the navy ground and
+// the marker's gold -- taken one step further so it reads as designed: a gold
+// outer rule, a darker inner rule three units inside it, and a small gold
+// diamond on each of the inner rule's corners. One frame for the title, the
+// title menu, the save lists and the screens between them, in both games.
+inline void compose_pregame_frame(const Paint& p) {
+    constexpr std::uint8_t kGoldR = 255, kGoldG = 214, kGoldB = 102;   // the marker's gold
+    constexpr std::uint8_t kDeepR = 150, kDeepG = 116, kDeepB = 52;     // the same, in shadow
+    const int unit = std::max(1, p.pw / 256);
+    p.fill(0, 0, p.pw, p.ph, kPreGroundR, kPreGroundG, kPreGroundB);
+    p.frame(0, 0, p.pw, p.ph, unit, kGoldR, kGoldG, kGoldB);
+    const int in = 3 * unit;
+    const int thin = std::max(1, unit / 2);
+    p.frame(in, in, p.pw - 2 * in, p.ph - 2 * in, thin, kDeepR, kDeepG, kDeepB);
+    // A diamond centred on each inner corner and on the middle of each
+    // edge: rows of odd width, widest in the middle, so it stays crisp at
+    // any unit, with a deep-gold core.
+    auto diamond = [&](int cx, int cy, int r) {
+        for (int dy = -r; dy <= r; ++dy) {
+            const int half = r - std::abs(dy);
+            p.fill(cx - half, cy + dy, 2 * half + 1, 1, kGoldR, kGoldG, kGoldB);
+        }
+        const int core = std::max(1, r / 3);
+        for (int dy = -core; dy <= core; ++dy) {
+            const int half = core - std::abs(dy);
+            p.fill(cx - half, cy + dy, 2 * half + 1, 1, kDeepR, kDeepG, kDeepB);
+        }
+    };
+    // Brackets: a short gold L inside each corner, a unit in from the inner
+    // rule, so the corners read heavier than the edges.
+    const int arm = 16 * unit, b = in + 2 * unit;
+    auto bracket = [&](int x, int y, int dx, int dy) {
+        p.fill(dx > 0 ? x : x - arm + 1, y, arm, thin, kGoldR, kGoldG, kGoldB);
+        p.fill(x, dy > 0 ? y : y - arm + 1, thin, arm, kGoldR, kGoldG, kGoldB);
+    };
+    bracket(b, b, 1, 1);
+    bracket(p.pw - 1 - b, b, -1, 1);
+    bracket(b, p.ph - 1 - b, 1, -1);
+    bracket(p.pw - 1 - b, p.ph - 1 - b, -1, -1);
+    const int r = 3 * unit;
+    diamond(in, in, r);
+    diamond(p.pw - 1 - in, in, r);
+    diamond(in, p.ph - 1 - in, r);
+    diamond(p.pw - 1 - in, p.ph - 1 - in, r);
+    diamond(p.pw / 2, in, 2 * unit);
+    diamond(p.pw / 2, p.ph - 1 - in, 2 * unit);
+    diamond(in, p.ph / 2, 2 * unit);
+    diamond(p.pw - 1 - in, p.ph / 2, 2 * unit);
+}
+
+// The frame, and the mirrored part of the console's picture centred in it.
+//
+// Magnified by a whole number, nearest-sampled like everything else here,
+// and the SAME number for PRESS START, the menu strip and a whole save list:
+// the largest that fits a full 240x160 picture inside the frame (4 on both
+// games' panels), so a console pixel is one size on every pre-game screen
+// and nothing jumps when the title gives way to the menu.
+inline void compose_pregame(const Paint& p, const PreGameView* v) {
+    // The frame never changes and the mirror does, sometimes every frame
+    // (PRESS START's fade), so the frame is drawn once per panel size and
+    // copied: measured 1.6 ms a compose drawing it each time on the desktop.
+    static std::vector<std::uint8_t> frame;
+    static int frame_w = 0, frame_h = 0;
+    const std::size_t bytes = std::size_t(p.pw) * p.ph * 3u;
+    if (frame_w != p.pw || frame_h != p.ph || frame.size() != bytes) {
+        frame.assign(bytes, 0);
+        compose_pregame_frame(Paint{frame.data(), p.pw, p.ph});
+        frame_w = p.pw;
+        frame_h = p.ph;
+    }
+    std::copy(frame.begin(), frame.end(), p.rgb);
+    if (v == nullptr || v->mirror == nullptr || v->crop_w <= 0 || v->crop_h <= 0) return;
+    const int unit = std::max(1, p.pw / 256);
+    const int pad = 8 * unit;
+    const int scale = std::max(1, std::min((p.pw - 2 * pad) / kViewW,
+                                           (p.ph - 2 * pad) / kViewH));
+    const int w = v->crop_w * scale, h = v->crop_h * scale;
+    const int x0 = (p.pw - w) / 2, y0 = (p.ph - h) / 2;
+    if (v->boxed)
+        p.frame(x0 - 2 * unit, y0 - 2 * unit, w + 4 * unit, h + 4 * unit,
+                std::max(1, unit / 2), 150, 116, 52);
+    for (int y = 0; y < v->crop_h; ++y) {
+        const std::uint8_t* row =
+            v->mirror + (std::size_t(v->crop_y + y) * kViewW + v->crop_x) * 3u;
+        for (int x = 0; x < v->crop_w;) {
+            // Runs of one colour as single fills, as the portraits are drawn.
+            const std::uint8_t* c = row + std::size_t(x) * 3u;
+            int end = x + 1;
+            while (end < v->crop_w && std::equal(c, c + 3, row + std::size_t(end) * 3u)) ++end;
+            p.fill(x0 + x * scale, y0 + y * scale, (end - x) * scale, scale, c[0], c[1], c[2]);
+            x = end;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The resting panel: the active party.
 //
 // Dark Dawn's bottom screen rests on party status and summons its map with Y;
@@ -527,20 +687,13 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     const bool have = r != nullptr && r->members > 0;
     if (!have) {
         // No party to show. In practice that means no file is loaded yet --
-        // the title screen, the file select, the save list -- so it says so
-        // rather than looking like an empty panel, which reads as a bug.
-        //
-        // The two lines are placed from the title's own height and not by
-        // eye: at 2 * unit the glyphs are 16 * unit tall, so a subtitle four
-        // units below the midpoint sits *inside* them. It did, on the device,
-        // and the two lines overlapped.
-        const int mid = p.ph / 2;
-        p.text_centred(mid - 16 * unit, "PARTY STATUS", 2 * unit,
-                       kTextR, kTextG, kTextB);
-        p.text_centred(mid + 6 * unit, "WAITING FOR A SAVED GAME", unit,
-                       kDimR, kDimG, kDimB);
-        p.text_centred(p.ph - 10 * unit, "PRESS R FOR THE MAP", unit,
-                       kEdgeR, kEdgeG, kEdgeB);
+        // the intro, the attract loop, New Game's name entry -- so the panel
+        // wears the same designed frame as the title screens around it
+        // rather than a message. It used to say "PARTY STATUS / WAITING FOR
+        // A SAVED GAME / PRESS R FOR THE MAP", and the last of those was
+        // wrong on every screen it appeared on: no file is loaded, so R does
+        // nothing there. compose_pregame_frame() is the frame.
+        compose_pregame_frame(p);
         return;
     }
 
@@ -658,18 +811,39 @@ inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
     std::error_code ec;
     std::filesystem::create_directories(d.dir, ec);
     char path[1024];
-    std::snprintf(path, sizeof(path), "%s/panel_%06llu.png", d.dir.c_str(),
-                  static_cast<unsigned long long>(calls / 60ull));
+    // GSR_MAP_PANEL_EVERY_FRAME: one file per composed panel, named by the
+    // guest frame, so a panel can be put beside the top screen's framedump
+    // of the same frame. A measurement switch; off, the old rolling name.
+    static const bool every = gbarecomp::env_flag("GSR_MAP_PANEL_EVERY_FRAME");
+    const gba::GbaPpu* ppu = every ? gbarecomp::active_ppu() : nullptr;
+    if (ppu != nullptr)
+        std::snprintf(path, sizeof(path), "%s/panel_f%06llu.png", d.dir.c_str(),
+                      static_cast<unsigned long long>(ppu->frame_count()));
+    else
+        std::snprintf(path, sizeof(path), "%s/panel_%06llu.png", d.dir.c_str(),
+                      static_cast<unsigned long long>(calls / 60ull));
     if (gbarecomp::write_png(path, panel.data(), panel_w, panel_h)) {
         std::fprintf(stderr,
             "[map-panel] %s  %s  map %dx%d at %dx  window %d,%d %dx%d  "
             "party %d,%d (valid=%d)  on_map=%d\n",
-            path, v.content == Content::Map ? "map" : "resting",
+            path, v.content == Content::Map ? "map"
+                  : v.content == Content::PreGame ? "pregame" : "resting",
             v.width, v.height, v.scale, v.view_x, v.view_y,
             v.view_w, v.view_h, v.marker.x, v.marker.y,
             int(v.marker.valid), int(v.on_map));
     }
 }
+
+// What composing and publishing a pre-game panel costs, for the device log
+// (pregame_panel.h prints it beside the mirror's cost). Composes happen only
+// when what is mirrored changed, so `count` is also how often that is.
+struct ComposeCost {
+    double us = 0;
+    unsigned long long count = 0;
+    void record(double v) { us += v; ++count; }
+    double mean() const { return count ? us / double(count) : 0.0; }
+};
+inline ComposeCost& pregame_compose_cost() { static ComposeCost c; return c; }
 
 // Compose one panel and publish it.
 inline void publish(const View& v) {
@@ -700,8 +874,16 @@ inline void publish(const View& v) {
     static Content composed = Content::Resting;
     const bool swapped = v.content != composed;
     const bool due = (calls++ % 10ull) == 0ull;
-    if (!due && !swapped) return;
+    // The pre-game panel also composes whenever what it mirrors changed: a
+    // cursor step or a step of PRESS START's fade is an answer to the game,
+    // and nine frames of latency on it would be visible. Unchanged frames --
+    // most of them -- cost nothing.
+    static std::uint32_t pregame_hash = 0;
+    const bool pregame_changed = v.content == Content::PreGame &&
+        v.pregame != nullptr && v.pregame->hash != pregame_hash;
+    if (!due && !swapped && !pregame_changed) return;
     composed = v.content;
+    if (v.content == Content::PreGame && v.pregame != nullptr) pregame_hash = v.pregame->hash;
 
     const int panel_w = v.width * v.scale, panel_h = v.height * v.scale;
     std::vector<std::uint8_t> panel(std::size_t(panel_w) * panel_h * 3u, 0);
@@ -714,6 +896,15 @@ inline void publish(const View& v) {
     // The map is summoned, not permanent: at rest the panel is the party.
     // Same canvas, same size, so the snapshot's size never changes and the
     // Android side never re-makes its bitmap over a swap.
+    if (v.content == Content::PreGame) {
+        const auto t0 = std::chrono::steady_clock::now();
+        compose_pregame(Paint{panel.data(), panel_w, panel_h}, v.pregame);
+        publish_snapshot(panel, panel_w, panel_h);
+        pregame_compose_cost().record(std::chrono::duration<double, std::micro>(
+            std::chrono::steady_clock::now() - t0).count());
+        dump_panel(panel, panel_w, panel_h, v, calls);
+        return;
+    }
     if (v.content == Content::Resting) {
         compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
         publish_snapshot(panel, panel_w, panel_h);
@@ -811,6 +1002,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeFetch(
         JNIEnv* env, jclass, jintArray out) {
     using namespace gsr::map_panel;
+    note_poll();
     std::lock_guard<std::mutex> held(snapshot_lock());
     const std::vector<std::uint32_t>& pixels = snapshot_pixels();
     if (pixels.empty()) return 0;
@@ -836,6 +1028,20 @@ Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeSize(
     return jint((panel_width() << 16) | panel_height());
 }
 
+// The generation of the current snapshot, or 0 before the first. The panel
+// asks this every display frame and fetches the pixels only when it moved,
+// which is what lets it follow a menu cursor without copying a megabyte of
+// unchanged panel sixty times a second. Each ask also says the panel is up
+// (map_panel.h panel_up()).
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeGeneration(
+        JNIEnv*, jclass) {
+    using namespace gsr::map_panel;
+    note_poll();
+    std::lock_guard<std::mutex> held(snapshot_lock());
+    return snapshot_pixels().empty() ? 0 : jint(snapshot_generation());
+}
+
 namespace gsr::map_panel {
 
 // Once, as soon as there is a VM to talk to.
@@ -853,8 +1059,11 @@ inline void register_bridge() {
         { const_cast<char*>("nativeSize"), const_cast<char*>("()I"),
           reinterpret_cast<void*>(
               Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeSize) },
+        { const_cast<char*>("nativeGeneration"), const_cast<char*>("()I"),
+          reinterpret_cast<void*>(
+              Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeGeneration) },
     };
-    const jint rc = env->RegisterNatives(cls, methods, 2);
+    const jint rc = env->RegisterNatives(cls, methods, 3);
     env->DeleteLocalRef(cls);
     if (rc != JNI_OK) { env->ExceptionClear(); return; }
     done = true;

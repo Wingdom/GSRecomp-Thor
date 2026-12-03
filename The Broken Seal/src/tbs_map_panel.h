@@ -28,6 +28,7 @@
 #include "tbs_flat_map.h"
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
+#include "../../shared_game/pregame_panel.h"
 
 namespace tbs_map_panel {
 
@@ -169,6 +170,8 @@ inline const gsr::map_panel::Resting* tbs_resting(bool running) {
 // presented frame from golden_sun_present_override() in runner_main.cpp, which
 // is the seam that runs whatever renderer is in use; it needs no screen of its
 // own to be on.
+inline const gsr::pregame::Game kPregame{};
+
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
     const bool say = (seen++ % 60ull) == 0ull;   // ~1 Hz
@@ -178,6 +181,7 @@ inline void publish_from_bus() {
     if (say) {
         set_dump_enabled(gbarecomp::game_option_get(kDumpOptionKey, 0) != 0);
         gsr::map_panel::refresh_hold_enabled();
+        gsr::pregame::refresh_enabled();
     }
     // Released FIRST, every frame, and only put back by a positive map
     // detection below. A frame that cannot read the bus at all therefore
@@ -197,6 +201,12 @@ inline void publish_from_bus() {
         return;
     }
     constexpr std::size_t kEwramBytes = 0x40000u;
+    // The pre-game screens, decided before anything below can return early:
+    // what it decides is applied at the end of this present and cleared for
+    // the next, so a skipped decision hides nothing (pregame_panel.h).
+    const unsigned map_number = gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber);
+    const gsr::map_panel::PreGameView* pregame =
+        gsr::pregame::update(kPregame, bus, gbarecomp::active_ppu(), map_number);
 
     // The map itself comes out of the CARTRIDGE, so it is there on every
     // screen -- a dungeon, a shop, a battle -- and on the first frame after a
@@ -280,14 +290,14 @@ inline void publish_from_bus() {
     // from guest memory, never from input -- the game keeps handling R
     // itself, which is what keeps this out of Tier 4's desync risk.
     view.content = on_map ? gsr::map_panel::Content::Map
-                          : gsr::map_panel::Content::Resting;
+                 : pregame != nullptr ? gsr::map_panel::Content::PreGame
+                                      : gsr::map_panel::Content::Resting;
+    view.pregame = pregame;
     // A file is actually loaded: the map number is 0 until one is. Without
     // this the panel shows the party the game sets up behind its own title
     // screen (party_status.h says more). The Lost Age's line is the same but
     // for its own constant.
-    view.resting = tbs_resting(
-        gsr::map_panel::reg(ewram, tbs_flat_map::kMapNumber) >=
-            tbs_flat_map::kFirstPlayableMap);
+    view.resting = tbs_resting(map_number >= tbs_flat_map::kFirstPlayableMap);
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

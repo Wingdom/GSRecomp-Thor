@@ -227,6 +227,9 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // chosen arrangement, and the switch is there to feel it both ways.
     {tla_map_panel::kHoldSwitchLabel, tla_map_panel::kHoldSwitchCaption,
      tla_map_panel::kHoldOptionKey, 1},
+    // PRESS START on the bottom screen.
+    {gsr::pregame::kSwitchLabel, gsr::pregame::kSwitchCaption,
+     gsr::pregame::kOptionKey, 1},
     {gbarecomp::walk_through_walls::kSwitchLabel,
      gbarecomp::walk_through_walls::kSwitchCaption,
      gbarecomp::walk_through_walls::kOptionKey}};
