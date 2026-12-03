@@ -88,6 +88,21 @@ Measurements and method: [thor/notes/](notes/).
   of 448 arbitrary offsets are refused. See
   `notes/2026-12-02-portrait-codec.md`.
 
+- **The pre-game screens use both screens**, in both games, verified on the
+  desktop (**not yet on the Thor**). On the title, PRESS START moves to the
+  bottom screen and fades there with the game's own blend; the copyright
+  notice stays on top because it is part of the title picture. After START
+  the top shows the logo alone, and the menu and everything Continue, Copy
+  and Erase open from it (save lists, the Copying box, the erase
+  confirmation) are on the bottom. Mirrored from the console's own
+  VBlank-latched frame with only the hidden layers, so cursor, highlight and
+  blink are the game's; nothing intercepts input. Detected by each screen's
+  construction, because the map number reads 2 mid-Copy. On the desktop the
+  top screen is byte-identical to the console picture without the moved
+  elements on every steady frame, and the in-game map and party panels from
+  all 13 savestates are byte-identical to before. F1 > Game "Title screens
+  on the bottom screen". See `notes/2026-12-02-title-screens.md`.
+
 Known-wrong or unfinished: items, Psynergy, equipment and Djinn-on-standby are
 still missing from the bottom screen.
 **Djinn on standby is deliberately absent rather than wrong**: `+0x118` counts
@@ -128,6 +143,7 @@ affine overworld, not the flat map).
 |---|---|
 | `shared_game/portrait.h` | the party's faces: The Broken Seal's `0x08015AFC` MTF nibble codec ported host-side, the portrait container and the per-session cache. One copy for both games; its header comment is the format. |
 | `shared_game/map_panel.h` | the composer, the published snapshot, the PNG dump and the JNI entry point. One copy for both games; geometry arrives in a `View`. |
+| `shared_game/pregame_panel.h` | the title, title menu and save lists on the bottom screen: detection by construction, the menu latch, the mirror and the panel's own hide mask. Its header comment is the design. |
 | `The Lost Age/src/tla_map_panel.h` | TLA's map source, marker projection and `publish_from_bus()` |
 | `The Lost Age/src/tla_flat_map.h` | upstream's reconstruction of the flat world map from ROM file `0x24`: 512×384 behind a scrolling window. Its header comment documents the tile layout, the palette conversion and the registers. Read it first. |
 | `The Lost Age/src/tla_rewind.cpp` | installs the per-frame present hook `publish_from_bus()` rides; defines `GSR_MAP_PANEL_JNI` |
@@ -136,7 +152,7 @@ affine overworld, not the flat map).
 | `The Broken Seal/src/runner_main.cpp` | `golden_sun_present_override()` is TBS's seam; defines `GSR_MAP_PANEL_JNI` |
 | `scripts/android/java/.../ThorPanel.java` | Application subclass; opens the Presentation |
 | `scripts/android/java/.../ThorPanelBridge.java` | JNI; loads the engine by soname; `nativeSize()` |
-| `engine/src/gba/gba_ppu.{h,cpp}` | `g_hide_bg0..3`, `g_hide_obj`, `g_hide_obj_prio` |
+| `engine/src/gba/gba_ppu.{h,cpp}` | `g_hide_bg0..3`, `g_hide_obj`, `g_hide_obj_prio` (the player's, F1 Layers); `g_panel_hide_bg` / `g_panel_hide_obj_prio` (the panel's); `render_latched_scene_showing()` |
 | `engine/src/runtime/runtime.cpp` | `GSR_LAYER_REPORT`, `GSR_OAM_REPORT`, latch bypass |
 | `engine/src/runtime/host_config_ui.h` | `ConfigUiState`, already carries `hide_bg0..3` |
 
@@ -304,6 +320,7 @@ All on the desktop build. Savestates in `work/states/`:
 | `tla.state5` | battle |
 | `tla.state6` | world map (L) |
 | `tla.state7` | overworld map (R / Select) |
+| `tla.titlemenu` | the title menu, cursor on Continue (scripted: START at 2400, saved at 2640) |
 
 ```
 GSR_LAYER_REPORT=1          DISPCNT + BGCNT for the captured frame

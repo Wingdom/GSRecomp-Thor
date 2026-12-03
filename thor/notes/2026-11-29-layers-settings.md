@@ -105,9 +105,17 @@ The same two edits apply to The Broken Seal
   polled from SDL finger state once per frame, and a tap's down and up can
   fall between two polls. `input swipe X Y X Y 220` holds the finger long
   enough. Neither `input keyevent` nor `xdotool` reaches the guest at all.
-- **Several screens are painted by the runner, not the PPU**: the title, the
-  file select and the save list. Hiding layers there changes nothing even
-  when everything is working. Use the world map or the field to test.
+- ~~**Several screens are painted by the runner, not the PPU**: the title,
+  the file select and the save list. Hiding layers there changes nothing
+  even when everything is working.~~ **Wrong, measured 2026-12-02**, in both
+  games under launcher conditions: on the title, the title menu and every
+  save list each element is on a BG layer or a sprite priority, and hiding it
+  removes exactly that element (PRESS START is priority-0 sprites; the menu
+  and the save lists are BG0 plus priority-0 sprites over BG2). Only the
+  nine-file save box's scrollbar and red rows are painted by the host. The
+  line was probably true before the card learned to stand down (15d8794 /
+  6240c21) and the latch learned to match suppression (b5edbae). See
+  `2026-12-02-title-screens.md` §1.
 - **Do not `pkill -f TLARecomp`** from a shell whose own command line
   contains that string: it kills the shell.
 - The desktop binary run directly is *not* a launcher session. Anything
