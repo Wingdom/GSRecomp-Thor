@@ -3,6 +3,7 @@
 // using its own assets and applies Result.
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <vector>
@@ -164,7 +165,30 @@ struct View {
     int cursor = 0;
     int gap_before = -1;          // a little space above this row (Continue, Begin)
     const run_code::Entry* entry = nullptr;  // the letter grid instead of rows
+    bool back = false;            // B goes somewhere (the bottom screen draws a Back)
+
+    // Where both games' painters put the title and each row, in pixels below
+    // the question window's inner top. The bottom screen's taps are
+    // hit-tested against the same numbers (pregame_panel.h).
+    static constexpr int kTitleY = 0, kSubtitleY = 12, kRowPitch = 12, kGapY = 4, kLabelX = 8;
+    int row_y(int row) const {
+        const int first = subtitle.empty() ? 18 : 30;
+        return first + row * kRowPitch + (gap_before >= 0 && row >= gap_before ? kGapY : 0);
+    }
 };
+
+// One line for the logs: every answer but the seed, which is fresh each run.
+inline std::string describe(const Result& r, bool items_and_coins = true) {
+    char line[160];
+    const auto& c = r.challenge;
+    std::snprintf(line, sizeof line,
+                  "difficulty=%d choices=0x%04X challenge=%d:%u,%u,%u,%u seamless=%d skip=%d "
+                  "autosave=%d names=%d",
+                  r.difficulty, unsigned(r.run(items_and_coins).choices), c.size, unsigned(c.picks[0]),
+                  unsigned(c.picks[1]), unsigned(c.picks[2]), unsigned(c.picks[3]), int(r.seamless),
+                  int(r.skip_opening), int(r.autosave), int(r.name_others));
+    return line;
+}
 
 class Flow {
 public:
@@ -198,8 +222,9 @@ public:
         return m;
     }
 
-    // New presses (KEYINPUT bits, active high).
-    void keys(std::uint16_t down) {
+    // New presses (KEYINPUT bits, active high). `at` >= 0: a tap on that row
+    // of the View (the bottom screen), which puts the cursor there first.
+    void keys(std::uint16_t down, int at = -1) {
         constexpr std::uint16_t kA = 1, kB = 2, kStart = 8, kRight = 0x10, kLeft = 0x20, kUp = 0x40, kDown = 0x80;
         if (!open_) return;
         if (stage_ == Stage::CodeEntry) {
@@ -222,6 +247,10 @@ public:
             }
         }
         const int rows = static_cast<int>(view().rows.size());
+        if (at >= 0 && at < rows) {
+            cursor_ = at;
+            moved_ = true;
+        }
         if (rows > 0 && (down & (kUp | kDown))) {
             cursor_ = (cursor_ + ((down & kDown) ? 1 : rows - 1)) % rows;
             moved_ = true;
@@ -239,6 +268,7 @@ public:
     View view() const {
         View v;
         v.cursor = cursor_;
+        v.back = !history_.empty() || (stage_ == Stage::Picks && result_.challenge.size > 0);
         const auto t = [&](const char* s) { return options_.text ? options_.text(s) : std::string(s); };
         const auto row = [&](const char* label, const char* help, int box = -1, bool locked = false) {
             v.rows.push_back({t(label), box, locked, t(help)});

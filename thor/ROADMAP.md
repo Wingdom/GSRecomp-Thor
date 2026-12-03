@@ -423,6 +423,13 @@ panels cannot.
       taps off the options, too early, on the save lists and with no saves
       are dropped. `thor/notes/2026-12-03-title-menu-touch.md`. Next: the
       save list.
+- [x] **New Game's questions on the bottom screen, by touch** (2026-12-03).
+      The flow's View is painted into the bottom mirror and left off the
+      top; a tap is A on that row (or B on the drawn Back) through the
+      flow's own key handler. Touch and buttons give identical Results in
+      four answer sets across both games, Back included; walked on the Thor
+      in both. `thor/notes/2026-12-03-new-game-touch.md`. Not yet: the
+      letter grid (Type a seed) and the game's name keyboard.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.
 - [ ] **Tap an item or Psynergy to use it.**

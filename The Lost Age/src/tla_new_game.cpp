@@ -82,6 +82,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -449,6 +450,10 @@ bool g_transferred = false;       // data from Golden Sun: no randomizing, no ch
 unsigned long long g_row_since = 0;
 std::uint16_t g_keys_down = 0;   // pressed now (KEYINPUT inverted)
 std::uint16_t g_keys_held = 0;   // seen last frame
+// A tap on the bottom screen (pregame_panel.h): A on row g_tap_at, or B, for
+// the next held frame, which hands it to the flow with the buttons' presses.
+std::uint16_t g_tap_down = 0;
+int g_tap_at = -1;
 bool g_levels_pending = false, g_weapons_pending = false;
 bool g_skip_opening_pending = false;
 // The questions open before the Golden Sun transfer question, after naming,
@@ -519,6 +524,8 @@ void open_flow(bool names) {
     if (names) g_flow.open_names(flow_options());
     else g_flow.open(flow_options());
     g_names_open = names;
+    g_tap_down = 0;
+    g_tap_at = -1;
     g_row_since = runtime_current_frame();
     g_keys_held = 0x3FFu;  // the key that confirmed the name is still down
 }
@@ -557,6 +564,8 @@ void apply_choices(const gsr::new_game::Result& r) {
 }
 
 void finish_flow() {
+    std::fprintf(stderr, "[new-game] %s: %s\n", g_names_open ? "names" : "result",
+                 gsr::new_game::describe(g_flow.result()).c_str());
     if (g_names_open) {
         g_names = g_flow.result().name_others ? Names::Yes : Names::No;
         return;
@@ -569,10 +578,14 @@ void finish_flow() {
 
 // Once a held frame: the new presses go to the open question.
 void flow_keys() {
-    const std::uint16_t pressed = g_keys_down & static_cast<std::uint16_t>(~g_keys_held);
+    std::uint16_t pressed = g_keys_down & static_cast<std::uint16_t>(~g_keys_held);
     g_keys_held = g_keys_down;
+    const int at = g_tap_at;
+    pressed |= g_tap_down;
+    g_tap_down = 0;
+    g_tap_at = -1;
     if (!pressed) return;
-    g_flow.keys(pressed);
+    g_flow.keys(pressed, at);
     if (g_flow.moved()) g_row_since = runtime_current_frame();
     if (!g_flow.is_open()) finish_flow();
 }
@@ -833,7 +846,9 @@ std::function<void(int, int, std::uint8_t)> clipped(
 //     y 32, bottom border at (17 - 1) * 8 - 8 = 120 below).
 //   - Inside it: title at 0 (a second line at 12), rows from 18 (30), 12 apart; eight
 //     rows and a gap end by 120.
-void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
+// `touch`: the bottom screen's layout, with a Back at the title line's left
+// when B goes somewhere (pregame_panel.h hit-tests it).
+void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h, bool touch = false) {
     namespace rc = gsr::run_code;
     const auto put = tla_menu_pixel_writer(rgb, w, h);
     constexpr int kTileX = 1, kTiles = 28;
@@ -905,16 +920,21 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
             for (int dy = 2; dy < 5; ++dy)
                 for (int dx = 2; dx < 5; ++dx) put(x + dx, y + dy, ink);
     };
-    centred(view.title, top);
-    int first = 18;
-    if (!view.subtitle.empty()) {
-        centred(view.subtitle, top + 12);
-        first = 30;
+    using View = gsr::new_game::View;
+    constexpr int kLabelX = View::kLabelX;
+    {
+        int x = kInnerX + (kInnerWidth - static_cast<int>(tla_menu_text_width(view.title))) / 2;
+        if (touch && view.back) {
+            const std::string back = tla_menu_label("Back");
+            tla_menu_draw_text(back, kInnerX + kLabelX, top + View::kTitleY, put);
+            x = std::max(x, kInnerX + kLabelX + static_cast<int>(tla_menu_text_width(back)) + 8);
+        }
+        tla_menu_draw_text(view.title, x, top + View::kTitleY, put);
     }
-    constexpr int kPitch = 12, kGapY = 4, kLabelX = 8;
+    if (!view.subtitle.empty()) centred(view.subtitle, top + View::kSubtitleY);
     for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
         const auto& r = view.rows[static_cast<std::size_t>(row)];
-        const int y = top + first + row * kPitch + (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
+        const int y = top + view.row_y(row);
         if (row == view.cursor) tla_menu_draw_text(">", kInnerX + kLabelX, y, put);
         int x = kInnerX + kLabelX + 10 + r.indent;
         if (r.box >= 0) {
@@ -1068,6 +1088,23 @@ bool tla_new_game_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t he
     return true;
 }
 
+// The bottom screen's side (pregame_panel.h NewGame).
+bool tla_new_game_view(gsr::new_game::View* out) {
+    if (!flow_open()) return false;
+    if (out) *out = g_flow.view();
+    return true;
+}
+void tla_new_game_paint_bottom(std::uint8_t* rgb, int width, int height) {
+    if (flow_open())
+        paint_flow(rgb, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), true);
+}
+bool tla_new_game_tap(std::uint16_t down, int at) {
+    if (g_tap_down != 0 || !flow_open()) return false;
+    g_tap_down = down;
+    g_tap_at = at;
+    return true;
+}
+
 unsigned tla_tracker_reward(unsigned flag) {
     return gsr::treasure::tla::state.tracker_reward(static_cast<std::uint16_t>(flag));
 }
@@ -1078,6 +1115,8 @@ unsigned tla_tracker_gift(unsigned pack, unsigned item) {
 
 void tla_new_game_reset() {
     g_flow = {};
+    g_tap_down = 0;
+    g_tap_at = -1;
     g_early = g_chosen = false;
     g_hold = Hold::Off;
     g_before_import = g_skip_import_question = false;

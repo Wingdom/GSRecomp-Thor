@@ -81,6 +81,7 @@
 #include "gba_ppu.h"
 #include "game_options.h"
 #include "map_panel.h"
+#include "new_game_flow.h"
 #include "panel_touch.h"
 #include "runtime_bus_bridge.h"
 
@@ -103,6 +104,26 @@ inline const char* screen_name(Screen s) {
 inline constexpr unsigned kTitleBg = 0x0u, kTitleObj = 0x1u;   // PRESS START
 inline constexpr unsigned kMenuBg = 0x1u, kMenuObj = 0x1u;     // BG0 + priority 0
 
+// New Game's questions (new_game_flow.h). They are the recomp's, not the
+// game's: each game paints the flow's View after the console, so on the
+// bottom screen its painter draws into the mirror, as the save box's does,
+// and the top screen leaves it out (flow_hidden_on_top()). A tap goes into
+// the flow through the game's own key handler, the one its buttons reach:
+// A on the tapped row, or B on the drawn Back. The letter grid (CodeEntry)
+// stays on the top screen and takes no taps.
+struct NewGame {
+    // The flow's View while it is open; false when it is not.
+    bool (*view)(gsr::new_game::View* out) = nullptr;
+    // Its painter, with the bottom screen's Back, into a 240x160 picture.
+    void (*paint)(std::uint8_t* rgb, int width, int height) = nullptr;
+    // Hands the game's key handler `down` (A or B) with the tapped row (-1
+    // none) for its next turn. False while one is still waiting.
+    bool (*press)(std::uint16_t down, int at) = nullptr;
+    // The question window's inner box, console pixels (View::row_y is below
+    // its top).
+    int inner_x = 16, inner_y = 32, inner_w = 208;
+};
+
 // What differs between the two games.
 struct Game {
     // Console rows [copyright_top, copyright_bottom) hold the copyright
@@ -118,6 +139,8 @@ struct Game {
     // revision's mapping (gs::ram) is asked when it is first needed. Null: no
     // title-menu taps.
     std::uint32_t (*menu_context_slot)() = nullptr;
+    // New Game's questions. Null: they stay on the top screen.
+    const NewGame* new_game = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -163,6 +186,9 @@ struct State {
     int walk_target = -1, walk_steps = 0;
     std::uint64_t walk_since = 0;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
+    // New Game's questions: shown below this frame (next), and left out of
+    // the top screen on the frame being presented (applied).
+    bool next_flow = false, flow_applied = false, flow_said = false;
     Screen applied_screen = Screen::None; // what the current masks were for
     std::array<std::uint8_t, kW * kH * 3> mirror{};
     gsr::map_panel::PreGameView view;
@@ -329,6 +355,24 @@ inline int hit_option(const MenuRow& r, int cx, int cy) {
     return -1;
 }
 
+// New Game's questions: the row under console pixel (cx, cy), from the
+// View's own row geometry (View::row_y, what both painters draw with); a
+// row's band is its pitch, from 2 px above its text. kFlowBack: the Back the
+// bottom screen draws at the left of the title line (kFlowBackW wide).
+inline constexpr int kFlowMiss = -1, kFlowBack = -2, kFlowBackW = 56;
+inline int hit_flow(const NewGame& ng, const gsr::new_game::View& v, int cx, int cy) {
+    const int x = cx - ng.inner_x, y = cy - ng.inner_y;
+    if (x < 0 || x >= ng.inner_w) return kFlowMiss;
+    const int t = gsr::new_game::View::kTitleY;
+    if (v.back && x < kFlowBackW && y >= t - 2 && y < t - 2 + gsr::new_game::View::kRowPitch)
+        return kFlowBack;
+    for (int i = 0; i < int(v.rows.size()); ++i) {
+        const int top = v.row_y(i) - 2;
+        if (y >= top && y < top + gsr::new_game::View::kRowPitch) return i;
+    }
+    return kFlowMiss;
+}
+
 inline std::uint32_t fnv(const std::uint8_t* p, std::size_t n, std::uint32_t h) {
     for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 16777619u;
     return h;
@@ -341,6 +385,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
     st.next_bg = st.next_obj = 0;
+    st.next_flow = false;
     // The bottom screen's touches, turned into taps once a frame
     // (panel_touch.h). Before anything below can return early.
     gsr::panel_touch::pump();
@@ -394,6 +439,24 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (allowed && st.screen == Screen::Menu) { want_bg = kMenuBg; want_obj = kMenuObj; }
     const unsigned show_bg = want_bg | applied_bg, show_obj = want_obj | applied_obj;
 
+    // New Game's questions. Shown below while open on any stage but the
+    // letter grid, and only when nothing of the console is hidden (they never
+    // share a frame with the title menu). Drawn below while the top screen
+    // still leaves them out (flow_applied), as for the layers.
+    gsr::new_game::View flow_view;
+    const NewGame* ng = g.new_game;
+    const bool flow_open = ng != nullptr && ng->view != nullptr && ng->view(&flow_view);
+    const bool want_flow = flow_open && allowed && flow_view.entry == nullptr &&
+                           want_bg == 0u && want_obj == 0u && applied_bg == 0u && applied_obj == 0u;
+    const bool show_flow = flow_open && (want_flow || st.flow_applied);
+    if (want_flow != st.flow_applied && want_flow != st.flow_said) {
+        st.flow_said = want_flow;
+        std::fprintf(stderr, "[pregame] new game questions %s the bottom screen at frame %llu (%s)\n",
+                     want_flow ? "on" : "off", static_cast<unsigned long long>(ppu->frame_count()),
+                     flow_view.title.c_str());
+        GSR_PANEL_LOG("pregame new game questions %s bottom", want_flow ? "on" : "off");
+    }
+
     // Touch. On the title, a tap anywhere on the bottom screen is START --
     // the button PRESS START asks for, pressed through the game's own pad
     // (panel_touch.h press()), so the game handles it exactly as a real
@@ -410,7 +473,34 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // panel is up and F1's switch is on, like everything else here.
     const bool intro_taps = st.screen == Screen::None && st.intro && map == 0u &&
                             st.enabled && gsr::map_panel::panel_up();
-    if (intro_taps) {
+    if (flow_open) {
+        // A tap on a row is A on that row; on Back, B. Only once the top
+        // screen has left the questions out (so the bottom has shown them)
+        // and the panel shows the whole picture they are drawn in. While the
+        // questions are open no other screen's action may take a tap: the
+        // game's key handler would hand its START to them.
+        const auto& geo = gsr::map_panel::mirror_geometry();
+        const bool ready = want_flow && st.flow_applied && geo.valid && geo.crop_x == 0 && geo.crop_y == 0 &&
+                           geo.crop_w == kW && geo.crop_h == kH;
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            int cx = -1, cy = -1;
+            const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            const int hit = ready && on ? hit_flow(*ng, flow_view, cx, cy) : kFlowMiss;
+            const bool sent = hit != kFlowMiss &&
+                ng->press(hit == kFlowBack ? gsr::panel_touch::kB : gsr::panel_touch::kA,
+                          hit == kFlowBack ? -1 : hit);
+            std::fprintf(stderr, "[touch] new game: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "on %s -> %s%d%s\n", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(ppu->frame_count()), flow_view.title.c_str(),
+                         !ready ? "dropped, not ready " : hit == kFlowMiss ? "dropped, no row " :
+                         hit == kFlowBack ? "Back " : "row ", hit, hit != kFlowMiss && !sent ?
+                         " (dropped, one waiting)" : "");
+            GSR_PANEL_LOG("touch new game tap panel=%d,%d console=%d,%d ready=%d hit=%d sent=%d",
+                          tap.x, tap.y, cx, cy, int(ready), hit, int(sent));
+        }
+        gsr::panel_touch::drop_taps();
+    } else if (intro_taps) {
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             gsr::panel_touch::press(gsr::panel_touch::kStart);
@@ -530,6 +620,26 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         }
         st.strip_x0 = kW; st.strip_y0 = kH; st.strip_x1 = 0; st.strip_y1 = 0;
         st.seen_x0 = st.seen_x1 = -1; st.seen_y0 = kH; st.seen_y1 = 0; st.seen_frames = 0;
+    }
+    if (show_flow) {
+        // The questions alone, over the panel's ground.
+        const auto t0 = std::chrono::steady_clock::now();
+        for (std::size_t i = 0; i < st.mirror.size(); i += 3) {
+            st.mirror[i] = gsr::map_panel::kPreGroundR;
+            st.mirror[i + 1] = gsr::map_panel::kPreGroundG;
+            st.mirror[i + 2] = gsr::map_panel::kPreGroundB;
+        }
+        ng->paint(st.mirror.data(), kW, kH);
+        st.mirror_us += std::chrono::duration<double, std::micro>(
+            std::chrono::steady_clock::now() - t0).count();
+        st.frames += 1;
+        st.next_flow = want_flow;
+        gsr::map_panel::PreGameView& v = st.view;
+        v.mirror = st.mirror.data();
+        v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
+        v.boxed = true;
+        v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
+        return &v;
     }
     if (show_bg == 0u && show_obj == 0u) return nullptr;
 
@@ -683,6 +793,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
 // that belong to the menu stay off the top screen exactly then.
 inline bool menu_hidden_on_top() { return (gba::g_panel_hide_bg & kMenuBg) != 0u; }
 
+// Are New Game's questions on the bottom screen on the frame being presented?
+// The game's top-screen painter leaves them out exactly then.
+inline bool flow_hidden_on_top() { return state().flow_applied; }
+
 // The title menu's copyright notice, painted out of the top screen. Only
 // while the menu really is hidden there (so the picture is the console's,
 // not the card's, and the windows that would cover the logo are gone), and
@@ -716,6 +830,8 @@ inline void end_of_present() {
     gba::g_panel_hide_bg = st.next_bg;
     gba::g_panel_hide_obj_prio = st.next_obj;
     st.next_bg = st.next_obj = 0;
+    st.flow_applied = st.next_flow;
+    st.next_flow = false;
 }
 
 // RAII for the present hooks, which return from more than one place.

@@ -35,6 +35,10 @@
 // bottom screen's mirror while the title menu is down there. Defined in
 // runner_main.cpp, beside the painters it shares with the top screen.
 bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height);
+// New Game's questions on the bottom screen, from runner_cheats.cpp.
+bool tbs_new_game_view(gsr::new_game::View* out);
+void tbs_new_game_paint_bottom(std::uint8_t* rgb, int width, int height);
+bool tbs_new_game_tap(std::uint16_t down, int at);
 
 namespace tbs_map_panel {
 
@@ -185,8 +189,10 @@ inline std::uint32_t tbs_pregame_menu_context_slot() {
     static const std::uint32_t slot = gs::ram(0x03001F38u);
     return slot;
 }
+inline const gsr::pregame::NewGame kPregameNewGame{&tbs_new_game_view, &tbs_new_game_paint_bottom,
+                                                   &tbs_new_game_tap};
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
-                                         &tbs_pregame_menu_context_slot};
+                                         &tbs_pregame_menu_context_slot, &kPregameNewGame};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
