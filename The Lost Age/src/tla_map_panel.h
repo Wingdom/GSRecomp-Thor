@@ -164,7 +164,11 @@ inline const gsr::map_panel::Resting* tla_resting(bool running) {
 inline bool pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
     return tla_save_files_paint(rgb, rgb, std::uint32_t(width), std::uint32_t(height));
 }
-inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays};
+// The menu context slot is the one tla_custom_battle.cpp's Yes/No uses; the
+// title menu is the same generic menu (cursor +0x8C, measured).
+inline std::uint32_t pregame_menu_context_slot() { return 0x030000E8u; }
+inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
+                                         &pregame_menu_context_slot};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;
