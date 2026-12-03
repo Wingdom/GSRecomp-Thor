@@ -13,7 +13,8 @@ Read this note before adding the next interaction. §4 is the recipe.
 |---|---|---|
 | title, PRESS START on the bottom screen | **START** | PRESS START is what the bottom screen shows |
 | title, panel not up or F1's switch off | nothing | the bottom screen does not say "press start" |
-| every other screen | nothing, and the tap is dropped | no action defined yet |
+| **the intro, and the attract loop's replay of it** (bottom screen: the empty frame) | **START**, which skips to the title where the game allows it | the game's own skip, added the same day at the owner's request (§6) |
+| every other screen, **New Game's name entry included** | nothing, and the tap is dropped | no action defined yet; START in name entry would confirm the name |
 
 A dropped tap never fires later. A tap made during the intro does not become
 START when PRESS START appears a moment afterwards; that was measured, not
@@ -99,6 +100,13 @@ keeps driving the game after a tap. Checked on the Thor (§5).
 
 ## 3. Testing
 
+**Saves.** Script runs must never touch the real saves in `ROMs/`. A
+scripted Copy really copies, and a savestate writes its own copy of the save
+extension back on exit. Once that wiped the scratch copy's autosave, and The
+Broken Seal then booted straight to New Game, which looked like a bug in the
+detector. `work/tmp/title/run.sh`, `memdump.sh` and `panel-regress.sh` now give
+every run its own temporary copy of the saves.
+
 **Desktop.** There is no bottom screen, so `GSR_PANEL_TAP_AT=<frame>[,<frame>…]`
 pushes a down and up at those guest frames, by default at the middle of the
 panel. `<frame>@<x>:<y>` puts it at panel pixel (x, y). Everything below the
@@ -153,6 +161,39 @@ which this does not use. Use the display id `dumpsys display` gives the
   Djinn and party reordering in Tier 4.
 - Long press and multi-touch: only the primary pointer is forwarded today.
 
+## 6. The intro skip (added the same day)
+
+During the intro, a real START skips to the title, so a tap does the same.
+Measured first, with START replayed at different frames:
+
+| | START at | title appears | without START |
+|---|---|---|---|
+| The Lost Age | 300 (Camelot logo) | 2285 | 2285 |
+| | 1000 (the video) | **1170** | 2285 |
+| | 1800 (the video) | **1971** | 2285 |
+| | 2200 (the title fading in) | 2285, and no menu | 2285 |
+| The Broken Seal | 400 (the video) | **477** | 602 |
+
+So the logos cannot be skipped, the video can, and START during the title's
+fade-in does nothing. A tap only presses START; whatever the game does with
+START there is what happens.
+
+**The hard part is "the intro" as a state.** Name entry is also map 0 with an
+empty bottom screen, and START there would confirm the name. So
+`pregame_panel.h` keeps a flag:
+
+- **set** at boot, and when the title gives way **without** START in the last
+  60 frames. That is the timeout into the attract loop. The PRESS START sprites
+  leave on the first frame of that fade (measured, both games);
+- **cleared** by the title itself, by the menu latch (which also covers The
+  Broken Seal with no saves, whose boot goes straight to the menu), and by
+  any map number but 0.
+
+START is read from KEYINPUT itself each frame, so it sees the pad, a touch's
+press and an input replay alike. Taps act only while that flag is set, the
+screen is neither title nor menu, the map number is 0, the panel is up and
+F1's switch is on.
+
 ## 5. Verification
 
 **Desktop**, launcher conditions, cold boots with no replayed input:
@@ -169,6 +210,25 @@ Panel-to-console mapping, desktop: a tap at the panel's centre (512,384)
 lands on console (128,128), the middle of PRESS START (sprites x 80–176,
 y 124–132). A tap in a corner is off the mirror, (−1,−1), and is still START,
 because on the title any tap is.
+
+Intro skip, desktop, cold boots, taps only:
+
+| test | result |
+|---|---|
+| TLA tap at 1000 (video) | `intro: tap -> START`, title at 1170: the same as a real START |
+| TBS tap at 400 (video) | title at 477: the same as a real START |
+| TLA title times out (7563), tap at 8700 (attract replay) | title at 8870 instead of after the whole replay |
+| TLA taps at 2900 and 3000, **in name entry** (reached by a replayed START, Left, A) | no action; the taps are dropped |
+| TLA tap at 2200, the title fading in | START sent; nothing happens, as for a real START |
+
+Intro skip on the Thor:
+
+- The Broken Seal: a tap during the Camelot logo sent START and, as the
+  desktop predicted, changed nothing. A tap during the attract loop's video
+  sent START, and the title returned 1.3 s later (77 frames, the desktop's
+  figure).
+- The Lost Age: a tap 18 s into the intro ("Golden Sun Book Two") sent START,
+  and the title with PRESS START came up 2.8 s later, instead of at about 38 s.
 
 **On the Thor** (b063d8b9), The Broken Seal, `adb shell input -d 1 tap 620 540`:
 

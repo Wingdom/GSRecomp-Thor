@@ -406,7 +406,8 @@ hidden up top.
 Every item here writes to guest state, so each one can desync. Read-only
 panels cannot.
 
-- [x] **Touch foundation, and tap = START on the title** (2026-12-02). Java
+- [x] **Touch foundation, and tap = START on the title and in the intro**
+      (2026-12-02; the intro skip added the same day). Java
       sends every touch in panel pixels; `shared_game/panel_touch.h` turns
       them into taps once a frame; the screen that owns the panel decides
       what a tap means; actions press the game's own buttons through
