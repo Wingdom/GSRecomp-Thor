@@ -4,9 +4,8 @@ The brief: give the two pre-game screens a dual-screen layout. **Phase 1**,
 the title: PRESS START to the bottom screen. **Phase 2**, the title menu: the
 menu to the bottom, and after START nothing on top but the logo.
 
-Both are built and verified on the desktop, in both games, as two commits
-(2020c8d, 5938605). **Nothing has been checked on the Thor**: it was not
-connected (`adb devices` empty). §9 is the list for one pass on the device.
+Both are built and verified on the desktop and **on the Thor**, in both
+games: two commits (2020c8d, 5938605), plus one fix the device caught (§9).
 
 The owner changed the design twice after Step 0, both times because of what
 Step 0 found:
@@ -157,7 +156,8 @@ is **redirected** into the mirror rather than redrawn (§6).
   refused there. The latched scene is always whole. Since the switch: **0
   refusals** in every run.
 - **The backdrop is swapped for the panel's ground** (BGR555 2,2,3, which
-  unpacks to exactly the panel's 16,16,25). The blend has the backdrop among
+  the PPU expands to exactly the panel's 16,16,24; §9 says why that last
+  digit mattered). The blend has the backdrop among
   its second targets, so PRESS START fades against the panel exactly as it
   fades against the title, and the mirrored rectangle has no edge.
 
@@ -245,60 +245,115 @@ never engaged in any of them.
 
 ## 8. Cost
 
-Desktop, per presented frame while a pre-game screen is up:
+Per presented frame while a pre-game screen is up. The compose runs only
+when the mirror changed, which on the title is most frames (PRESS START's
+fade) and in a save list most frames (the party bobs).
 
-| | TLA (save list) | TBS (title + menu) |
+| | desktop | **Thor** |
 |---|---|---|
-| mirror (re-render + save-box paint) | 558 µs | 367 µs |
-| compose + publish, when the mirror changed | 982 µs × 926 of 1200 frames | 945 µs × 2955 of 4800 |
+| TLA title: mirror | 310 µs | **461 µs** |
+| TLA title: compose, when changed | ~900 µs | **607 µs** × 349 of 600 frames |
+| TLA menu and save list: mirror | 558 µs | **698–714 µs** |
+| TLA menu and save list: compose | 982 µs | **~900 µs** × 2976 of 3600 |
+| TBS title: mirror / compose | 320 / 883 µs | **459 / 737 µs** × 2099 of 3600 |
+| TBS menu: mirror / compose | 367 / 945 µs | **511 / 831 µs** |
 
-The compose was 1.6 ms until the static frame was cached. PRESS START's fade
-changes the mirror on most frames, so the title is the expensive screen: about
-**1 ms a frame on the desktop**. The Thor's cost is unmeasured. Both figures
-go to `GSR_THOR_PANEL` every 600 frames (`pregame mirror … compose …`). Off
-the pre-game screens the cost is the detector alone.
+The compose was 1.6 ms on the desktop until the static frame was cached.
+Worst case on the device is about **1.5 ms a frame**. Off the pre-game
+screens the cost is the detector alone.
 
-## 9. What still needs the Thor
+**Frame rate on the Thor**, from the spacing of the panel's once-every-60-
+presents log line (SurfaceFlinger keeps no per-frame data for this layer,
+and its debug stats were left alone):
 
-One pass, both games, APK from 5938605 (`Releases/android/`), engine symlinks
-re-pointed after install (README §4), launched with `am start --display 0`:
+| | windows | rate |
+|---|---|---|
+| TLA title | 38 | **59.73 fps**, worst window 59.70 (the GBA's own rate) |
+| TLA save list | 20 | **59.73**, worst 59.70 |
+| TBS title, into the attract loop | 59 | **60.00**, worst 59.94 |
+| TBS menu → save list → back | 32 | 59.48 mean, worst window 53.76 |
 
-1. Title: PRESS START on the bottom screen and fading there in step with the
-   game; gone from the top; the notice still on top.
-2. START: top shows the logo alone; the menu strip below follows the D-pad
-   with no visible lag (the 60 Hz generation poll).
-3. Continue, Copy, Erase: save list, Copying box and erase confirmation below,
-   logo alone on top, The Lost Age's notice gone from the top. Choose files
-   on a save you do not mind changing.
-4. Back out with B, and load a file: the top returns intact and the party
-   panel appears only once in the field.
-5. Wait out the attract loop on the title: everything returns.
-6. F1 > Hotkeys soft reset from the menu: a fresh boot, nothing hidden.
-7. F1 > Game "Title screens on the bottom screen" off: everything stays on
-   top.
-8. **Widescreen.** The feature stands aside in the expanded view. If the
-   Thor's `config.ini` has `Widescreen=true`, nothing above will happen;
-   that is the design, not a bug, but say so.
-9. `adb logcat -d -s GSR_THOR_PANEL | grep pregame`: the transitions and the
-   device's mirror and compose cost. Confirm 60 fps holds on the title.
+The TBS dips sit exactly on screen changes: 1.116 s for the window where
+the menu appears and 1.098 s where B returns from the save list. **The same
+run with the switch off** (nothing hidden or mirrored, `allowed=0`) gives
+1.101 s and 1.086 s at the same two changes and the same single-frame blips
+elsewhere: the game's own screen loads, not this feature.
+
+## 9. On the Thor (b063d8b9), 2026-12-02
+
+APK from 5938605 and then from the fix below, engines re-linked, launched
+with `am start --display 0`, input by `input keyboard keyevent --longpress`.
+Both games' `config.ini` have no `Widescreen` entry, so the view is the
+console's 240×160 and the feature engages.
+
+**Verified, both games unless noted:**
+
+- Title: PRESS START on the bottom screen and gone from the top; the notice
+  stays on top. The fade plays below in step with the game (text brightness
+  sampled at 24, 255, 81, 239… across a second).
+- START: the logo alone on top, the menu below.
+- Continue and Erase: the save list (party, Djinn, the save box's scrollbar)
+  below, the logo alone on top, and The Lost Age's notice gone from the top.
+  B returns to the menu each time. **Copy was not opened separately**: the
+  held key auto-repeats in the game, so "right once" landed on Erase both
+  times. Copy opens the same save list, verified on the desktop.
+- Loading a file (TLA): the latch drops on the first field frame, the field
+  is whole on top and the party panel appears below.
+- The attract loop (TBS): released on the frame the title gave way, after
+  exactly 60 s, with the intro whole on top.
+- F1 > Game "Title screens on the bottom screen": off puts everything back on
+  top at once, copyright included; on brings it back. Switched back on in both
+  games, and both `game_options.ini` files are restored to their exact
+  original bytes.
+
+**Not done on the device:** a soft reset. It is an unbound hotkey on F1 >
+Hotkeys, and binding it would change the owner's controls. It relaunches the
+process (`soft_reset.h`), and every launch in this session started with
+nothing hidden.
+
+**What the device caught.** The title menu showed as the whole 240×160
+picture with the icons at the bottom, not as the strip. The desktop had done
+the same and it was missed there. The mirror's background came out as
+(16,16,24), and the panel's ground was (16,16,25): the PPU expands GBA
+colour as `(v << 3) | (v >> 2)`, which is not `map_panel.h`'s `unpack()`
+(blue 3 → 24 against 25). So every mirror pixel counted as content above
+the strip, and the mirrored rectangle had a one-level edge nobody could see.
+The ground is now (16,16,24). Verified on the desktop and on the Thor.
 
 ## 10. Gotchas from this session
 
-- **Scripted Copy writes the battery save.** The game's `.sav` sits next to
-  the ROM, and replaying a Copy flow really copied: The Lost Age's and The
-  Broken Seal's saves in `ROMs/` gained copied slots before this was noticed.
-  Their state after those runs is in
-  `work/save-backup/2026-12-02-after-title-screen-copy-runs/`, and there is no
-  byte-exact earlier backup of the main `.sav`. Every later run used a scratch
-  directory: `ROMDIR` in `run.sh` / `memdump.sh`, a symlink to the ROM plus
-  copies of the saves.
+- **Scripted Copy writes the battery save, and it happened here.** The
+  game's `.sav` sits next to the ROM. Three Copy runs per game copied the
+  autosave into the main save before it was noticed.
+  - **How it was undone, measured rather than guessed.** The autosave lives in
+    the nine-file extension (`.sav4-9`), unchanged since the 14:44 backup in
+    The Lost Age. Every slot in both main saves was a byte-for-byte copy of an
+    extension record, apart from the slot number, counter and checksum, and
+    The Broken Seal's carried counters that first appear after that backup.
+    So both main saves were blank before. Both were reset to blank flash
+    (0xFF). The extension headers (`GSR9 01 01`: the box's scroll position,
+    moved by the scripted cursor) went back to the backup's zeros. The game
+    then shows exactly the pre-session list in both: "Auto World Map", then
+    two empty rows.
+  - **What remains.** The Broken Seal's extension still differs from the 14:44
+    backup by 70 bytes: its autosave records were rewritten by the game when
+    a scripted Continue loaded the file. That is the game's own autosave of
+    the same file, and it is left as it is.
+  - The pre-restore state is kept in
+    `work/save-backup/2026-12-02-after-title-screen-copy-runs/`. Every later
+    run used a scratch directory (`ROMDIR` in `run.sh` / `memdump.sh`: a
+    symlink to the ROM plus copies of the saves).
 - **`cp -p` back into the tree hides an edit from ninja.** Restoring the
   finished files after the Phase 1 commit kept their old mtimes, ninja
   rebuilt nothing, and a "final" check ran on the Phase 1 binary. Touch
   restored files.
+- **A cleanup glob ate the input traces** (`f_tla_*` matched the trace
+  files as well as the capture folders). `mktrace.py` remakes them in a line.
 - **The Lost Age's framedump fires only on a restored frame** (known); cold
   boots plus input traces avoid savestates entirely here and are
   deterministic.
 - `GSR_PREGAME_TRACE=1` prints the detector's verdict every frame;
   `GSR_MAP_PANEL_EVERY_FRAME=1` names panel dumps by guest frame, so a panel
   can be put beside the top screen's framedump of the same frame.
+- On the device, `pregame …` lines in `GSR_THOR_PANEL` give each transition
+  and, every 600 frames, the mirror and compose cost.

@@ -88,8 +88,8 @@ Measurements and method: [thor/notes/](notes/).
   of 448 arbitrary offsets are refused. See
   `notes/2026-12-02-portrait-codec.md`.
 
-- **The pre-game screens use both screens**, in both games, verified on the
-  desktop (**not yet on the Thor**). On the title, PRESS START moves to the
+- **The pre-game screens use both screens**, in both games, **verified on
+  the Thor** and on the desktop. On the title, PRESS START moves to the
   bottom screen and fades there with the game's own blend; the copyright
   notice stays on top because it is part of the title picture. After START
   the top shows the logo alone, and the menu and everything Continue, Copy
@@ -100,8 +100,10 @@ Measurements and method: [thor/notes/](notes/).
   construction, because the map number reads 2 mid-Copy. On the desktop the
   top screen is byte-identical to the console picture without the moved
   elements on every steady frame, and the in-game map and party panels from
-  all 13 savestates are byte-identical to before. F1 > Game "Title screens
-  on the bottom screen". See `notes/2026-12-02-title-screens.md`.
+  all 13 savestates are byte-identical to before. On the Thor the title and
+  save list hold 59.73 fps (The Lost Age) and 60.00 (The Broken Seal), at
+  about 1.5 ms a frame at worst. F1 > Game "Title screens on the bottom
+  screen". See `notes/2026-12-02-title-screens.md`.
 
 Known-wrong or unfinished: items, Psynergy, equipment and Djinn-on-standby are
 still missing from the bottom screen.

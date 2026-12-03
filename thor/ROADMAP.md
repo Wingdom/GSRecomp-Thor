@@ -349,20 +349,19 @@ hidden up top.
       including leaving by B rather than by R, with the hold released every
       time. The map panel does not regress: `tla.state7`'s dump is still
       `8bef0085...`.
-- [ ] **Pre-game screens → bottom** (2026-12-02; desktop-verified in both
-      games, **device check outstanding**). The title screen's PRESS START,
-      and after START the title menu and everything Continue, Copy and Erase
-      open from it, are mirrored onto the bottom screen from the console's
-      own VBlank-latched frame, with only the layers the top hides; the top
-      keeps the title, then the logo alone. The copyright notice stays on the
-      title (it is baked into the title picture) and is shown nowhere on the
-      menu (The Broken Seal never draws one there). Detected by each screen's
-      construction, not the map number, which reads 2 mid-Copy. Battle and
-      Update open the same save list, so it moves for them too; Battle's
-      later screens are unmeasured and come back to the top intact if their
-      construction differs. New Game's name entry stays on top by design.
-      **Done when** the Thor shows it in both games with the checks in
-      `thor/notes/2026-12-02-title-screens.md` §9.
+- [x] **Pre-game screens → bottom** (2026-12-02, verified on the Thor in
+      both games). The title screen's PRESS START, and after START the title
+      menu and everything Continue, Copy and Erase open from it, are mirrored
+      onto the bottom screen from the console's own VBlank-latched frame,
+      with only the layers the top hides; the top keeps the title, then the
+      logo alone. The copyright notice stays on the title (it is baked into
+      the title picture) and is shown nowhere on the menu (The Broken Seal
+      never draws one there). Detected by each screen's construction, not
+      the map number, which reads 2 mid-Copy. 59.73 / 60.00 fps held on the
+      device. Battle and Update open the same save list, so it moves for
+      them too; Battle's later screens are unmeasured and come back to the
+      top intact if their construction differs. New Game's name entry stays
+      on top by design. See `thor/notes/2026-12-02-title-screens.md`.
 - [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons). **This is the one scene where
