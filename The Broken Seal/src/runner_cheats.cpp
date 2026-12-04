@@ -639,13 +639,18 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
             // Title (or the refusal), the typed code, four rows of eight
             // symbols, the three actions; ">" marks the cursor.
             const auto& e = *view.entry;
+            using Entry = rc::Entry;
+            static_assert(Entry::kInnerWidth == kInnerWidth, "the grid's taps are hit-tested in this window");
             centred(settings_text(e.invalid ? "Not a valid seed." : "Type a seed"), 0);
-            centred(e.shown(), 16);
+            if (touch && view.back)
+                draw_text(settings_text("Back"), inner_x + gsr::new_game::View::kLabelX,
+                          inner_y + gsr::new_game::View::kTitleY);
+            centred(e.shown(), Entry::kCodeY);
             const int column_width = kInnerWidth / rc::kColumns;
             for (int row = 0; row < rc::kGridRows; ++row)
                 for (int column = 0; column < rc::kColumns; ++column) {
                     const int x = inner_x + column * column_width + column_width / 2;
-                    const int y = inner_y + 36 + row * 14;
+                    const int y = inner_y + Entry::kGridY + row * Entry::kGridPitch;
                     const std::string symbol(1, rc::kAlphabet[row * rc::kColumns + column]);
                     if (e.row == row && e.column == column) draw_text(">", x - 8, y);
                     draw_text(symbol, x - text_width(symbol) / 2 + 1, y);
@@ -654,8 +659,8 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
             for (int i = 0; i < rc::kActions; ++i) {
                 const std::string label = settings_text(rc::kActionLabels[i]);
                 const int x = inner_x + i * action_width + (action_width - text_width(label)) / 2;
-                if (e.row == rc::kGridRows && e.column == i) draw_text(">", x - 8, inner_y + 100);
-                draw_text(label, x, inner_y + 100);
+                if (e.row == rc::kGridRows && e.column == i) draw_text(">", x - 8, inner_y + Entry::kActionsY);
+                draw_text(label, x, inner_y + Entry::kActionsY);
             }
             return;
         }

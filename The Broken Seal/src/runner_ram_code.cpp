@@ -56,6 +56,7 @@
 #include "save_editor_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
+#include "../../shared_game/name_entry.h"
 #include "host_config_ui.h"
 #include "seamless_mode.h"
 #include "save_files_tbs.h"
@@ -2089,6 +2090,10 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     gsr::enemy_hp_bar::on_entry(entry_pc, enemy_hp_bar_name_width);
     gsr::battle_retarget::on_entry(entry_pc);
     if (entry_pc == GS_ROM(0x080030F8u)) {  // Func_30f8, the frame routine
+        // The naming routine's frame call: its keyboard cursor, for the
+        // bottom screen (shared_game/name_entry.h).
+        if ((g_cpu.R[14] & ~1u) == GS_ROM(0x08020DCAu))
+            gsr::name_entry::note(g_cpu.R[6], g_cpu.R[7], g_cpu.R[8]);
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();
         gsr::random_psynergy::tbs::scroll_frame();

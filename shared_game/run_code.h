@@ -26,6 +26,7 @@
 // The letter grid (Entry) is the shared logic of the code's typing screen;
 // each game paints it with its own window and font.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -177,6 +178,33 @@ struct Entry {
 
     void open() { *this = {}; }
     int columns() const { return row == kGridRows ? kActions : kColumns; }
+
+    // Where both games' painters draw the grid, in pixels inside the question
+    // window (kInnerWidth wide): the title at 0, the code at kCodeY, symbol
+    // row r at kGridY + r * kGridPitch centred in its kInnerWidth / kColumns
+    // column, the actions at kActionsY in thirds. The bottom screen's taps
+    // are hit-tested against the same numbers (pregame_panel.h).
+    static constexpr int kInnerWidth = 208, kCodeY = 16, kGridY = 36, kGridPitch = 14,
+                         kActionsY = 100;
+    // A cell: 0..31 the symbols (row * kColumns + column), then the actions.
+    static constexpr int kCells = kGridRows * kColumns + kActions;
+    // The cell under (x, y), window pixels, or -1. A cell's band starts 3 px
+    // above its text (the font's ascent is in the first rows of the 8).
+    static int cell_at(int x, int y) {
+        if (x < 0 || x >= kInnerWidth) return -1;
+        const int top = kGridY - 3;
+        if (y >= top && y < top + kGridRows * kGridPitch)
+            return (y - top) / kGridPitch * kColumns + x / (kInnerWidth / kColumns);
+        if (y >= kActionsY - 3 && y < kActionsY - 3 + kGridPitch)
+            return kGridRows * kColumns + std::min(kActions - 1, x / (kInnerWidth / kActions));
+        return -1;
+    }
+    // Put the cursor on a cell (a tap on it), before its A.
+    void put(int cell) {
+        if (cell < 0 || cell >= kCells) return;
+        row = cell < kGridRows * kColumns ? cell / kColumns : kGridRows;
+        column = cell < kGridRows * kColumns ? cell % kColumns : cell - kGridRows * kColumns;
+    }
     void move(int dx, int dy) {
         if (dy) {
             const int before_columns = columns();
