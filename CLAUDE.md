@@ -67,11 +67,29 @@ Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `m
 It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths and letter keys break. Use headless runs, or ask the owner to launch from a normal terminal.
 
 ## Bookkeeping
-- Tick the item's box in `thor/ROADMAP.md` when done.
-- Do NOT edit the checklist artifact page; the coordinator thread maintains it.
+- When an item is done: delete its line from `thor/CHECKLIST.md`, add one line under **Completed** below (date, what, note), and tick it in `thor/ROADMAP.md`.
+- Completed lines stay one line each. This file loads into every session.
 - Use the commit attribution line your own session instructions give you.
 
 ## Where things live (reference, not required reading)
 - `thor/README.md` — what works, architecture, measurements, full gotcha list.
-- `thor/ROADMAP.md` — the tiered task list with checkboxes.
+- `thor/CHECKLIST.md` — what's left to do, one line each.
+- `thor/ROADMAP.md` — design detail and history for every item.
 - `thor/notes/` — dated measurement notes; open the one your task names.
+
+## Completed
+- 2026-11-28 · APK and both games build on Linux (`build_apk.py`, `gs_build.sh`).
+- 2026-11-28 · Panel owns display 1 from the game's APK; native snapshot → JNI → Bitmap.
+- 2026-11-29 · Env-var gates are F1 settings: Video > Layers; Game > Save bottom panel frames.
+- 2026-11-29 · Panel log quietened: each failure reported once per process.
+- 2026-12-01 · World map on the bottom screen in both games, cartridge palette, party marker from world position (TLA 512×384 ×2, TBS 240×160 ×5); `shared_game/map_panel.h`.
+- 2026-12-01 · Layer suppression works on the device in both games, field and affine scenes included.
+- 2026-12-01 · Layers and sprites measured in both games, both render modes; priority 0 is the interface.
+- 2026-12-01 · Decided, do not reopen: party status rests on the bottom screen; R summons the map.
+- 2026-12-02 · Party status with portraits, both games, only while a file is loaded.
+- 2026-12-02 · R swaps the bottom screen to the map; the top holds the last field picture (the map leaves nothing underneath).
+- 2026-12-02 · Pre-game screens on the bottom in a gold frame: PRESS START, title menu, Continue/Copy/Erase; scaled to fill it (12-04).
+- 2026-12-02 · Touch foundation: tap = START on the title and in the intro. Recipe for new taps: `thor/notes/2026-12-02-panel-touch.md` §4.
+- 2026-12-03 · Tap a title-menu option to choose it, both games.
+- 2026-12-03 · New Game questions on the bottom screen, by touch; same Result as buttons.
+- 2026-12-04 · Name keyboard and seed grid on the bottom screen, by touch; same result as buttons.
