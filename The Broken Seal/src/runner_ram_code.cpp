@@ -2080,7 +2080,8 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     } else if (entry_pc == gsr::hard_mode::kNewGameEntryPc) {
         question_hold_new_game_entry();
     } else if (entry_pc == GS_ROM(0x08020BD8u)) {
-        question_hold_naming_entry();
+        // The routine runs: shared_game/name_entry.h.
+        if (!question_hold_naming_entry()) gsr::name_entry::note_start();
     } else if (entry_pc == GS_ROM(0x0809163Cu)) {
         skip_opening_apply();
     } else if (entry_pc == gsr::hard_mode::kStatRecalcPc) {

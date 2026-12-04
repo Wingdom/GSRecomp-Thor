@@ -447,7 +447,8 @@ void paint_battle_speed_indicator(std::uint8_t* rgb, std::uint32_t width, std::u
 
 // ---- Functions defined in runner_cheats.cpp ----
 void question_hold_new_game_entry();
-void question_hold_naming_entry();
+// True when the call is held or skipped; false when the routine runs.
+bool question_hold_naming_entry();
 bool story_flag(std::uint32_t flag);
 void skip_opening_apply();
 void question_hold_frame_entry();

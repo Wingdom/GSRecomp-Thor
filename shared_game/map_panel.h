@@ -433,6 +433,10 @@ struct PreGameView {
     const std::uint8_t* mirror = nullptr;   // null: an empty frame
     int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;
     bool boxed = false;                     // a rule round it (the menu)
+    // Scaled up to fill the frame: the largest whole scale at which the crop
+    // fits inside the frame's inner rule, and the console's ground left out
+    // so the frame's ornaments show through (name entry's keyboard).
+    bool fit = false;
     std::uint32_t hash = 0;                 // of what is drawn; recompose on change
 };
 
@@ -669,8 +673,11 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
     if (v == nullptr || v->mirror == nullptr || v->crop_w <= 0 || v->crop_h <= 0) return;
     const int unit = std::max(1, p.pw / 256);
     const int pad = 8 * unit;
-    const int scale = std::max(1, std::min((p.pw - 2 * pad) / kViewW,
-                                           (p.ph - 2 * pad) / kViewH));
+    // Inside the inner rule: its offset (3 units) and its width.
+    const int rule = 3 * unit + std::max(1, unit / 2);
+    const int scale = v->fit
+        ? std::max(1, std::min((p.pw - 2 * rule) / v->crop_w, (p.ph - 2 * rule) / v->crop_h))
+        : std::max(1, std::min((p.pw - 2 * pad) / kViewW, (p.ph - 2 * pad) / kViewH));
     const int w = v->crop_w * scale, h = v->crop_h * scale;
     const int x0 = (p.pw - w) / 2, y0 = (p.ph - h) / 2;
     mirror_geometry_state() = MirrorGeometry{true, x0, y0, scale, v->crop_x, v->crop_y,
@@ -693,7 +700,9 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
             const std::uint8_t* c = at(x);
             int end = x + 1;
             while (end < cx1 && std::equal(c, c + 3, at(end))) ++end;
-            p.fill(x0 + x * scale, y0 + y * scale, (end - x) * scale, scale, c[0], c[1], c[2]);
+            const bool ground = c[0] == kPreGroundR && c[1] == kPreGroundG && c[2] == kPreGroundB;
+            if (!(v->fit && ground))
+                p.fill(x0 + x * scale, y0 + y * scale, (end - x) * scale, scale, c[0], c[1], c[2]);
             x = end;
         }
     }
