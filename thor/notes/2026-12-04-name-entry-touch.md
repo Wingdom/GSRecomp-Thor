@@ -37,9 +37,10 @@ callee's spill and was not used.
   its first note, so the end-of-present masks let it reach the top for 1
   frame (2723, 12 284 px). Now 0 frames in both games.
 - **Fitted** (`PreGameView::fit`): cropped to what it draws plus the hand's
-  reach, x 17..216, y 8..119, at the largest whole scale inside the frame's
-  inner rule: ×5 on both panels (×4 before), no box, ground transparent so
-  the frame's ornaments show. Shown once the box has held 1 frame (the
+  reach, x 17..216, y 8..119, at the largest scale inside the frame's inner
+  rule: ×5 TLA, ×5.89 TBS (×4 before; fractional since
+  `2026-12-04-pregame-fit.md`), no box, ground transparent so the frame's
+  ornaments show. Shown once the box has held 1 frame (the
   portrait comes a frame after the keyboard), so it never shifts.
 - **Hit-test** against the live grid from the noted window: each key is its
   glyph's 8×8 cell; a tap in a group gap goes to the nearer key; DEL/END
@@ -95,8 +96,7 @@ Fitted build: the same taps in both games, each on its key; ×5 seen.
 
 ## 5. Open
 
-- Keys are 40 panel px: 48 physical on TLA's panel, 41 on TBS's (×1.21 and
-  ×1.03 to the 1240×1080 screen). ×6 needs ≤ 166 px across; the keyboard is
-  199.
+- Keys are 8 console px: about 48 physical px in both games now (TLA
+  ×5 × 1.21, TBS ×5.89 × 1.03).
 - There is no open/close animation: BG0 fills in one frame and clears on
   END's frame (measured, both games).

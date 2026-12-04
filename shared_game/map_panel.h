@@ -44,6 +44,7 @@
 // the panel's, also unfiltered, so the map stays blocky rather than blurred.
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -432,10 +433,11 @@ struct Resting {
 struct PreGameView {
     const std::uint8_t* mirror = nullptr;   // null: an empty frame
     int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;
-    bool boxed = false;                     // a rule round it (the menu)
-    // Scaled up to fill the frame: the largest whole scale at which the crop
-    // fits inside the frame's inner rule, and the console's ground left out
-    // so the frame's ornaments show through (name entry's keyboard).
+    // Scaled up to fill the frame: the largest scale, whole or not, at which
+    // the crop fits inside the frame's inner rule, and the console's ground
+    // left out so the frame's ornaments show through. Every pre-game screen
+    // but PRESS START (the menu, the save lists, New Game's questions and
+    // name entry). Off: the whole-number scale of a full 240x160 picture.
     bool fit = false;
     std::uint32_t hash = 0;                 // of what is drawn; recompose on change
 };
@@ -632,8 +634,12 @@ inline void compose_pregame_frame(const Paint& p) {
 // Invalid whenever the panel shows anything else.
 struct MirrorGeometry {
     bool valid = false;
-    int x0 = 0, y0 = 0, scale = 1;               // panel pixel of crop (0,0)
+    int x0 = 0, y0 = 0;                          // panel pixel of crop (0,0)
+    double scale = 1;                            // panel px per console px
     int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;   // console pixels
+    // Console pixel i of the crop starts edge(i) panel pixels in: the one
+    // rule the composer draws with and touches are mapped back by.
+    int edge(int i) const { return int(std::floor(i * scale + 1e-9)); }
 };
 inline MirrorGeometry& mirror_geometry_state() { static MirrorGeometry g; return g; }
 inline const MirrorGeometry& mirror_geometry() { return mirror_geometry_state(); }
@@ -641,7 +647,14 @@ inline const MirrorGeometry& mirror_geometry() { return mirror_geometry_state();
 inline bool panel_to_console(int px, int py, int* cx, int* cy) {
     const MirrorGeometry& g = mirror_geometry();
     if (!g.valid || px < g.x0 || py < g.y0) return false;
-    const int x = (px - g.x0) / g.scale, y = (py - g.y0) / g.scale;
+    // The console pixel whose span [edge(i), edge(i+1)) holds d.
+    const auto back = [&](int d) {
+        int i = int(d / g.scale);
+        while (i > 0 && g.edge(i) > d) --i;
+        while (g.edge(i + 1) <= d) ++i;
+        return i;
+    };
+    const int x = back(px - g.x0), y = back(py - g.y0);
     if (x >= g.crop_w || y >= g.crop_h) return false;
     if (cx) *cx = g.crop_x + x;
     if (cy) *cy = g.crop_y + y;
@@ -650,11 +663,12 @@ inline bool panel_to_console(int px, int py, int* cx, int* cy) {
 
 // The frame, and the mirrored part of the console's picture centred in it.
 //
-// Magnified by a whole number, nearest-sampled like everything else here,
-// and the SAME number for PRESS START, the menu strip and a whole save list:
-// the largest that fits a full 240x160 picture inside the frame (4 on both
-// games' panels), so a console pixel is one size on every pre-game screen
-// and nothing jumps when the title gives way to the menu.
+// Nearest-sampled like everything else here. PRESS START is magnified by
+// the largest whole number that fits a full 240x160 picture inside the frame
+// (4 on both games' panels). Every other screen is fitted (PreGameView::fit):
+// as large as its crop allows, whole or not -- the panel reaches the Thor's
+// screen at 1.21x (TLA) and 1.03x (TBS), unfiltered, so a whole number here
+// was never a whole number there.
 inline void compose_pregame(const Paint& p, const PreGameView* v) {
     // The frame never changes and the mirror does, sometimes every frame
     // (PRESS START's fade), so the frame is drawn once per panel size and
@@ -675,16 +689,16 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
     const int pad = 8 * unit;
     // Inside the inner rule: its offset (3 units) and its width.
     const int rule = 3 * unit + std::max(1, unit / 2);
-    const int scale = v->fit
-        ? std::max(1, std::min((p.pw - 2 * rule) / v->crop_w, (p.ph - 2 * rule) / v->crop_h))
-        : std::max(1, std::min((p.pw - 2 * pad) / kViewW, (p.ph - 2 * pad) / kViewH));
-    const int w = v->crop_w * scale, h = v->crop_h * scale;
-    const int x0 = (p.pw - w) / 2, y0 = (p.ph - h) / 2;
-    mirror_geometry_state() = MirrorGeometry{true, x0, y0, scale, v->crop_x, v->crop_y,
-                                             v->crop_w, v->crop_h};
-    if (v->boxed)
-        p.frame(x0 - 2 * unit, y0 - 2 * unit, w + 4 * unit, h + 4 * unit,
-                std::max(1, unit / 2), 150, 116, 52);
+    const double scale = v->fit
+        ? std::max(1.0, std::min(double(p.pw - 2 * rule) / v->crop_w,
+                                 double(p.ph - 2 * rule) / v->crop_h))
+        : double(std::max(1, std::min((p.pw - 2 * pad) / kViewW, (p.ph - 2 * pad) / kViewH)));
+    MirrorGeometry g{true, 0, 0, scale, v->crop_x, v->crop_y, v->crop_w, v->crop_h};
+    const int w = g.edge(v->crop_w), h = g.edge(v->crop_h);
+    g.x0 = (p.pw - w) / 2;
+    g.y0 = (p.ph - h) / 2;
+    mirror_geometry_state() = g;
+    const int x0 = g.x0, y0 = g.y0;
     // The crop may run past the console's picture (the menu strip's margin
     // does, where the game draws its menu against the right edge); the
     // frame's ground is already there, so only the overlap is drawn.
@@ -702,7 +716,8 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
             while (end < cx1 && std::equal(c, c + 3, at(end))) ++end;
             const bool ground = c[0] == kPreGroundR && c[1] == kPreGroundG && c[2] == kPreGroundB;
             if (!(v->fit && ground))
-                p.fill(x0 + x * scale, y0 + y * scale, (end - x) * scale, scale, c[0], c[1], c[2]);
+                p.fill(x0 + g.edge(x), y0 + g.edge(y), g.edge(end) - g.edge(x),
+                       g.edge(y + 1) - g.edge(y), c[0], c[1], c[2]);
             x = end;
         }
     }

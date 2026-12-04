@@ -874,8 +874,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         gsr::map_panel::PreGameView& v = st.view;
         v.mirror = st.mirror.data();
         v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
-        v.boxed = true;
-        v.fit = false;
+        v.fit = true;
         v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
         return &v;
     }
@@ -955,7 +954,6 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         } else {
             v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;   // nothing yet
         }
-        v.boxed = false;
     } else if (title_view) {
         const Census c = census(oam);
         if (c.n > 0 && c.all_prio0) {
@@ -968,7 +966,6 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.crop_y = std::max(0, st.title_y0 - m);
         v.crop_w = std::min(kW, st.title_x1 + m) - v.crop_x;
         v.crop_h = std::min(kH, st.title_y1 + m) - v.crop_y;
-        v.boxed = false;
     } else {
         // Full picture as soon as anything is drawn above the strip; back to
         // the strip when nothing is. A frame with nothing at all keeps the
@@ -1037,7 +1034,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             v.crop_y = st.strip_y0;
             v.crop_h = st.strip_y1 - st.strip_y0;
         } else if (st.menu_strip && st.seen_x1 > st.seen_x0) {
-            // Still settling: the box as it is this frame.
+            // Still settling: the box as it is this frame, not shown -- fitted,
+            // a box still growing would zoom as the menu draws in.
+            v.mirror = nullptr;
             v.crop_x = st.seen_x0 - kStripMarginX;
             v.crop_w = st.seen_x1 - st.seen_x0 + 2 * kStripMarginX;
             v.crop_y = st.seen_y0 - kStripMarginY;
@@ -1048,7 +1047,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             v.crop_y = st.menu_strip ? kStripTop : 0;
             v.crop_h = kH - v.crop_y;
         }
-        v.boxed = true;
+        v.fit = true;
     }
     std::uint32_t h = 2166136261u;
     const int hx0 = std::max(0, v.crop_x), hx1 = std::min(kW, v.crop_x + v.crop_w);

@@ -440,6 +440,11 @@ panels cannot.
       is fitted to the frame at x5 (was x4) with no inner box, and never
       reaches the top, not even its first frame.
       `thor/notes/2026-12-04-name-entry-touch.md`.
+- [x] **Pre-game screens fill the frame, with no inner box** (2026-12-04).
+      Every pre-game screen but PRESS START is scaled to the frame's inner
+      rule, fractionally: TBS menu ×5.63, TLA menu ×4.29 (its menu spans
+      216 of 240 px), lists and questions ×4.15 / ×4.83. Taps map back
+      through the same edges. `thor/notes/2026-12-04-pregame-fit.md`.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.
 - [ ] **Tap an item or Psynergy to use it.**
