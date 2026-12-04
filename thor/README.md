@@ -108,8 +108,9 @@ Measurements and method: [thor/notes/](notes/).
 - **Touch on the bottom screen has a foundation, and its first use**: on the
   title, a tap anywhere on the bottom screen is START, and during the intro
   (and the attract loop's replay of it) a tap is the START that skips to the
-  title, in both games, verified on the Thor and the desktop. New Game's
-  name entry and every other screen ignore taps. A
+  title, in both games, verified on the Thor and the desktop. Since then
+  the title menu, New Game's questions, its letter grid and the game's name
+  keyboard take taps too (`notes/2026-12-02-panel-touch.md` §1). A
   touch goes Java → panel pixels → `shared_game/panel_touch.h` (queue, taps)
   → the screen's own action → the game's own buttons through
   `keyinput_filter`, so the game, F12's capture and input replays see an

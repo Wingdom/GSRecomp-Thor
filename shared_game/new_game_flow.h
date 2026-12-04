@@ -177,16 +177,17 @@ struct View {
     }
 };
 
-// One line for the logs: every answer but the seed, which is fresh each run.
+// One line for the logs: every answer, the seed last (it is fresh each run
+// unless one was typed).
 inline std::string describe(const Result& r, bool items_and_coins = true) {
-    char line[160];
+    char line[192];
     const auto& c = r.challenge;
     std::snprintf(line, sizeof line,
                   "difficulty=%d choices=0x%04X challenge=%d:%u,%u,%u,%u seamless=%d skip=%d "
-                  "autosave=%d names=%d",
+                  "autosave=%d names=%d seed=0x%07X",
                   r.difficulty, unsigned(r.run(items_and_coins).choices), c.size, unsigned(c.picks[0]),
                   unsigned(c.picks[1]), unsigned(c.picks[2]), unsigned(c.picks[3]), int(r.seamless),
-                  int(r.skip_opening), int(r.autosave), int(r.name_others));
+                  int(r.skip_opening), int(r.autosave), int(r.name_others), unsigned(r.seed));
     return line;
 }
 
@@ -223,12 +224,22 @@ public:
     }
 
     // New presses (KEYINPUT bits, active high). `at` >= 0: a tap on that row
-    // of the View (the bottom screen), which puts the cursor there first.
+    // of the View (the bottom screen), or on the letter grid's cell
+    // (run_code::Entry::cell_at), which puts the cursor there first.
+    // kTapBack: a tap on the bottom screen's Back, with B.
+    static constexpr int kTapBack = -2;
     void keys(std::uint16_t down, int at = -1) {
         constexpr std::uint16_t kA = 1, kB = 2, kStart = 8, kRight = 0x10, kLeft = 0x20, kUp = 0x40, kDown = 0x80;
         if (!open_) return;
         if (stage_ == Stage::CodeEntry) {
             auto& e = entry_;
+            // The drawn Back leaves the grid, typed symbols or not (B on its
+            // own erases one first); Erase is the grid's own delete.
+            if (at == kTapBack && (down & kB)) {
+                back();
+                return;
+            }
+            if (at >= 0) e.put(at);
             const int dx = (down & kRight) ? 1 : (down & kLeft) ? -1 : 0;
             const int dy = (down & kDown) ? 1 : (down & kUp) ? -1 : 0;
             if (dx || dy) e.move(dx, dy);

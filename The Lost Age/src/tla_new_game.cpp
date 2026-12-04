@@ -102,6 +102,7 @@
 #include "../../shared_game/run_sheet.h"
 #include "../../shared_game/save_editor.h"
 #include "../../shared_game/name_scroll.h"
+#include "../../shared_game/name_entry.h"
 #include "../../shared_game/new_game_flow.h"
 #include "../../shared_game/party_window_fade.h"
 #include "tla_treasure_randomizer.h"
@@ -884,13 +885,18 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h, bool touch 
     };
     if (view.entry) {
         const auto& e = *view.entry;
+        using Entry = rc::Entry;
+        static_assert(Entry::kInnerWidth == kInnerWidth, "the grid's taps are hit-tested in this window");
         centred(tla_menu_label(e.invalid ? "Not a valid seed." : "Type a seed"), top);
-        centred(e.shown(), top + 16);
+        if (touch && view.back)
+            tla_menu_draw_text(tla_menu_label("Back"), kInnerX + gsr::new_game::View::kLabelX,
+                               top + gsr::new_game::View::kTitleY, put);
+        centred(e.shown(), top + Entry::kCodeY);
         const int column_width = kInnerWidth / rc::kColumns;
         for (int row = 0; row < rc::kGridRows; ++row)
             for (int column = 0; column < rc::kColumns; ++column) {
                 const int x = kInnerX + column * column_width + column_width / 2;
-                const int y = top + 36 + row * 14;
+                const int y = top + Entry::kGridY + row * Entry::kGridPitch;
                 const std::string symbol(1, rc::kAlphabet[row * rc::kColumns + column]);
                 if (e.row == row && e.column == column) tla_menu_draw_text(">", x - 8, y, put);
                 tla_menu_draw_text(symbol, x - static_cast<int>(tla_menu_text_width(symbol)) / 2 + 1, y, put);
@@ -899,8 +905,8 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h, bool touch 
         for (int i = 0; i < rc::kActions; ++i) {
             const std::string label = tla_menu_label(rc::kActionLabels[i]);
             const int x = kInnerX + i * action_width + (action_width - static_cast<int>(tla_menu_text_width(label))) / 2;
-            if (e.row == rc::kGridRows && e.column == i) tla_menu_draw_text(">", x - 8, top + 100, put);
-            tla_menu_draw_text(label, x, top + 100, put);
+            if (e.row == rc::kGridRows && e.column == i) tla_menu_draw_text(">", x - 8, top + Entry::kActionsY, put);
+            tla_menu_draw_text(label, x, top + Entry::kActionsY, put);
         }
         return;
     }
@@ -996,6 +1002,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         if (gsr::treasure::tla::on_entry(pc, lr, g_cpu.R[9], &r0)) g_cpu.R[0] = r0;
     }
     if (pc == TLA_ROM(0x08013560u)) {
+        // The naming routine's frame call: its keyboard cursor, for the
+        // bottom screen (shared_game/name_entry.h).
+        if (lr == TLA_ROM(0x0804476Au)) gsr::name_entry::note(g_cpu.R[7], g_cpu.R[8], g_cpu.R[10]);
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
         gsr::name_scroll::frame(scroll_game());

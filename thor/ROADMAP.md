@@ -428,8 +428,16 @@ panels cannot.
       top; a tap is A on that row (or B on the drawn Back) through the
       flow's own key handler. Touch and buttons give identical Results in
       four answer sets across both games, Back included; walked on the Thor
-      in both. `thor/notes/2026-12-03-new-game-touch.md`. Not yet: the
-      letter grid (Type a seed) and the game's name keyboard.
+      in both. `thor/notes/2026-12-03-new-game-touch.md`.
+- [x] **New Game's typing screens on the bottom screen, by touch**
+      (2026-12-04). The game's name keyboard is mirrored like the menu; a
+      tap walks its cursor (read from the naming routine's registers on its
+      frame call, checked against the hand sprite) to the key with the
+      D-pad, then A; DEL, END and misses (which press nothing) included.
+      The letter grid joins the questions on the bottom; taps go through
+      the flow with the grid's own geometry. Touch = buttons for names and
+      a typed seed in both games; walked on the Thor in both.
+      `thor/notes/2026-12-04-name-entry-touch.md`.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.
 - [ ] **Tap an item or Psynergy to use it.**

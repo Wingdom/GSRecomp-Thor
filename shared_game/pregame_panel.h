@@ -53,6 +53,11 @@
 //           holds, whatever the map number does. Dropped by anything else on
 //           screen, and by map 0 (name entry, a reset), so a file that loads
 //           into a field ends it on its first field frame.
+//   name    New Game's name entry: map 0, the menu's construction with BG0
+//   entry   on, and the naming routine's cursor noted within the last few
+//           frames (name_entry.h). The keyboard, its windows and the
+//           portrait are BG0 plus priority-0 sprites, as the menu is, so it
+//           moves the same way; the top keeps BG2 (The Lost Age's copyright).
 //
 // SAFETY, which is most of the code:
 //
@@ -81,6 +86,7 @@
 #include "gba_ppu.h"
 #include "game_options.h"
 #include "map_panel.h"
+#include "name_entry.h"
 #include "new_game_flow.h"
 #include "panel_touch.h"
 #include "runtime_bus_bridge.h"
@@ -95,9 +101,10 @@ inline constexpr const char* kSwitchCaption =
     "shown on the bottom screen, and the top screen keeps the logo. Off: they "
     "stay on the top screen as the game draws them.";
 
-enum class Screen { None, Title, Menu };
+enum class Screen { None, Title, Menu, NameEntry };
 inline const char* screen_name(Screen s) {
-    return s == Screen::Title ? "title" : s == Screen::Menu ? "menu" : "none";
+    return s == Screen::Title ? "title" : s == Screen::Menu ? "menu" :
+           s == Screen::NameEntry ? "name entry" : "none";
 }
 
 // What each screen moves, as layer bits (bit n = BG n) and OBJ priority bits.
@@ -109,15 +116,17 @@ inline constexpr unsigned kMenuBg = 0x1u, kMenuObj = 0x1u;     // BG0 + priority
 // bottom screen its painter draws into the mirror, as the save box's does,
 // and the top screen leaves it out (flow_hidden_on_top()). A tap goes into
 // the flow through the game's own key handler, the one its buttons reach:
-// A on the tapped row, or B on the drawn Back. The letter grid (CodeEntry)
-// stays on the top screen and takes no taps.
+// A on the tapped row, or B on the drawn Back. The letter grid (CodeEntry,
+// "Type a seed") is the same: a tap on a symbol or an action is A there,
+// hit-tested with the grid's own geometry (run_code::Entry::cell_at).
 struct NewGame {
     // The flow's View while it is open; false when it is not.
     bool (*view)(gsr::new_game::View* out) = nullptr;
     // Its painter, with the bottom screen's Back, into a 240x160 picture.
     void (*paint)(std::uint8_t* rgb, int width, int height) = nullptr;
-    // Hands the game's key handler `down` (A or B) with the tapped row (-1
-    // none) for its next turn. False while one is still waiting.
+    // Hands the game's key handler `down` (A or B) with the tapped row or
+    // grid cell (-1 none, Flow::kTapBack the Back) for its next turn. False
+    // while one is still waiting.
     bool (*press)(std::uint16_t down, int at) = nullptr;
     // The question window's inner box, console pixels (View::row_y is below
     // its top).
@@ -156,6 +165,17 @@ inline constexpr int kMenuAfterA = 30;
 // abandoned without an A (each step is 8 frames; the longest walk is 3).
 inline constexpr int kWalkFrames = 120;
 
+// Name entry (name_entry.h). A cursor note older than this many frames is
+// not the routine's: it notes one every frame while it runs.
+inline constexpr std::uint64_t kNameFresh = 3;
+// The walk to a tapped key: each press held this many frames (the routine
+// reads its keys once a frame and moves on the press), at most this many
+// moves to one key (the farthest is 8 across, 3 down and 8 back), and this
+// many frames before a walk is given up without its A.
+inline constexpr int kNameHold = 3, kNameMaxSteps = 24, kNameKeyFrames = 240;
+// Keys tapped while a walk is on its way wait in turn, up to this many.
+inline constexpr std::size_t kNameQueue = 16;
+
 constexpr int kW = gsr::map_panel::kViewW, kH = gsr::map_panel::kViewH;
 
 // The menu's strip: the main menu lives in the bottom rows, and showing it as
@@ -185,6 +205,12 @@ struct State {
     // time with the cursor re-read before each, then A. -1: no walk.
     int walk_target = -1, walk_steps = 0;
     std::uint64_t walk_since = 0;
+    // Name entry's walks: the keys tapped, oldest first, each {column, row}
+    // in the routine's numbers; the front one is being walked to.
+    std::array<std::array<int, 2>, kNameQueue> name_keys{};
+    std::size_t name_n = 0;
+    int name_steps = 0;
+    std::uint64_t name_since = 0;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     // New Game's questions: shown below this frame (next), and left out of
     // the top screen on the frame being presented (applied).
@@ -265,12 +291,26 @@ inline bool menu_construction(const std::uint8_t* io, const Census& c) {
     return c.all_prio0;
 }
 
-inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned map) {
+// The naming routine's cursor, if it noted one within kNameFresh frames.
+inline bool name_cursor(std::uint64_t frame, gsr::name_entry::Cursor* out) {
+    const gsr::name_entry::Cursor& c = gsr::name_entry::last();
+    if (!c.seen || frame < c.frame || frame - c.frame > kNameFresh) return false;
+    if (out) *out = c;
+    return true;
+}
+
+inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned map,
+                       std::uint64_t frame) {
     State& st = state();
     const Census c = census(oam);
     const bool title = map == 0u && title_registers(io) && c.n > 0 && c.all_prio0 &&
                        c.y0 >= kH * 3 / 5 && c.y1 - c.y0 <= 16;
     if (title) { st.latched = false; return Screen::Title; }
+    if (map == 0u && menu_construction(io, c) && (io16(io, 0x00) & 0x0100u) &&
+        name_cursor(frame, nullptr)) {
+        st.latched = false;
+        return Screen::NameEntry;
+    }
     if (!menu_construction(io, c) || map == 0u) st.latched = false;
     else if (map == 1u && (io16(io, 0x00) & 0x0100u)) st.latched = true;
     return st.latched ? Screen::Menu : Screen::None;
@@ -355,10 +395,73 @@ inline int hit_option(const MenuRow& r, int cx, int cy) {
     return -1;
 }
 
+// Name entry. Is the hand sprite where the cursor says? RAM and screen must
+// agree before a walk takes a step: the routine moves the hand on the frame
+// after it moves the cursor.
+inline bool name_hand_at(const std::uint8_t* oam, const gsr::name_entry::Cursor& c) {
+    const int hx = (c.win_x + c.col) * 8 - 7, hy = (c.win_y + c.row) * 8 + 15;
+    for (int i = 0; i < 128; ++i) {
+        const std::uint8_t* e = oam + i * 8;
+        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8);
+        if (!(a0 & 0x100u) && (a0 & 0x200u)) continue;               // disabled
+        if (((a0 >> 14) & 3u) != 0u || ((a1 >> 14) & 3u) != 1u) continue;   // 16x16
+        if (int(a0 & 0xFFu) == hy && int(a1 & 0x1FFu) == hx) return true;
+    }
+    return false;
+}
+
+// The key under console pixel (cx, cy): {column, row} in the routine's
+// numbers, from the window the cursor note gives. A key is its glyph's 8x8
+// cell; a tap in the gap between two groups goes to the nearer key, and DEL
+// and END reach across their three letters. Anything else is a miss.
+inline bool hit_name_key(const gsr::name_entry::Cursor& c, int cx, int cy, int* col, int* row) {
+    using namespace gsr::name_entry;
+    const int gx = cx - (c.win_x + 1) * 8, gy = cy - (c.win_y + 1) * 8;
+    if (gx < 0 || gy < 0 || gy >= kRows * 8) return false;
+    const int r = gy / 8, sub = gx % 8;
+    const bool actions = r == kDelRow || r == kEndRow;
+    int k = gx / 8;
+    if (k == 5 || k == 11) k += sub < 4 ? -1 : 1;
+    else if (k == 17) k = sub >= 4 && actions ? kActionColumn : 16;
+    else if (k >= kActionColumn && k < kActionColumn + 3) k = kActionColumn;
+    if (!valid(k, r)) return false;
+    *col = k;
+    *row = r;
+    return true;
+}
+
+// The one press that takes the cursor closer to {tc, tr}, by the routine's
+// own rules (name_entry.h): off the action column sideways first; then to
+// the row (on the action column Up swaps DEL and END); then along it, the
+// shorter way round. Left and Right step over the row's valid columns.
+inline std::uint16_t name_step(int c, int r, int tc, int tr) {
+    using namespace gsr::name_entry;
+    namespace pt = gsr::panel_touch;
+    const auto along = [&](int row) -> std::uint16_t {
+        int list[19], n = 0, ic = 0, it = 0;
+        for (int k = 0; k <= kActionColumn; ++k)
+            if (valid(k, row)) {
+                if (k == c) ic = n;
+                if (k == tc) it = n;
+                list[n++] = k;
+            }
+        const int right = (it - ic + n) % n;
+        return right <= n - right ? pt::kRight : pt::kLeft;
+    };
+    if (c == kActionColumn && tc != kActionColumn) return along(r);
+    if (r != tr) {
+        if (c == kActionColumn) return pt::kUpKey;
+        const int down = (tr - r + kRows) % kRows;
+        return down <= kRows - down ? pt::kDownKey : pt::kUpKey;
+    }
+    return along(r);
+}
+
 // New Game's questions: the row under console pixel (cx, cy), from the
 // View's own row geometry (View::row_y, what both painters draw with); a
-// row's band is its pitch, from 2 px above its text. kFlowBack: the Back the
-// bottom screen draws at the left of the title line (kFlowBackW wide).
+// row's band is its pitch, from 2 px above its text. On the letter grid, the
+// cell (run_code::Entry::cell_at). kFlowBack: the Back the bottom screen
+// draws at the left of the title line (kFlowBackW wide).
 inline constexpr int kFlowMiss = -1, kFlowBack = -2, kFlowBackW = 56;
 inline int hit_flow(const NewGame& ng, const gsr::new_game::View& v, int cx, int cy) {
     const int x = cx - ng.inner_x, y = cy - ng.inner_y;
@@ -366,6 +469,10 @@ inline int hit_flow(const NewGame& ng, const gsr::new_game::View& v, int cx, int
     const int t = gsr::new_game::View::kTitleY;
     if (v.back && x < kFlowBackW && y >= t - 2 && y < t - 2 + gsr::new_game::View::kRowPitch)
         return kFlowBack;
+    if (v.entry != nullptr) {
+        const int cell = gsr::run_code::Entry::cell_at(x, y);
+        return cell >= 0 ? cell : kFlowMiss;
+    }
     for (int i = 0; i < int(v.rows.size()); ++i) {
         const int top = v.row_y(i) - 2;
         if (y >= top && y < top + gsr::new_game::View::kRowPitch) return i;
@@ -397,7 +504,14 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const std::uint8_t* io = ppu->latched_native_line_io();
     const std::uint8_t* oam = ppu->latched_native_oam();
     const Screen before = st.screen;
-    st.screen = classify(io, oam, map);
+    st.screen = classify(io, oam, map, ppu->frame_count());
+    // New Game's questions, open or not. They and the name entry never share
+    // a frame (the game is held between names while they are asked), but if
+    // they did the questions would win: they take the key handler.
+    gsr::new_game::View flow_view;
+    const NewGame* ng = g.new_game;
+    const bool flow_open = ng != nullptr && ng->view != nullptr && ng->view(&flow_view);
+    if (flow_open && st.screen == Screen::NameEntry) st.screen = Screen::None;
 
     static const bool trace = gbarecomp::env_flag("GSR_PREGAME_TRACE");
     // Was START held this frame? Read from KEYINPUT itself (pressed = 0), so
@@ -415,17 +529,21 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // START sprites leave on the first frame of that fade, both games), and
     // with START it means the menu. The menu latch ends it too, which covers
     // The Broken Seal with no saves, whose boot goes straight to the menu.
-    if (st.screen == Screen::Title) st.intro = false;
+    if (st.screen == Screen::Title || st.screen == Screen::NameEntry) st.intro = false;
     if (st.latched) st.intro = false;
     if (before == Screen::Title && st.screen != Screen::Title)
         st.intro = !(st.start_seen && ppu->frame_count() - st.last_start_frame <= 60u);
     if (map != 0u) st.intro = false;
-    if (trace)
+    if (trace) {
+        const gsr::name_entry::Cursor& nc = gsr::name_entry::last();
         std::fprintf(stderr, "[pregame] frame=%llu map=%u screen=%s intro=%d dc=0x%04X "
-                     "applied=%u/%u\n",
+                     "applied=%u/%u name=%d,%d@%llu keys=0x%03X\n",
                      static_cast<unsigned long long>(ppu->frame_count()), map,
                      screen_name(st.screen), int(st.intro), io16(io, 0), gba::g_panel_hide_bg,
-                     gba::g_panel_hide_obj_prio);
+                     gba::g_panel_hide_obj_prio, nc.col, nc.row,
+                     static_cast<unsigned long long>(nc.frame),
+                     unsigned(bus->io().raw()[0x130] | (bus->io().raw()[0x131] << 8)));
+    }
 
 
     // What the frame being presented was rastered with, and what this frame
@@ -436,17 +554,17 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         int(ppu->render_height()) == kH;
     unsigned want_bg = 0, want_obj = 0;
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
-    if (allowed && st.screen == Screen::Menu) { want_bg = kMenuBg; want_obj = kMenuObj; }
+    if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry)) {
+        want_bg = kMenuBg;
+        want_obj = kMenuObj;
+    }
     const unsigned show_bg = want_bg | applied_bg, show_obj = want_obj | applied_obj;
 
-    // New Game's questions. Shown below while open on any stage but the
-    // letter grid, and only when nothing of the console is hidden (they never
-    // share a frame with the title menu). Drawn below while the top screen
-    // still leaves them out (flow_applied), as for the layers.
-    gsr::new_game::View flow_view;
-    const NewGame* ng = g.new_game;
-    const bool flow_open = ng != nullptr && ng->view != nullptr && ng->view(&flow_view);
-    const bool want_flow = flow_open && allowed && flow_view.entry == nullptr &&
+    // New Game's questions, the letter grid included. Shown below while
+    // open, and only when nothing of the console is hidden (they never share
+    // a frame with the title menu). Drawn below while the top screen still
+    // leaves them out (flow_applied), as for the layers.
+    const bool want_flow = flow_open && allowed &&
                            want_bg == 0u && want_obj == 0u && applied_bg == 0u && applied_obj == 0u;
     const bool show_flow = flow_open && (want_flow || st.flow_applied);
     if (want_flow != st.flow_applied && want_flow != st.flow_said) {
@@ -474,7 +592,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const bool intro_taps = st.screen == Screen::None && st.intro && map == 0u &&
                             st.enabled && gsr::map_panel::panel_up();
     if (flow_open) {
-        // A tap on a row is A on that row; on Back, B. Only once the top
+        // A tap on a row, or on a cell of the letter grid, is A there; on
+        // Back, B (which on the grid leaves it). Only once the top
         // screen has left the questions out (so the bottom has shown them)
         // and the panel shows the whole picture they are drawn in. While the
         // questions are open no other screen's action may take a tap: the
@@ -489,17 +608,53 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             const int hit = ready && on ? hit_flow(*ng, flow_view, cx, cy) : kFlowMiss;
             const bool sent = hit != kFlowMiss &&
                 ng->press(hit == kFlowBack ? gsr::panel_touch::kB : gsr::panel_touch::kA,
-                          hit == kFlowBack ? -1 : hit);
+                          hit == kFlowBack ? gsr::new_game::Flow::kTapBack : hit);
+            const bool grid = flow_view.entry != nullptr;
             std::fprintf(stderr, "[touch] new game: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "on %s -> %s%d%s\n", tap.x, tap.y, cx, cy,
-                         static_cast<unsigned long long>(ppu->frame_count()), flow_view.title.c_str(),
-                         !ready ? "dropped, not ready " : hit == kFlowMiss ? "dropped, no row " :
-                         hit == kFlowBack ? "Back " : "row ", hit, hit != kFlowMiss && !sent ?
-                         " (dropped, one waiting)" : "");
+                         static_cast<unsigned long long>(ppu->frame_count()),
+                         grid ? "the letter grid" : flow_view.title.c_str(),
+                         !ready ? "dropped, not ready " : hit == kFlowMiss ? "dropped, missed " :
+                         hit == kFlowBack ? "Back " : grid ? "cell " : "row ", hit,
+                         hit != kFlowMiss && !sent ? " (dropped, one waiting)" : "");
             GSR_PANEL_LOG("touch new game tap panel=%d,%d console=%d,%d ready=%d hit=%d sent=%d",
                           tap.x, tap.y, cx, cy, int(ready), hit, int(sent));
         }
         gsr::panel_touch::drop_taps();
+    } else if (st.screen == Screen::NameEntry && allowed) {
+        // The game's keyboard: a tap on a key walks the game's cursor there
+        // with the D-pad and presses A (below), so typing, DEL and END are
+        // the game's own. Hit-tested against the live grid, the window the
+        // routine's cursor note gives, once the panel shows the whole
+        // picture. A miss, or a tap while not ready, is dropped: nothing is
+        // pressed, so no START or A reaches the screen from a stray tap.
+        // Keys tapped while a walk is on its way wait their turn.
+        const auto& geo = gsr::map_panel::mirror_geometry();
+        gsr::name_entry::Cursor nc;
+        const bool ready = geo.valid && geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW &&
+                           geo.crop_h == kH && (applied_bg & kMenuBg) != 0u &&
+                           name_cursor(ppu->frame_count(), &nc);
+        gsr::panel_touch::Tap tap;
+        while (gsr::panel_touch::take_tap(&tap)) {
+            int cx = -1, cy = -1, col = -1, row = -1;
+            const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            const bool hit = ready && on && hit_name_key(nc, cx, cy, &col, &row);
+            const bool queued = hit && st.name_n < kNameQueue;
+            if (queued) {
+                if (st.name_n == 0) {
+                    st.name_steps = 0;
+                    st.name_since = ppu->frame_count();
+                }
+                st.name_keys[st.name_n++] = {col, row};
+            }
+            std::fprintf(stderr, "[touch] name entry: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "-> %s col %d row %d (cursor %d,%d)\n", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(ppu->frame_count()),
+                         !ready ? "dropped, not ready," : !hit ? "dropped, no key," :
+                         !queued ? "dropped, queue full," : "key", col, row, nc.col, nc.row);
+            GSR_PANEL_LOG("touch name tap panel=%d,%d console=%d,%d ready=%d key=%d,%d queued=%d",
+                          tap.x, tap.y, cx, cy, int(ready), col, row, int(queued));
+        }
     } else if (intro_taps) {
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
@@ -610,6 +765,50 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         }
     }
 
+    // Name entry's walk, closed loop like the menu's: before each press the
+    // cursor is noted again and must agree with the hand on screen; on the
+    // key, A, and on to the next tapped key. Given up, with no A and every
+    // waiting key dropped, if the keyboard goes away, after too many moves
+    // or too long.
+    if (st.name_n > 0) {
+        const std::uint64_t now = ppu->frame_count();
+        const int tc = st.name_keys[0][0], tr = st.name_keys[0][1];
+        gsr::name_entry::Cursor nc;
+        const char* abandon = nullptr;
+        if (st.screen != Screen::NameEntry || !allowed)
+            abandon = "the keyboard went away";
+        else if (now - st.name_since > std::uint64_t(kNameKeyFrames))
+            abandon = "timed out";
+        else if (gsr::panel_touch::idle() && name_cursor(now, &nc) && name_hand_at(oam, nc)) {
+            if (nc.col == tc && nc.row == tr) {
+                gsr::panel_touch::press(gsr::panel_touch::kA, kNameHold);
+                std::fprintf(stderr, "[touch] name entry: A on col %d row %d at frame %llu (%d moves)\n",
+                             tc, tr, static_cast<unsigned long long>(now), st.name_steps);
+                GSR_PANEL_LOG("touch name A col=%d row=%d moves=%d", tc, tr, st.name_steps);
+                for (std::size_t i = 1; i < st.name_n; ++i) st.name_keys[i - 1] = st.name_keys[i];
+                --st.name_n;
+                st.name_steps = 0;
+                st.name_since = now;
+            } else if (st.name_steps >= kNameMaxSteps) {
+                abandon = "too many moves";
+            } else {
+                const std::uint16_t key = name_step(nc.col, nc.row, tc, tr);
+                gsr::panel_touch::press(key, kNameHold);
+                ++st.name_steps;
+                if (trace)
+                    std::fprintf(stderr, "[touch] name entry: 0x%03X at frame %llu (cursor %d,%d -> %d,%d)\n",
+                                 unsigned(key), static_cast<unsigned long long>(now), nc.col, nc.row, tc, tr);
+            }
+        }
+        if (abandon != nullptr) {
+            std::fprintf(stderr, "[touch] name entry: walk to col %d row %d abandoned at frame %llu: %s "
+                         "(%zu keys dropped)\n", tc, tr, static_cast<unsigned long long>(now), abandon,
+                         st.name_n);
+            GSR_PANEL_LOG("touch name walk abandoned col=%d row=%d: %s", tc, tr, abandon);
+            st.name_n = 0;
+        }
+    }
+
     if (st.screen != before) {
         std::fprintf(stderr, "[pregame] %s -> %s (map %u, panel %s)\n", screen_name(before),
                      screen_name(st.screen), map, allowed ? "up" : "not up");
@@ -661,7 +860,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // the presented frame already hid is one frame, and it ends here.
         return nullptr;
     }
-    if ((show_bg & kMenuBg) && g.paint_overlays != nullptr)
+    if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
     st.mirror_us += std::chrono::duration<double, std::micro>(
         std::chrono::steady_clock::now() - t0).count();
@@ -681,7 +880,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     gsr::map_panel::PreGameView& v = st.view;
     v.mirror = st.mirror.data();
     const bool title_view = (show_bg & kMenuBg) == 0u;
-    if (title_view) {
+    if (st.screen == Screen::NameEntry) {
+        // The whole picture: the portrait and name above the keyboard.
+        v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
+        v.boxed = true;
+    } else if (title_view) {
         const Census c = census(oam);
         if (c.n > 0 && c.all_prio0) {
             st.title_x0 = std::min(st.title_x0, c.x0); st.title_y0 = std::min(st.title_y0, c.y0);
