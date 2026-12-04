@@ -1018,6 +1018,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     } else if (pc == TLA_ROM(0x080382F8u)) {
         // The naming routine: "Name the other characters?" before the second.
         if (naming_entry(pc)) return true;
+        gsr::name_entry::note_start();  // it runs (shared_game/name_entry.h)
     } else if (pc == TLA_ROM(0x080AFBB4u) && lr == TLA_ROM(0x080AF89Eu)) {
         // New game: the builder raises a level-0 hero to its story level.
         ch::keep_start_record(g_cpu.R[0]);

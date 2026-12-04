@@ -175,6 +175,13 @@ inline constexpr std::uint64_t kNameFresh = 3;
 inline constexpr int kNameHold = 3, kNameMaxSteps = 24, kNameKeyFrames = 240;
 // Keys tapped while a walk is on its way wait in turn, up to this many.
 inline constexpr std::size_t kNameQueue = 16;
+// From the routine's start (name_entry::note_start) to its first cursor
+// note: measured 0 frames in both games; this many is the most allowed.
+inline constexpr std::uint64_t kNameStartFrames = 30;
+// The keyboard is drawn a frame before the portrait (both games), so its box
+// is shown only once it has held this many frames: until then the bottom
+// shows the empty frame, and the keyboard appears whole and never shifts.
+inline constexpr int kNameSettle = 1;
 
 constexpr int kW = gsr::map_panel::kViewW, kH = gsr::map_panel::kViewH;
 
@@ -211,6 +218,13 @@ struct State {
     std::size_t name_n = 0;
     int name_steps = 0;
     std::uint64_t name_since = 0;
+    // Name entry's crop: everything it has drawn, and the hand's whole
+    // reach, grown only while it lasts, so the picture never shifts.
+    int name_x0 = kW, name_y0 = kH, name_x1 = 0, name_y1 = 0;
+    int name_still = 0;   // frames in a row it has not grown
+    // Whether the bottom screen could show anything last frame: the
+    // routine's start hides the keyboard's layers at once only then.
+    bool allowed_last = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     // New Game's questions: shown below this frame (next), and left out of
     // the top screen on the frame being presented (applied).
@@ -299,6 +313,23 @@ inline bool name_cursor(std::uint64_t frame, gsr::name_entry::Cursor* out) {
     return true;
 }
 
+// The naming routine has started and has not yet noted its cursor.
+inline bool name_starting(std::uint64_t frame) {
+    const gsr::name_entry::Started& s = gsr::name_entry::started();
+    const gsr::name_entry::Cursor& c = gsr::name_entry::last();
+    return s.seen && frame >= s.frame && frame - s.frame <= kNameStartFrames &&
+           !(c.seen && c.frame >= s.frame);
+}
+
+// The routine's start: hide the keyboard's layers now, mid-frame, before it
+// draws anything, rather than at the end of this present. Only where the
+// bottom screen showed last frame; update() then keeps or drops the masks.
+inline void on_name_start() {
+    if (!state().allowed_last) return;
+    gba::g_panel_hide_bg |= kMenuBg;
+    gba::g_panel_hide_obj_prio |= kMenuObj;
+}
+
 inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned map,
                        std::uint64_t frame) {
     State& st = state();
@@ -306,8 +337,8 @@ inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned
     const bool title = map == 0u && title_registers(io) && c.n > 0 && c.all_prio0 &&
                        c.y0 >= kH * 3 / 5 && c.y1 - c.y0 <= 16;
     if (title) { st.latched = false; return Screen::Title; }
-    if (map == 0u && menu_construction(io, c) && (io16(io, 0x00) & 0x0100u) &&
-        name_cursor(frame, nullptr)) {
+    if (map == 0u && menu_construction(io, c) &&
+        (((io16(io, 0x00) & 0x0100u) && name_cursor(frame, nullptr)) || name_starting(frame))) {
         st.latched = false;
         return Screen::NameEntry;
     }
@@ -493,6 +524,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     State& st = state();
     st.next_bg = st.next_obj = 0;
     st.next_flow = false;
+    gsr::name_entry::started().listener = on_name_start;
     // The bottom screen's touches, turned into taps once a frame
     // (panel_touch.h). Before anything below can return early.
     gsr::panel_touch::pump();
@@ -552,6 +584,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const bool allowed = st.enabled && gsr::map_panel::panel_up() &&
         !ppu->view_expanded() && int(ppu->render_width()) == kW &&
         int(ppu->render_height()) == kH;
+    st.allowed_last = allowed;
     unsigned want_bg = 0, want_obj = 0;
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
     if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry)) {
@@ -631,8 +664,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // Keys tapped while a walk is on its way wait their turn.
         const auto& geo = gsr::map_panel::mirror_geometry();
         gsr::name_entry::Cursor nc;
-        const bool ready = geo.valid && geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW &&
-                           geo.crop_h == kH && (applied_bg & kMenuBg) != 0u &&
+        const bool ready = geo.valid && st.name_x1 > st.name_x0 && geo.crop_x == st.name_x0 &&
+                           geo.crop_y == st.name_y0 && geo.crop_w == st.name_x1 - st.name_x0 &&
+                           geo.crop_h == st.name_y1 - st.name_y0 && (applied_bg & kMenuBg) != 0u &&
                            name_cursor(ppu->frame_count(), &nc);
         gsr::panel_touch::Tap tap;
         while (gsr::panel_touch::take_tap(&tap)) {
@@ -819,6 +853,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         }
         st.strip_x0 = kW; st.strip_y0 = kH; st.strip_x1 = 0; st.strip_y1 = 0;
         st.seen_x0 = st.seen_x1 = -1; st.seen_y0 = kH; st.seen_y1 = 0; st.seen_frames = 0;
+        if (st.screen == Screen::NameEntry) {
+            st.name_x0 = kW; st.name_y0 = kH; st.name_x1 = 0; st.name_y1 = 0;
+            st.name_still = 0;
+        }
     }
     if (show_flow) {
         // The questions alone, over the panel's ground.
@@ -837,6 +875,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.mirror = st.mirror.data();
         v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
         v.boxed = true;
+        v.fit = false;
         v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
         return &v;
     }
@@ -880,10 +919,43 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     gsr::map_panel::PreGameView& v = st.view;
     v.mirror = st.mirror.data();
     const bool title_view = (show_bg & kMenuBg) == 0u;
+    v.fit = false;
     if (st.screen == Screen::NameEntry) {
-        // The whole picture: the portrait and name above the keyboard.
-        v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
-        v.boxed = true;
+        // What it draws -- the portrait, the name and the keyboard -- and
+        // the hand's reach over the whole grid, scaled to fill the frame with
+        // no box of its own. Measured 199 x 111 console px (x 17..216, y
+        // 8..119) in both games: x5 on both panels, against x4 for the whole
+        // picture.
+        const int was[4] = {st.name_x0, st.name_y0, st.name_x1, st.name_y1};
+        for (int y = 0; y < kH; ++y)
+            for (int x = 0; x < kW; ++x) {
+                const std::uint8_t* q = st.mirror.data() + (std::size_t(y) * kW + x) * 3u;
+                if (q[0] == gsr::map_panel::kPreGroundR && q[1] == gsr::map_panel::kPreGroundG &&
+                    q[2] == gsr::map_panel::kPreGroundB)
+                    continue;
+                st.name_x0 = std::min(st.name_x0, x); st.name_y0 = std::min(st.name_y0, y);
+                st.name_x1 = std::max(st.name_x1, x + 1); st.name_y1 = std::max(st.name_y1, y + 1);
+            }
+        const gsr::name_entry::Cursor& nc = gsr::name_entry::last();
+        if (nc.seen) {
+            using namespace gsr::name_entry;
+            st.name_x0 = std::max(0, std::min(st.name_x0, nc.win_x * 8 - 7));
+            st.name_x1 = std::min(kW, std::max(st.name_x1, (nc.win_x + kActionColumn) * 8 + 9));
+            st.name_y0 = std::max(0, std::min(st.name_y0, nc.win_y * 8 + 15));
+            st.name_y1 = std::min(kH, std::max(st.name_y1, (nc.win_y + kRows - 1) * 8 + 31));
+        }
+        const bool grew = was[0] != st.name_x0 || was[1] != st.name_y0 || was[2] != st.name_x1 ||
+                          was[3] != st.name_y1;
+        st.name_still = grew ? 0 : std::min(st.name_still + 1, kNameSettle);
+        if (st.name_still < kNameSettle) v.mirror = nullptr;   // the empty frame
+        if (st.name_x1 > st.name_x0) {
+            v.crop_x = st.name_x0; v.crop_y = st.name_y0;
+            v.crop_w = st.name_x1 - st.name_x0; v.crop_h = st.name_y1 - st.name_y0;
+            v.fit = true;
+        } else {
+            v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;   // nothing yet
+        }
+        v.boxed = false;
     } else if (title_view) {
         const Census c = census(oam);
         if (c.n > 0 && c.all_prio0) {
@@ -988,6 +1060,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_x), sizeof v.crop_x, h);
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_w), sizeof v.crop_w, h);
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_h), sizeof v.crop_h, h);
+    h ^= v.fit ? 0x9E3779B9u : 0u;
+    h ^= v.mirror == nullptr ? 0x7F4A7C15u : 0u;
     v.hash = h;
     return &v;
 }

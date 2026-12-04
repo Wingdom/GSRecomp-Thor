@@ -30,8 +30,17 @@ callee's spill and was not used.
 ## 2. The design
 
 - **Name entry** is a pre-game screen: map 0, the menu's construction with
-  BG0 on, and a cursor note ≤ 3 frames old. Mirrored like the menu (BG0 +
-  priority 0 below, hidden above), as the whole 240×160 picture.
+  BG0 on, and a cursor note ≤ 3 frames old, or the routine started (each
+  game's hook, only where it runs, not held or skipped) and not yet noted.
+  Mirrored like the menu (BG0 + priority 0 below, hidden above). The start
+  sets the masks at once, mid-frame: TLA draws the keyboard on the frame of
+  its first note, so the end-of-present masks let it reach the top for 1
+  frame (2723, 12 284 px). Now 0 frames in both games.
+- **Fitted** (`PreGameView::fit`): cropped to what it draws plus the hand's
+  reach, x 17..216, y 8..119, at the largest whole scale inside the frame's
+  inner rule: ×5 on both panels (×4 before), no box, ground transparent so
+  the frame's ornaments show. Shown once the box has held 1 frame (the
+  portrait comes a frame after the keyboard), so it never shifts.
 - **Hit-test** against the live grid from the noted window: each key is its
   glyph's 8×8 cell; a tap in a group gap goes to the nearer key; DEL/END
   reach across their three letters. Anything else, or any tap before the
@@ -82,9 +91,12 @@ so no setting was written. Left on the home shell.
 
 - `keyevent --longpress 21` (Left) auto-repeats on the menu: use taps there.
 
+Fitted build: the same taps in both games, each on its key; ×5 seen.
+
 ## 5. Open
 
-- Keys are 8 console px (33–39 physical px on the Thor): usable, tight. The
-  composer's scale is fixed by 240×160, so a crop does not enlarge them.
-- The keyboard's opening and closing animation frames show on the top
-  (before the first and after the last cursor note), a few frames each.
+- Keys are 40 panel px: 48 physical on TLA's panel, 41 on TBS's (×1.21 and
+  ×1.03 to the 1240×1080 screen). ×6 needs ≤ 166 px across; the keyboard is
+  199.
+- There is no open/close animation: BG0 fills in one frame and clears on
+  END's frame (measured, both games).

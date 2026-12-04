@@ -32,6 +32,26 @@ namespace gsr::name_entry {
 
 inline constexpr int kRows = 6, kActionColumn = 18, kDelRow = 4, kEndRow = 5;
 
+// The routine has started (each game's hook on it, only on the paths where
+// it really runs, not where it is held or skipped): the frame, and who is
+// told. The bottom screen hides the keyboard's layers from that moment, so
+// the frame it is first drawn on never reaches the top screen (The Lost Age
+// draws it before its first frame call).
+struct Started {
+    bool seen = false;
+    std::uint64_t frame = 0;
+    void (*listener)() = nullptr;
+};
+inline Started& started() { static Started s; return s; }
+inline void note_start() {
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    if (ppu == nullptr) return;
+    Started& s = started();
+    s.seen = true;
+    s.frame = ppu->frame_count();
+    if (s.listener != nullptr) s.listener();
+}
+
 struct Cursor {
     bool seen = false;
     int col = 0, row = 0;          // the routine's own numbers (see above)

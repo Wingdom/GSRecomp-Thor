@@ -436,7 +436,9 @@ panels cannot.
       D-pad, then A; DEL, END and misses (which press nothing) included.
       The letter grid joins the questions on the bottom; taps go through
       the flow with the grid's own geometry. Touch = buttons for names and
-      a typed seed in both games; walked on the Thor in both.
+      a typed seed in both games; walked on the Thor in both. The keyboard
+      is fitted to the frame at x5 (was x4) with no inner box, and never
+      reaches the top, not even its first frame.
       `thor/notes/2026-12-04-name-entry-touch.md`.
 - [ ] **Touch the panel to drive the real menu**, by synthesising button
       presses rather than writing RAM — slower but far safer.

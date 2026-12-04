@@ -309,31 +309,34 @@ void question_hold_new_game_entry() {
 
 // Entry to the naming routine 0x08020BD8(index) from the title code pack
 // (EWRAM return): see Names above.
-void question_hold_naming_entry() {
+bool question_hold_naming_entry() {
     const std::uint32_t pc = GS_ROM(0x08020BD8u);
     // The held call first: it comes back from the frame routine, so its LR is
     // that routine's leftover until the saved one returns (resume_if_held).
     if (resume_if_held(pc)) {
-        if (g_names == Names::No) gbarecomp::guest_return_now(pc, 0u);
-        return;
+        if (g_names != Names::No) return false;
+        gbarecomp::guest_return_now(pc, 0u);
+        return true;
     }
     const std::uint32_t lr = g_cpu.R[14];
-    if (lr < 0x02008000u || lr >= 0x0200A000u) return;
+    if (lr < 0x02008000u || lr >= 0x0200A000u) return false;
     const std::uint32_t index = g_cpu.R[0];
     if (index == 0) {
         g_names = Names::Unasked;
         bus_write_u16(gs::ovl("rom_7795e8", 0x020096B2u), 1u);
-        return;
+        return false;
     }
-    if (index > 3) return;
+    if (index > 3) return false;
     if (g_names == Names::No) {
         gbarecomp::guest_return_now(pc, 0u);
-        return;
+        return true;
     }
     if (g_names == Names::Unasked) {
         prompt_open(true);
         hold_at(pc);
+        return true;
     }
+    return false;
 }
 }  // namespace gsr_runner
 namespace {
