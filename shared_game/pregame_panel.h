@@ -49,10 +49,13 @@
 //           loop and on START, in both games, so this ends exactly there.
 //   menu    a latch. Set by map 1 with the menu's construction (mode 0, no
 //           BG1, BG3 or windows, BG0 and BG2 with exactly those registers,
-//           every sprite priority 0, BG0 on). Held while that construction
+//           every sprite priority 0, BG0 on), or at map 0 -- backing out of
+//           name entry leaves it 0 -- by that construction with the menu's
+//           RAM and icons agreeing (read_menu). Held while the construction
 //           holds, whatever the map number does. Dropped by anything else on
-//           screen, and by map 0 (name entry, a reset), so a file that loads
-//           into a field ends it on its first field frame.
+//           screen, by name entry, and at map 0 by a dark screen (a reset),
+//           so a file that loads into a field ends it on its first field
+//           frame.
 //   name    New Game's name entry: map 0, the menu's construction with BG0
 //   entry   on, and the naming routine's cursor noted within the last few
 //           frames (name_entry.h). The keyboard, its windows and the
@@ -330,8 +333,9 @@ inline void on_name_start() {
     gba::g_panel_hide_obj_prio |= kMenuObj;
 }
 
+// `menu_at_0`: map 0 and read_menu() agrees on the title menu this frame.
 inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned map,
-                       std::uint64_t frame) {
+                       std::uint64_t frame, bool menu_at_0) {
     State& st = state();
     const Census c = census(oam);
     const bool title = map == 0u && title_registers(io) && c.n > 0 && c.all_prio0 &&
@@ -342,8 +346,16 @@ inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned
         st.latched = false;
         return Screen::NameEntry;
     }
-    if (!menu_construction(io, c) || map == 0u) st.latched = false;
-    else if (map == 1u && (io16(io, 0x00) & 0x0100u)) st.latched = true;
+    // At map 0 the menu is the one New Game's name entry backs out to with B:
+    // the map number stays 0 from New Game until a file loads, through the
+    // menu and its save lists (measured, TLA). So map 0 sets the latch only
+    // with the menu's own RAM and icons agreeing, and drops it only on a dark
+    // screen -- neither BG0 nor BG2 on, as on the first frames of a boot
+    // (measured, both games) and so of a reset, which the menu session never
+    // shows (DISPCNT 0x1540 throughout).
+    const bool dark = (io16(io, 0x00) & 0x0500u) == 0u;
+    if (!menu_construction(io, c) || (map == 0u && dark)) st.latched = false;
+    else if ((io16(io, 0x00) & 0x0100u) && (map == 1u || menu_at_0)) st.latched = true;
     return st.latched ? Screen::Menu : Screen::None;
 }
 
@@ -536,7 +548,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const std::uint8_t* io = ppu->latched_native_line_io();
     const std::uint8_t* oam = ppu->latched_native_oam();
     const Screen before = st.screen;
-    st.screen = classify(io, oam, map, ppu->frame_count());
+    MenuRow menu_row;
+    const bool menu_at_0 = map == 0u && read_menu(g, bus, oam, &menu_row);
+    st.screen = classify(io, oam, map, ppu->frame_count(), menu_at_0);
     // New Game's questions, open or not. They and the name entry never share
     // a frame (the game is held between names while they are asked), but if
     // they did the questions would win: they take the key handler.
