@@ -763,9 +763,12 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             }
         }
         gsr::panel_touch::drop_taps();
-    } else {
+    } else if (st.screen != Screen::None || map == 0u) {
         gsr::panel_touch::drop_taps();
     }
+    // Otherwise a file may be loaded and the bottom screen may be the party:
+    // the taps are left for party_items::update(), which each game calls right
+    // after this and which takes or drops every one of them.
 
     // The walk. One press at a time, each after the last has been released
     // (panel_touch::idle), choosing it from the cursor the game has NOW, so a

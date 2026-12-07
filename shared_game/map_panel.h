@@ -339,7 +339,12 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // PreGame is the title screen's PRESS START and the title menu with its save
 // lists, mirrored from the console (shared_game/pregame_panel.h); it is shown
 // only while the game is on one of those screens.
-enum class Content { Resting, Map, PreGame };
+//
+// Items is one party member's item list, opened by a tap on that member's
+// row of the resting panel and closed by Back or a tap off the list
+// (shared_game/party_items.h). It is the resting panel's, so it is only ever
+// up where the resting panel would be.
+enum class Content { Resting, Map, PreGame, Items };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
@@ -421,6 +426,78 @@ struct Resting {
     std::array<std::int32_t, kElements> standby{{-1, -1, -1, -1}};
 };
 
+// Where compose_resting() puts member row `i` (its filled rectangle), so a
+// tap can be hit-tested against exactly what was drawn.
+struct RestingRow { int x = 0, y = 0, w = 0, h = 0; };
+inline RestingRow resting_row(int pw, int ph, int i) {
+    const int unit = std::max(1, pw / 256);
+    const int top = 14 * unit;
+    const int row_h = (ph - top - 16 * unit) / kPartySlots;
+    return RestingRow{3 * unit, top + i * row_h, pw - 6 * unit, row_h - 2 * unit};
+}
+
+// ---------------------------------------------------------------------------
+// One member's item list (Content::Items), the same frozen-ABI rules as
+// Resting: fixed arrays, -1 for anything not read. Filled by
+// shared_game/party_items.h from the record's item slots, the cartridge's
+// item names and its item icons.
+inline constexpr int kItemSlots = 15;     // random_weapons::kItemSlots
+inline constexpr int kItemChars = 24;
+inline constexpr int kIconSize = 16;
+
+struct ItemRow {
+    std::int32_t id = -1;
+    std::int32_t count = -1;
+    std::int32_t equipped = -1;              // 1 / 0; -1 not read
+    std::array<char, kItemChars> name{};     // empty = not decoded
+    bool has_icon = false;
+    std::array<std::uint32_t, kIconSize * kIconSize> icon{};  // ARGB, alpha 0 = clear
+};
+
+struct Items {
+    std::int32_t hero = -1;
+    std::array<char, kNameChars> name{};
+    std::int32_t rows = -1;                  // -1: not read
+    std::array<ItemRow, kItemSlots> row{};
+};
+
+// The item list's geometry, for the composer and the hit-test alike. Two
+// columns of eight, filled down the first column and then the second, so
+// the game's slot order reads top to bottom.
+inline constexpr int kItemColumns = 2, kItemsPerColumn = 8;
+struct ItemsLayout {
+    int unit = 1;
+    int back_x = 0, back_y = 0, back_w = 0, back_h = 0;   // the drawn Back
+    int list_x = 0, list_y = 0, list_w = 0, list_h = 0;   // every cell
+    int col_w = 0, row_h = 0, gap = 0;
+    void cell(int slot, int* x, int* y) const {
+        *x = list_x + (slot / kItemsPerColumn) * (col_w + gap);
+        *y = list_y + (slot % kItemsPerColumn) * row_h;
+    }
+    bool in_list(int x, int y) const {
+        return x >= list_x && y >= list_y && x < list_x + list_w && y < list_y + list_h;
+    }
+    bool on_back(int x, int y) const {
+        return x >= back_x && y >= back_y && x < back_x + back_w && y < back_y + back_h;
+    }
+};
+inline ItemsLayout items_layout(int pw, int ph) {
+    ItemsLayout l;
+    const int u = l.unit = std::max(1, pw / 256);
+    l.back_h = 14 * u;
+    l.back_w = 40 * u;
+    l.back_x = pw - 3 * u - l.back_w;
+    l.back_y = 3 * u;
+    l.gap = 2 * u;
+    l.list_x = 3 * u;
+    l.list_y = l.back_y + l.back_h + 3 * u;
+    l.list_w = pw - 6 * u;
+    l.col_w = (l.list_w - l.gap) / kItemColumns;
+    l.row_h = (ph - 3 * u - l.list_y) / kItemsPerColumn;
+    l.list_h = l.row_h * kItemsPerColumn;
+    return l;
+}
+
 // ---------------------------------------------------------------------------
 // The pre-game panel's contents: part of the console's own picture, drawn
 // again with only the layers and sprites the top screen is hiding.
@@ -478,6 +555,8 @@ struct View {
     const Resting* resting = nullptr;
     // For Content::PreGame.
     const PreGameView* pregame = nullptr;
+    // For Content::Items.
+    const Items* items = nullptr;
 };
 
 // ---------------------------------------------------------------------------
@@ -862,6 +941,86 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// One member's items, opened from the resting panel. The resting panel's
+// colours and frame; a header with the member's name and a drawn Back; then
+// every carried item in slot order: the cartridge's icon, its name, how many,
+// and a gold E on an equipped one. Read-only: nothing here acts on the game.
+inline void compose_items(const Paint& p, const Items* it) {
+    constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
+    constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    const ItemsLayout l = items_layout(p.pw, p.ph);
+    const int u = l.unit;
+    p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
+    p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
+
+    // Header: the member's name, ITEMS beside it, and Back.
+    int hx = 3 * u;
+    if (it != nullptr && it->name[0] != '\0') {
+        p.text(hx, l.back_y + (l.back_h - 14 * u) / 2, it->name.data(), 2 * u, kTextR, kTextG, kTextB);
+        hx += Paint::text_width(it->name.data(), 2 * u) + 2 * u;
+    }
+    p.text(hx, l.back_y + (l.back_h - 14 * u) / 2 + 7 * u, "ITEMS", u, kDimR, kDimG, kDimB);
+    p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
+    p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+    p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
+           l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
+
+    if (it == nullptr || it->rows < 0) return;      // not read: nothing invented
+    if (it->rows == 0) {
+        p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO ITEMS", 2 * u, kDimR, kDimG, kDimB);
+        return;
+    }
+    const int iscale = std::max(1, (l.row_h - 4 * u) / kIconSize);
+    const int icon_px = kIconSize * iscale;
+    for (int i = 0; i < std::min<int>(it->rows, kItemSlots); ++i) {
+        const ItemRow& r = it->row[std::size_t(i)];
+        int x = 0, y = 0;
+        l.cell(i, &x, &y);
+        p.fill(x, y, l.col_w, l.row_h - 2 * u, 24, 27, 38);
+        const int ix = x + 3 * u, iy = y + (l.row_h - 2 * u - icon_px) / 2;
+        if (r.has_icon) {
+            for (int py = 0; py < kIconSize; ++py)
+                for (int px = 0; px < kIconSize;) {
+                    const std::uint32_t c = r.icon[std::size_t(py) * kIconSize + px];
+                    int end = px + 1;
+                    while (end < kIconSize && r.icon[std::size_t(py) * kIconSize + end] == c) ++end;
+                    if ((c >> 24) != 0u)
+                        p.fill(ix + px * iscale, iy + py * iscale, (end - px) * iscale, iscale,
+                               std::uint8_t((c >> 16) & 255u), std::uint8_t((c >> 8) & 255u),
+                               std::uint8_t(c & 255u));
+                    px = end;
+                }
+        }
+        if (r.equipped == 1) {
+            // The game's own mark: an E on the icon's lower right.
+            const int es = std::max(1, iscale - 1);
+            const int ex = ix + icon_px - 7 * es, ey = iy + icon_px - 9 * es;
+            p.fill(ex, ey, 7 * es, 9 * es, 24, 16, 16);
+            p.text(ex + es, ey + es, "E", es, kEdgeR, kEdgeG, kEdgeB);
+        }
+        // How many, right-aligned, where the game carries more than one.
+        char qty[16] = "";
+        if (r.count > 1) std::snprintf(qty, sizeof(qty), "%d", int(r.count));
+        const int qscale = 3 * u / 4 > 0 ? 3 * u / 4 : 1;
+        const int qw = Paint::text_width(qty, qscale);
+        const int ty = y + (l.row_h - 2 * u - 7 * qscale) / 2;
+        if (qty[0] != '\0')
+            p.text(x + l.col_w - 3 * u - qw, ty, qty, qscale, kTextR, kTextG, kTextB);
+        // The name, as large as fits beside the icon and the count.
+        if (r.name[0] != '\0') {
+            const int nx = ix + icon_px + 3 * u;
+            const int room = x + l.col_w - 3 * u - (qw ? qw + 3 * u : 0) - nx;
+            int ns = qscale;
+            while (ns > 1 && Paint::text_width(r.name.data(), ns) - 3 * ns > room) --ns;
+            p.text(nx, y + (l.row_h - 2 * u - 7 * ns) / 2, r.name.data(), ns,
+                   kTextR, kTextG, kTextB);
+        }
+    }
+}
+
 // The optional PNG of what the panel is showing. Both the map and the
 // resting panel go through here, so a dump session records the swap.
 inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
@@ -889,7 +1048,8 @@ inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
             "[map-panel] %s  %s  map %dx%d at %dx  window %d,%d %dx%d  "
             "party %d,%d (valid=%d)  on_map=%d\n",
             path, v.content == Content::Map ? "map"
-                  : v.content == Content::PreGame ? "pregame" : "resting",
+                  : v.content == Content::PreGame ? "pregame"
+                  : v.content == Content::Items ? "items" : "resting",
             v.width, v.height, v.scale, v.view_x, v.view_y,
             v.view_w, v.view_h, v.marker.x, v.marker.y,
             int(v.marker.valid), int(v.on_map));
@@ -968,6 +1128,12 @@ inline void publish(const View& v) {
         return;
     }
     if (v.content != Content::PreGame) mirror_geometry_state().valid = false;
+    if (v.content == Content::Items) {
+        compose_items(Paint{panel.data(), panel_w, panel_h}, v.items);
+        publish_snapshot(panel, panel_w, panel_h);
+        dump_panel(panel, panel_w, panel_h, v, calls);
+        return;
+    }
     if (v.content == Content::Resting) {
         compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
         publish_snapshot(panel, panel_w, panel_h);
