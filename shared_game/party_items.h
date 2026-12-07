@@ -1,0 +1,294 @@
+#pragma once
+
+// One party member's items on the bottom screen. A tap on a member's row of
+// the resting panel opens that member's list; the drawn Back, or any tap off
+// the list, closes it. Read-only: a tap here only changes what the panel
+// shows. It never presses a button and never writes guest memory. One copy
+// for both games; the composer is map_panel.h's compose_items().
+//
+// **No new ROM or RAM address.** Everything comes from tables both runners
+// already install:
+//
+//   challenge::game          character records and their size (party_status.h)
+//   random_weapons kItems    the record's 15 item slots, +0xD8, one halfword
+//                            each: id | 0x200 equipped | (count - 1) << 11.
+//                            save_editor.h reads and writes the same words.
+//   run_sheet::state.game->equipment
+//                            the item table (0x2C-byte records, icon halfword
+//                            at +6), the item-name text line and the text
+//                            tables, as random_weapons.h and save_editor.h
+//                            already use them.
+//   radial_psynergy::game    the Psynergy icon table and the icon palette.
+//
+// The item ICON table is the one thing not already in a table. It is found
+// from the Psynergy one: both games answer "how many icons" with a five-
+// instruction routine, (end - start) / 4, and the item one sits 0x14 bytes
+// before the Psynergy one in both (The Lost Age 0x0803D4BC / 0x0803D4D0, The
+// Broken Seal 0x08019EBC / 0x08019ED0). So the ROM is searched once for the
+// Psynergy routine whose start literal is the Psynergy table the radial menu
+// already maps, and the item routine's literals before it give the item
+// table and its length. A revision where that shape does not hold gets rows
+// with names and no icons, never a guessed table.
+// thor/notes/2026-12-07-party-items.md has the measurements.
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "challenge_mode.h"
+#include "gba_bus.h"
+#include "gs_text_encode.h"
+#include "map_panel.h"
+#include "panel_touch.h"
+#include "party_status.h"
+#include "radial_psynergy.h"
+#include "random_weapons.h"
+#include "run_sheet.h"
+#include "runtime_bus_bridge.h"
+
+namespace gsr::party_items {
+
+static_assert(map_panel::kItemSlots == int(random_weapons::kItemSlots));
+
+// ---------------------------------------------------------------------------
+// The item icon table, found once per ROM image.
+struct IconTable {
+    const std::uint8_t* rom = nullptr;
+    std::size_t bytes = 0;
+    bool searched = false;
+    std::uint32_t table = 0;     // GBA address of icon 0's pointer
+    unsigned count = 0;
+};
+inline IconTable& icon_table() { static IconTable t; return t; }
+
+inline std::uint32_t le32(const std::uint8_t* p) {
+    return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) |
+           (std::uint32_t(p[3]) << 24);
+}
+
+// ldr r0,[pc,#8]; ldr r3,[pc,#0xC]; sub r0,r0,r3; asr r0,r0,#2; bx lr; (pad);
+// then the end and start literals.
+inline bool count_routine(const std::uint8_t* rom, std::size_t bytes, std::size_t at,
+                          std::uint32_t* start, std::uint32_t* end) {
+    if (at + 0x14u > bytes) return false;
+    const std::uint8_t* p = rom + at;
+    if (le32(p) != 0x4B034802u || le32(p + 4) != 0x10801AC0u || (le32(p + 8) & 0xFFFFu) != 0x4770u)
+        return false;
+    *end = le32(p + 0xC);
+    *start = le32(p + 0x10);
+    return true;
+}
+
+inline const IconTable& find_icons(gba::GbaBus& bus) {
+    IconTable& t = icon_table();
+    const std::uint8_t* rom = bus.rom_ptr();
+    if (t.rom == rom && t.bytes == bus.rom_size() && t.searched) return t;
+    t = IconTable{rom, bus.rom_size(), true, 0, 0};
+    const radial_psynergy::Game* rg = radial_psynergy::game;
+    if (rom == nullptr || rg == nullptr || rg->icons == 0) return t;
+    for (std::size_t at = 0x14u; at + 0x14u <= t.bytes; at += 4u) {
+        std::uint32_t start = 0, end = 0;
+        if (!count_routine(rom, t.bytes, at, &start, &end) || start != rg->icons) continue;
+        std::uint32_t istart = 0, iend = 0;
+        if (!count_routine(rom, t.bytes, at - 0x14u, &istart, &iend)) break;
+        const std::uint32_t base = 0x08000000u;
+        if (istart < base || iend <= istart || iend - base > t.bytes || (iend - istart) % 4u) break;
+        const unsigned n = (iend - istart) / 4u;
+        if (n > 1024u) break;
+        t.table = istart;
+        t.count = n;
+        std::fprintf(stderr, "[items] item icons: table 0x%08X, %u icons (Psynergy count at 0x%08zX)\n",
+                     istart, n, at + base);
+        break;
+    }
+    if (t.count == 0) std::fprintf(stderr, "[items] item icons: table not found; rows draw no icon\n");
+    return t;
+}
+
+// ---------------------------------------------------------------------------
+// Names and icons, decoded from the cartridge once per item id and kept.
+struct Decoded {
+    bool tried = false;
+    std::string name;
+    bool has_icon = false;
+    std::array<std::uint32_t, map_panel::kIconSize * map_panel::kIconSize> icon{};
+};
+struct Cache {
+    const std::uint8_t* rom = nullptr;
+    std::size_t bytes = 0;
+    std::vector<Decoded> items;
+};
+inline Cache& cache() { static Cache c; return c; }
+
+// The game's text, with its control codes dropped (0x1D takes the next byte
+// with it, as run_sheet::clean has it) and anything the panel's font cannot
+// draw left out.
+inline std::string printable_name(const std::string& raw) {
+    std::string out;
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const auto c = static_cast<unsigned char>(raw[i]);
+        if (c == 0x1Du) { ++i; continue; }
+        if (c < 0x20u) continue;
+        out += c < 0x80u ? char(c) : ' ';
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+inline const Decoded& decoded(gba::GbaBus& bus, unsigned id) {
+    static const Decoded none;
+    Cache& c = cache();
+    if (c.rom != bus.rom_ptr() || c.bytes != bus.rom_size()) {
+        c.rom = bus.rom_ptr();
+        c.bytes = bus.rom_size();
+        c.items.assign(random_weapons::kItemMask + 1u, Decoded{});
+    }
+    if (id >= c.items.size()) return none;
+    Decoded& d = c.items[id];
+    if (d.tried) return d;
+    d.tried = true;
+    const run_sheet::Game* sg = run_sheet::state.game;
+    const random_weapons::Game* eg = sg ? sg->equipment : nullptr;
+    if (eg == nullptr || bus.rom_ptr() == nullptr) return d;
+
+    mods::TextEncoder text({bus.rom_ptr(), bus.rom_size()}, eg->text_table, eg->tree_table);
+    std::string raw;
+    if (text.decode(eg->item_name_text + id, &raw)) d.name = printable_name(raw);
+
+    const IconTable& t = find_icons(bus);
+    const radial_psynergy::Game* rg = radial_psynergy::game;
+    const std::uint32_t rec = eg->item_table + id * random_weapons::kRecordSize;
+    if (t.count == 0 || rg == nullptr || rg->icon_palette == 0 ||
+        rec + random_weapons::kRecordSize - 0x08000000u > bus.rom_size())
+        return d;
+    unsigned icon = bus.read16(rec + 6u);
+    if (icon >= t.count) icon = 0;          // as the games' icon routines do
+    std::array<std::uint8_t, 256> px{};
+    if (!radial_psynergy::decode_icon(bus, bus.read32(t.table + icon * 4u), px)) return d;
+    std::array<std::uint32_t, 16> pal{};
+    for (unsigned i = 1; i < 16u; ++i) {
+        std::uint8_t rgb[3];
+        map_panel::unpack(bus.read16(rg->icon_palette + i * 2u), rgb);
+        pal[i] = 0xFF000000u | (std::uint32_t(rgb[0]) << 16) | (std::uint32_t(rgb[1]) << 8) | rgb[2];
+    }
+    for (std::size_t i = 0; i < px.size(); ++i) d.icon[i] = pal[px[i] & 0xFu];  // 0 is clear
+    d.has_icon = true;
+    return d;
+}
+
+// ---------------------------------------------------------------------------
+// One hero's items, in slot order. False leaves `out` as constructed (rows -1).
+inline bool read(gba::GbaBus& bus, unsigned hero, map_panel::Items* out) {
+    const challenge::Game* cg = challenge::game;
+    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= cg->heroes)
+        return false;
+    const std::uint32_t record = cg->records + hero * cg->record_size;
+    int n = 0;
+    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+        const std::uint16_t w = bus.read16(record + random_weapons::kItems + slot * 2u);
+        const unsigned id = w & random_weapons::kItemMask;
+        if (id == 0u) continue;             // an empty slot
+        map_panel::ItemRow& r = out->row[std::size_t(n++)];
+        r = map_panel::ItemRow{};
+        r.id = int(id);
+        r.count = int(w >> 11) + 1;
+        r.equipped = (w & random_weapons::kEquipped) ? 1 : 0;
+        const Decoded& d = decoded(bus, id);
+        const std::size_t len = std::min(d.name.size(), r.name.size() - 1u);
+        for (std::size_t i = 0; i < len; ++i) r.name[i] = d.name[i];
+        r.has_icon = d.has_icon;
+        if (d.has_icon) r.icon = d.icon;
+    }
+    out->rows = n;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Which list is open, and the taps that open and close it.
+struct State {
+    int hero = -1;                 // the open member's character id; -1 closed
+    map_panel::Items items;
+    std::string logged;
+};
+inline State& state() { static State s; return s; }
+
+inline void close(State& s, const char* why) {
+    if (s.hero < 0) return;
+    std::fprintf(stderr, "[items] closed (%s)\n", why);
+    GSR_PANEL_LOG("items closed (%s)", why);
+    s.hero = -1;
+    s.logged.clear();
+}
+
+// Once per presented frame, from each game's publish_from_bus(), after
+// pregame::update() has pumped the taps and before anything can return
+// early. `party_shown`: the resting panel is what the bottom screen would
+// show (not the map, not a pre-game screen). Every tap is taken or dropped
+// here, so none outlives the frame. Returns the list to show, or null for
+// the resting panel.
+inline const map_panel::Items* update(bool party_shown, const map_panel::Resting* resting) {
+    State& s = state();
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    const bool shown = party_shown && bus != nullptr && resting != nullptr &&
+                       resting->members > 0 && map_panel::panel_up();
+    if (!shown) {
+        close(s, "the party panel is not up");
+        panel_touch::drop_taps();
+        return nullptr;
+    }
+    int at = -1;                  // the open hero's place in the party
+    for (int i = 0; i < resting->members && i < map_panel::kPartySlots; ++i)
+        if (s.hero >= 0 && resting->party[std::size_t(i)].hero == s.hero) at = i;
+    if (s.hero >= 0 && at < 0) close(s, "no longer in the party");
+
+    // Hit-tested against what the panel last showed, at its own size.
+    const int pw = map_panel::panel_width(), ph = map_panel::panel_height();
+    panel_touch::Tap tap;
+    while (pw > 0 && ph > 0 && panel_touch::take_tap(&tap)) {
+        if (s.hero >= 0) {
+            const map_panel::ItemsLayout l = map_panel::items_layout(pw, ph);
+            if (l.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
+            if (!l.in_list(tap.x, tap.y)) { close(s, "a tap off the list"); continue; }
+            std::fprintf(stderr, "[items] tap at panel %d,%d on the list: nothing\n", tap.x, tap.y);
+            continue;
+        }
+        int row = -1;
+        for (int i = 0; i < resting->members && i < map_panel::kPartySlots; ++i) {
+            const map_panel::RestingRow r = map_panel::resting_row(pw, ph, i);
+            if (tap.x >= r.x && tap.y >= r.y && tap.x < r.x + r.w && tap.y < r.y + r.h) row = i;
+        }
+        const int hero = row >= 0 ? resting->party[std::size_t(row)].hero : -1;
+        std::fprintf(stderr, "[items] tap at panel %d,%d -> %s%d\n", tap.x, tap.y,
+                     hero >= 0 ? "open row " : "nothing, row ", row);
+        GSR_PANEL_LOG("items tap panel=%d,%d row=%d hero=%d", tap.x, tap.y, row, hero);
+        if (hero >= 0) { s.hero = hero; at = row; }
+    }
+    panel_touch::drop_taps();
+    if (s.hero < 0) return nullptr;
+
+    s.items = map_panel::Items{};
+    s.items.hero = s.hero;
+    s.items.name = resting->party[std::size_t(at)].name;
+    read(*bus, unsigned(s.hero), &s.items);
+
+    // One line whenever the open list changes: what the panel shows, to be
+    // put beside the game's own Item menu.
+    std::string now = std::string(s.items.name.data()) + ":";
+    for (int i = 0; i < s.items.rows; ++i) {
+        const map_panel::ItemRow& r = s.items.row[std::size_t(i)];
+        char one[64];
+        std::snprintf(one, sizeof(one), " [%s%s x%d%s]", r.name.data(), r.has_icon ? "" : " (no icon)",
+                      int(r.count), r.equipped == 1 ? " E" : "");
+        now += one;
+    }
+    if (now != s.logged) {
+        s.logged = now;
+        std::fprintf(stderr, "[items] %d: %s\n", s.items.rows, now.c_str());
+        GSR_PANEL_LOG("items %d: %s", s.items.rows, now.c_str());
+    }
+    return &s.items;
+}
+
+}  // namespace gsr::party_items

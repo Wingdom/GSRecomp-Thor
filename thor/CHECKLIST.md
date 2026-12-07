@@ -5,7 +5,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Bottom-screen panels (read-only)
 - [ ] **Djinn on standby** — four element counts in the corner. Blocker: `+0x118` counts Djinn *owned*, not *set*; the standby state is not found yet.
-- [ ] **Items / inventory** per character
 - [ ] **Psynergy** list with PP costs
 - [ ] **Equipment / gear**
 - [ ] **Panel chrome** — location name, coins, play time

@@ -20,6 +20,7 @@
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
+#include "../../shared_game/party_items.h"
 #include "../../shared_game/pregame_panel.h"
 
 // The save box's own painter (tla_save_files.cpp), drawn into the bottom
@@ -230,6 +231,17 @@ inline void publish_from_bus() {
     // the strength of a frame the panel gave up on.
     gsr::map_panel::set_hold_top(on_map && gsr::map_panel::hold_enabled());
 
+    // The party, and the item list a tap on one of its rows opens
+    // (shared_game/party_items.h). Here, before the map can return early,
+    // because every tap is taken or dropped there once a frame. A file is
+    // loaded: the map number is 0 until one is (party_status.h says more), and
+    // not while the title menu's screens are up, whatever the number says:
+    // mid-Copy it reads 2, the chosen file's own map (pregame_panel.h).
+    const gsr::map_panel::Resting* resting =
+        tla_resting(map_number >= tla_flat_map::kFirstPlayableMap && !gsr::pregame::in_menu());
+    const gsr::map_panel::Items* items =
+        gsr::party_items::update(!on_map && pregame == nullptr, resting);
+
     std::uint32_t generation = 0;
     const std::vector<std::uint8_t>& rows =
         tla_flat_map::map_rows(rom, bus->rom_size(), &generation);
@@ -302,18 +314,11 @@ inline void publish_from_bus() {
     // itself, which is what keeps this out of Tier 4's desync risk.
     view.content = on_map ? gsr::map_panel::Content::Map
                  : pregame != nullptr ? gsr::map_panel::Content::PreGame
-                                      : gsr::map_panel::Content::Resting;
+                 : items != nullptr ? gsr::map_panel::Content::Items
+                                    : gsr::map_panel::Content::Resting;
     view.pregame = pregame;
-    // A file is actually loaded: the map number is 0 until one is. Without
-    // this the panel shows the party the game sets up behind its own title
-    // screen (party_status.h says more). The Broken Seal's line is the same
-    // but for its own constant.
-    //
-    // And not while the title menu's screens are up, whatever the number
-    // says: mid-Copy it reads 2, the chosen file's own map, because the game
-    // has read that file's header (measured; pregame_panel.h).
-    view.resting = tla_resting(map_number >= tla_flat_map::kFirstPlayableMap &&
-                               !gsr::pregame::in_menu());
+    view.resting = resting;
+    view.items = items;
     gsr::map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

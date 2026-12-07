@@ -258,7 +258,10 @@ buys Reloaded and the nine other revisions for free.
       See `thor/notes/2026-12-01-status-panel.md` §3.
 - [ ] **Djinn on standby**, four element counts in the corner, Dark Dawn's
       exact idiom. `shared_game/djinn_tracker.h` already exists upstream.
-- [ ] **Items / inventory** list per character.
+- [x] **Items / inventory** list per character. Done 2026-12-07: tap a member's row on
+      the party panel; Back or a tap off the list returns. Slots, names and the
+      equipped bit were already read upstream (save editor); the item icon table is
+      found from the Psynergy one, no new address. See `thor/notes/2026-12-07-party-items.md`.
 - [ ] **Psynergy** list with PP costs.
 - [ ] **Equipment / gear**.
 - [x] **Decide map placement — DECIDED 2026-12-01 by the owner. Do not

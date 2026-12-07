@@ -19,6 +19,7 @@ Read this note before adding the next interaction. §4 is the recipe.
 | **New Game's questions** (Names, Difficulty, Randomize … Autosave), on the bottom screen | **A on the tapped row**; on the drawn Back, **B**, through the flow's own key handler | added 2026-12-03, `2026-12-03-new-game-touch.md` |
 | **the letter grid** (Seed → Type a seed), on the bottom screen with the questions | **A on the tapped symbol or action** (Erase, New seed, OK) through the flow's key handler; the drawn Back leaves the grid | added 2026-12-04, `2026-12-04-name-entry-touch.md`; a tap off the cells is dropped |
 | **New Game's name entry** (the game's keyboard), on the bottom screen | **that key**: the D-pad walks the game's cursor there, then A; DEL deletes, END confirms | added 2026-12-04, `2026-12-04-name-entry-touch.md`; a tap off the keys presses nothing |
+| **the party panel** (a file loaded, map not up) | a member's row **opens that member's item list**; on the list, Back or a tap off it returns; nothing is pressed | added 2026-12-07, `2026-12-07-party-items.md`; taken in `party_items::update()`, which drops every tap it does not use |
 | every other screen, **the save lists and the Copy and Erase confirmations included** | nothing, and the tap is dropped | no action defined yet |
 
 A dropped tap never fires later. A tap made during the intro does not become
