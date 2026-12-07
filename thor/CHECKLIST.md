@@ -8,6 +8,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Psynergy** list with PP costs
 - [ ] **Equipment / gear**
 - [ ] **Panel chrome** — location name, coins, play time
+- [ ] **Re-check party status and item lists with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
 
 ## Hide on top, draw below
 - [ ] **Measure TBS's in-town main menu** — one savestate settles whether TBS's menu is really BG1 (74.1%) rather than TLA's BG0
