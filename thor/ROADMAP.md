@@ -266,7 +266,10 @@ buys Reloaded and the nine other revisions for free.
       equipped bit were already read upstream (save editor); the item icon table is
       found from the Psynergy one, no new address. See `thor/notes/2026-12-07-party-items.md`.
 - [ ] **Psynergy** list with PP costs.
-- [ ] **Equipment / gear**.
+- [x] **Equipment / gear**. Done 2026-12-07: Equipment tab on the member page,
+      what the game's hold-R "View equipment" shows (Weapon/Head/Shield/Chest by
+      item type; Lv, Attack, Defense, Agility, Luck). See
+      `thor/notes/2026-12-07-equipment.md`.
 - [x] **Decide map placement — DECIDED 2026-12-01 by the owner. Do not
       reopen.** Dark Dawn puts the map on TOP and status below; **we do the
       opposite.** The bottom screen's resting state is **party status** (plus

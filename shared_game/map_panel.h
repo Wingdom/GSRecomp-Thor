@@ -460,11 +460,36 @@ struct ItemRow {
     std::array<std::uint32_t, kIconSize * kIconSize> icon{};  // ARGB, alpha 0 = clear
 };
 
+// The member's equipment as the game's own "View equipment" shows it (hold R
+// on the Item menu's "Whose item?"): four rows, Weapon / Head / Shield /
+// Chest, each the equipped item of that type, and the member's level and four
+// stats. Filled by party_items.h; -1 / empty for anything not read.
+inline constexpr int kEquipSlots = 4;
+struct EquipRow {
+    std::int32_t id = -1;                    // -1: nothing equipped there (or not read)
+    std::array<char, kItemChars> name{};
+    bool has_icon = false;
+    std::array<std::uint32_t, kIconSize * kIconSize> icon{};
+};
+struct Equipment {
+    std::int32_t read = -1;                  // 1: read; -1: not
+    std::array<EquipRow, kEquipSlots> slot{};
+    std::int32_t level = -1, attack = -1, defense = -1, agility = -1, luck = -1;
+};
+
+// The member page's tabs. Items is the default (and the page as it was
+// before tabs, below the header).
+enum class MemberTab : std::int32_t { Items = 0, Equipment = 1 };
+inline constexpr int kMemberTabs = 2;
+inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT"};
+
 struct Items {
     std::int32_t hero = -1;
     std::array<char, kNameChars> name{};
     std::int32_t rows = -1;                  // -1: not read
     std::array<ItemRow, kItemSlots> row{};
+    MemberTab tab = MemberTab::Items;
+    Equipment equip;
 };
 
 // The item list's geometry, for the composer and the hit-test alike. Two
@@ -502,6 +527,47 @@ inline ItemsLayout items_layout(int pw, int ph) {
     l.row_h = (ph - 3 * u - l.list_y) / kItemsPerColumn;
     l.list_h = l.row_h * kItemsPerColumn;
     return l;
+}
+
+// The header: the member's name, then one box per tab, then Back. The name is
+// drawn at twice the unit when the tabs still fit beside it, else at the unit
+// (The Lost Age's narrower panel). One function for the composer and the
+// hit-test, so a tap lands on what was drawn.
+struct TabsLayout {
+    int name_scale = 1, name_x = 0, name_y = 0;
+    int label_scale = 1;
+    std::array<int, kMemberTabs> x{}, w{};
+    int y = 0, h = 0;
+    int at(int px, int py) const {
+        for (int i = 0; i < kMemberTabs; ++i)
+            if (px >= x[std::size_t(i)] && px < x[std::size_t(i)] + w[std::size_t(i)] && py >= y && py < y + h)
+                return i;
+        return -1;
+    }
+};
+inline TabsLayout tabs_layout(const ItemsLayout& l, const char* name) {
+    TabsLayout t;
+    const int u = l.unit;
+    t.label_scale = std::max(1, 3 * u / 4);
+    t.y = l.back_y;
+    t.h = l.back_h;
+    auto chars = [](const char* s) { int n = 0; while (s && s[n]) ++n; return n; };
+    int tabs_w = 0;
+    for (int i = 0; i < kMemberTabs; ++i) {
+        t.w[std::size_t(i)] = chars(kMemberTabNames[i]) * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
+        tabs_w += t.w[std::size_t(i)] + (i ? u : 0);
+    }
+    const int n = chars(name);
+    t.name_scale = 2 * u;
+    if (3 * u + n * 8 * t.name_scale + 2 * u + tabs_w > l.back_x - 2 * u) t.name_scale = u;
+    t.name_x = 3 * u;
+    t.name_y = l.back_y + (l.back_h - 7 * t.name_scale) / 2;
+    int x = 3 * u + (n ? n * 8 * t.name_scale + 2 * u : 0);
+    for (int i = 0; i < kMemberTabs; ++i) {
+        t.x[std::size_t(i)] = x;
+        x += t.w[std::size_t(i)] + u;
+    }
+    return t;
 }
 
 // ---------------------------------------------------------------------------
@@ -972,6 +1038,66 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     }
 }
 
+// A 16x16 ARGB icon at `scale`, rows of one colour merged into single fills.
+inline void draw_icon(const Paint& p, const std::array<std::uint32_t, kIconSize * kIconSize>& icon,
+                      int x, int y, int scale) {
+    for (int py = 0; py < kIconSize; ++py)
+        for (int px = 0; px < kIconSize;) {
+            const std::uint32_t c = icon[std::size_t(py) * kIconSize + px];
+            int end = px + 1;
+            while (end < kIconSize && icon[std::size_t(py) * kIconSize + end] == c) ++end;
+            if ((c >> 24) != 0u)
+                p.fill(x + px * scale, y + py * scale, (end - px) * scale, scale,
+                       std::uint8_t((c >> 16) & 255u), std::uint8_t((c >> 8) & 255u), std::uint8_t(c & 255u));
+            px = end;
+        }
+}
+
+// The Equipment tab: the game's "View equipment" -- Weapon, Head, Shield,
+// Chest, each with the equipped item's icon and name (blank when nothing of
+// that kind is equipped, as the game leaves it) -- and beside it the stats
+// the game shows there: Lv, Attack, Defense, Agility, Luck.
+inline void compose_equipment(const Paint& p, const ItemsLayout& l, const Equipment& e) {
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    if (e.read < 0) return;                          // not read: nothing invented
+    const int u = l.unit;
+    static const char* kSlots[kEquipSlots] = {"WEAPON", "HEAD", "SHIELD", "CHEST"};
+    const int cell_h = l.list_h / kEquipSlots;
+    const int iscale = std::max(1, (l.row_h - 4 * u) / kIconSize);
+    const int icon_px = kIconSize * iscale;
+    const int qscale = std::max(1, 3 * u / 4);
+    for (int i = 0; i < kEquipSlots; ++i) {
+        const EquipRow& r = e.slot[std::size_t(i)];
+        const int x = l.list_x, y = l.list_y + i * cell_h;
+        p.fill(x, y, l.col_w, cell_h - 2 * u, 24, 27, 38);
+        p.text(x + 3 * u, y + 3 * u, kSlots[i], u, kDimR, kDimG, kDimB);
+        if (r.id < 0) continue;
+        const int ix = x + 3 * u, iy = y + 13 * u + (cell_h - 15 * u - icon_px) / 2;
+        if (r.has_icon) draw_icon(p, r.icon, ix, iy, iscale);
+        if (r.name[0] != '\0') {
+            const int nx = ix + icon_px + 3 * u;
+            const int room = x + l.col_w - 3 * u - nx;
+            int ns = qscale;
+            while (ns > 1 && Paint::text_width(r.name.data(), ns) - 3 * ns > room) --ns;
+            p.text(nx, iy + (icon_px - 7 * ns) / 2, r.name.data(), ns, kTextR, kTextG, kTextB);
+        }
+    }
+    const char* kStats[5] = {"LV", "ATTACK", "DEFENSE", "AGILITY", "LUCK"};
+    const std::int32_t values[5] = {e.level, e.attack, e.defense, e.agility, e.luck};
+    const int sx = l.list_x + l.col_w + l.gap, stat_h = l.list_h / 5;
+    for (int i = 0; i < 5; ++i) {
+        const int y = l.list_y + i * stat_h;
+        p.fill(sx, y, l.col_w, stat_h - 2 * u, 24, 27, 38);
+        p.text(sx + 4 * u, y + (stat_h - 2 * u - 7 * u) / 2, kStats[i], u, kDimR, kDimG, kDimB);
+        if (values[i] < 0) continue;
+        char v[16];
+        std::snprintf(v, sizeof(v), "%d", int(values[i]));
+        p.text(sx + l.col_w - 4 * u - (Paint::text_width(v, 2 * u) - 6 * u), y + (stat_h - 2 * u - 14 * u) / 2, v,
+               2 * u, kTextR, kTextG, kTextB);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // One member's items, opened from the resting panel. The resting panel's
 // colours and frame; a header with the member's name and a drawn Back; then
@@ -987,18 +1113,26 @@ inline void compose_items(const Paint& p, const Items* it) {
     p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
     p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
 
-    // Header: the member's name, ITEMS beside it, and Back.
-    int hx = 3 * u;
-    if (it != nullptr && it->name[0] != '\0') {
-        p.text(hx, l.back_y + (l.back_h - 14 * u) / 2, it->name.data(), 2 * u, kTextR, kTextG, kTextB);
-        hx += Paint::text_width(it->name.data(), 2 * u) + 2 * u;
+    // Header: the member's name, the tabs, and Back.
+    const char* who = it != nullptr ? it->name.data() : "";
+    const TabsLayout t = tabs_layout(l, who);
+    if (who[0] != '\0') p.text(t.name_x, t.name_y, who, t.name_scale, kTextR, kTextG, kTextB);
+    const MemberTab tab = it != nullptr ? it->tab : MemberTab::Items;
+    for (int i = 0; i < kMemberTabs; ++i) {
+        const bool on = int(tab) == i;
+        const int tx = t.x[std::size_t(i)], tw = t.w[std::size_t(i)];
+        const int ls = t.label_scale;
+        if (on) p.fill(tx, t.y, tw, t.h, 24, 27, 38);
+        p.frame(tx, t.y, tw, t.h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
+        p.text(tx + 2 * u, t.y + (t.h - 7 * ls) / 2, kMemberTabNames[i], ls,
+               on ? kEdgeR : kDimR, on ? kEdgeG : kDimG, on ? kEdgeB : kDimB);
     }
-    p.text(hx, l.back_y + (l.back_h - 14 * u) / 2 + 7 * u, "ITEMS", u, kDimR, kDimG, kDimB);
     p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
     p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
     p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
            l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
 
+    if (tab == MemberTab::Equipment) { compose_equipment(p, l, it->equip); return; }
     if (it == nullptr || it->rows < 0) return;      // not read: nothing invented
     if (it->rows == 0) {
         p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO ITEMS", 2 * u, kDimR, kDimG, kDimB);
