@@ -14,7 +14,7 @@
 //                      on this screen and The Broken Seal does not, so here it
 //                      is painted out of the top and shown nowhere: the two
 //                      games then match.
-//   the main menu      in play (A on the field), with the screens it opens:
+//   the menus in play  A's and START's, with the screens they open:
 //                      the same BG0 + priority-0 move, decided from RAM by
 //                      each game (Game::field_menu_open), shown whole.
 //
@@ -107,16 +107,19 @@ inline constexpr const char* kSwitchCaption =
     "shown on the bottom screen, and the top screen keeps the logo. Off: they "
     "stay on the top screen as the game draws them.";
 
-// The game's main menu in play (A or Select on the field) and every screen it
-// opens -- Psynergy, Djinn, Item, Status -- by the same mechanism: BG0 plus
+// The game's two menus in play -- the main menu (A or Select on the field)
+// with Psynergy, Djinn, Item and Status, and the START menu with Save,
+// Quality of Life and the settings -- by the same mechanism: BG0 plus
 // priority-0 sprites, and hiding them leaves the live field (measured, both
-// games, thor/notes/2026-12-08-main-menu-bottom.md). Its own F1 switch.
+// games, thor/notes/2026-12-08-main-menu-bottom.md). The host painters that
+// belong to them (the save box, Quality of Life) go with them through
+// Game::paint_overlays. Their own F1 switch.
 inline constexpr const char* kFieldMenuOptionKey = "MainMenuOnBottom";
-inline constexpr const char* kFieldMenuSwitchLabel = "Main menu on the bottom screen";
+inline constexpr const char* kFieldMenuSwitchLabel = "Menus on the bottom screen";
 inline constexpr const char* kFieldMenuSwitchCaption =
-    "The menu A opens on the field, and the Psynergy, Djinn, Item and Status "
-    "screens, are shown on the bottom screen while the top screen keeps the "
-    "field. Off: they stay on the top screen as the game draws them.";
+    "The menus A and START open on the field, and every screen they open, are "
+    "shown on the bottom screen while the top screen keeps the field. Off: "
+    "they stay on the top screen as the game draws them.";
 
 enum class Screen { None, Title, Menu, NameEntry, FieldMenu };
 inline const char* screen_name(Screen s) {
@@ -167,7 +170,7 @@ struct Game {
     std::uint32_t (*menu_context_slot)() = nullptr;
     // New Game's questions. Null: they stay on the top screen.
     const NewGame* new_game = nullptr;
-    // Is the main menu (or a screen it opened) up in play this frame? Read
+    // Is a menu (A's or START's, or a screen it opened) up in play? Read
     // from the game's RAM, never the screen. Null: it stays on the top screen.
     bool (*field_menu_open)(gba::GbaBus* bus, unsigned map) = nullptr;
 };
@@ -946,8 +949,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // The main menu in play, or the frame still hiding it as it closes.
     const bool field_view = st.screen == Screen::FieldMenu ||
         (want_bg == 0u && want_obj == 0u && st.applied_screen == Screen::FieldMenu);
-    if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && !field_view &&
-        g.paint_overlays != nullptr)
+    if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
     // GSR_PANEL_MIRROR_DUMP=<frame>:<path>: the mirror, 240x160 PPM, once
     // (verification: what the bottom screen is given, before scaling).

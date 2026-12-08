@@ -230,7 +230,7 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // PRESS START, the title menu and its save lists on the bottom screen.
     {gsr::pregame::kSwitchLabel, gsr::pregame::kSwitchCaption,
      gsr::pregame::kOptionKey, 1},
-    // The main menu and its screens on the bottom screen.
+    // The menus A and START open, and their screens, on the bottom screen.
     {gsr::pregame::kFieldMenuSwitchLabel, gsr::pregame::kFieldMenuSwitchCaption,
      gsr::pregame::kFieldMenuOptionKey, 1},
     {gbarecomp::walk_through_walls::kSwitchLabel,
