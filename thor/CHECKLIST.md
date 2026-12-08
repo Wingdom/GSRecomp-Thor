@@ -7,7 +7,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Djinn on standby** — four element counts in the corner. Blocker: `+0x118` counts Djinn *owned*, not *set*; the standby state is not found yet.
 - [ ] **Psynergy** list with PP costs
 - [ ] **Equipment / gear**
-- [ ] **Panel chrome** — location name, coins, play time
 - [ ] **Re-check party status and item lists with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
 
 ## Hide on top, draw below

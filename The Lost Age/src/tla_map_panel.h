@@ -17,9 +17,11 @@
 
 #include "gba_bus.h"
 #include "tla_flat_map.h"
+#include "tla_rom_version.h"
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
+#include "../../shared_game/panel_chrome.h"
 #include "../../shared_game/party_items.h"
 #include "../../shared_game/pregame_panel.h"
 
@@ -155,10 +157,17 @@ inline const gsr::portrait::Game kPortraitGame{&tla_rom::asset_offset, kPortrait
 // Re-read once per presented frame, on the emulation thread, and composed
 // there too, so the Android reader never sees half of it. A read that fails
 // leaves every number -1 and the composer draws its placeholder.
-inline const gsr::map_panel::Resting* tla_resting(bool running) {
+inline const gsr::map_panel::Resting* tla_resting(bool running, unsigned map_number) {
     gsr::portrait::install(kPortraitGame);
     static gsr::map_panel::Resting resting;
     gsr::party_status::read(&resting, running);
+    // The status strip: the save-header builder (play time) and the file
+    // picker's area-text load (place names), the two places the game's own
+    // Continue screen takes them from (shared_game/panel_chrome.h).
+    static const gsr::panel_chrome::Game chrome{TLA_ROM(0x08043358u), TLA_ROM(0x08043CD8u) + 0x29Au};
+    gsr::panel_chrome::install(chrome);
+    if (gba::GbaBus* bus = gbarecomp::active_bus(); bus != nullptr && resting.members > 0)
+        gsr::panel_chrome::read(*bus, &resting, map_number);
     return &resting;
 }
 
@@ -238,7 +247,8 @@ inline void publish_from_bus() {
     // not while the title menu's screens are up, whatever the number says:
     // mid-Copy it reads 2, the chosen file's own map (pregame_panel.h).
     const gsr::map_panel::Resting* resting =
-        tla_resting(map_number >= tla_flat_map::kFirstPlayableMap && !gsr::pregame::in_menu());
+        tla_resting(map_number >= tla_flat_map::kFirstPlayableMap && !gsr::pregame::in_menu(),
+                    map_number);
     const gsr::map_panel::Items* items =
         gsr::party_items::update(!on_map && pregame == nullptr, resting);
 

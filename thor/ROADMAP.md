@@ -48,8 +48,11 @@ drags Djinn and party members to reorder them, and aims utility Psynergy.
       half a pixel; off the world map the last position is held. Verified on
       the Thor: walking moves it, dragging the map cursor does not.
       See `thor/notes/2026-11-29-player-marker.md`.
-- [ ] **Panel chrome.** Location name, coins, play time in a status strip.
-      Needs the addresses below, so pair with the next item.
+- [x] **Panel chrome.** Location name, coins, play time in a status strip.
+      Done 2026-12-07: place in the header, coins and H:MM play time at the foot,
+      as the game's Continue screen shows them; play-time counter and area-text
+      base read from the game's own save-header builder and file picker.
+      See `thor/notes/2026-12-07-panel-chrome.md`.
 - [x] **Remove the last env-var gates.** `GSR_MAP_PANEL` and
       `GBARECOMP_HIDE_BG` / `_OBJ` / `_OBJ_PRIO` are now F1 settings
       (Video > Layers, and Game > "Save bottom panel frames"); the variables

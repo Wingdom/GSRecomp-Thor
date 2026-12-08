@@ -94,3 +94,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-03 · New Game questions on the bottom screen, by touch; same Result as buttons.
 - 2026-12-04 · Name keyboard and seed grid on the bottom screen, by touch; same result as buttons.
 - 2026-12-07 · Tap a party row for that member's items (icons, names, counts, E), both games; `2026-12-07-party-items.md`.
+- 2026-12-07 · Panel chrome: place, coins, live play time on the party panel, both games; `2026-12-07-panel-chrome.md`.
