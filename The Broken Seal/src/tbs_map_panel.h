@@ -200,8 +200,23 @@ inline std::uint32_t tbs_pregame_menu_context_slot() {
 }
 inline const gsr::pregame::NewGame kPregameNewGame{&tbs_new_game_view, &tbs_new_game_paint_bottom,
                                                    &tbs_new_game_tap};
+// The main menu in play: byte +0x172 of the field context (the pointer at
+// [0x03001EBC], Reveal's S in battle_speed.h) is 1 from the moment the menu
+// opens until it closes, through every screen it opens, and 0 on the field,
+// in the START menu and in a shop; the pointer is null in battle
+// (thor/notes/2026-12-08-main-menu-bottom.md). German moves the slot.
+inline bool tbs_pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
+    if (bus == nullptr || map < tbs_flat_map::kFirstPlayableMap) return false;
+    static const std::uint32_t slot = gs::ram(0x03001EBCu);
+    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
+    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if (ctx < 0x02000000u || ctx + 0x173u > 0x02040000u) return false;
+    return bus->ewram_ptr()[ctx - 0x02000000u + 0x172u] == 1u;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
-                                         &tbs_pregame_menu_context_slot, &kPregameNewGame};
+                                         &tbs_pregame_menu_context_slot, &kPregameNewGame,
+                                         &tbs_pregame_field_menu_open};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
