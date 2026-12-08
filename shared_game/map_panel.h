@@ -424,6 +424,12 @@ struct Resting {
     // measured; this is a separate roadmap item and the panel simply omits
     // the row while they are -1 rather than drawing four zeroes.
     std::array<std::int32_t, kElements> standby{{-1, -1, -1, -1}};
+    // The status strip (shared_game/panel_chrome.h): the current place's
+    // name as the game's Continue screen names it, the coins, and the play
+    // time in frames. Empty / -1 when not read.
+    std::array<char, 2 * kNameChars> location{};
+    std::int32_t coins = -1;
+    std::int32_t play_frames = -1;
 };
 
 // Where compose_resting() puts member row `i` (its filled rectangle), so a
@@ -838,9 +844,34 @@ inline void compose_resting(const Paint& p, const Resting* r) {
         return;
     }
 
-    p.text(3 * unit, 3 * unit, "PARTY", unit, kDimR, kDimG, kDimB);
+    // The header: where the party is (the game's own name for it), and R.
+    // "PARTY" only when the place could not be read.
+    char place[2 * kNameChars + 1] = "PARTY";
+    if (r->location[0] != '\0') {
+        // Clipped short of R: MAP rather than drawn under it.
+        const int room = (p.pw - 10 * unit - Paint::text_width("R: MAP", unit)) / (8 * unit);
+        std::snprintf(place, sizeof(place), "%.*s", std::max(0, room), r->location.data());
+    }
+    p.text(3 * unit, 3 * unit, place, unit,
+           r->location[0] != '\0' ? kTextR : kDimR, r->location[0] != '\0' ? kTextG : kDimG,
+           r->location[0] != '\0' ? kTextB : kDimB);
     p.text(p.pw - 3 * unit - Paint::text_width("R: MAP", unit), 3 * unit,
            "R: MAP", unit, kEdgeR, kEdgeG, kEdgeB);
+
+    // The foot, right-aligned: coins and play time, as the Continue screen
+    // shows them (H:MM, frames / 3600 minutes). Unread: left out, not 0.
+    {
+        char strip[64] = "";
+        char coins[24] = "", time[24] = "";
+        if (r->coins >= 0) std::snprintf(coins, sizeof(coins), "%d COINS", int(r->coins));
+        if (r->play_frames >= 0)
+            std::snprintf(time, sizeof(time), "%d:%02d", int(r->play_frames / 216000),
+                          int(r->play_frames / 3600 % 60));
+        std::snprintf(strip, sizeof(strip), "%s%s%s", coins, coins[0] && time[0] ? "   " : "", time);
+        if (strip[0] != '\0')
+            p.text(p.pw - 3 * unit - Paint::text_width(strip, unit), p.ph - 10 * unit, strip, unit,
+                   kTextR, kTextG, kTextB);
+    }
 
     // One row per member, filling the panel's height. Four rows of equal
     // height whatever the panel's size, so both games lay out the same.
