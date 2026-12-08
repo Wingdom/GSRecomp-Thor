@@ -226,9 +226,28 @@ inline bool tbs_pregame_battle_active(gba::GbaBus* bus) {
     const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
     return (iw[0] | iw[1] | iw[2] | iw[3]) != 0u;
 }
+// A shop: the menu workspace [0x03001F2C] (runner_ram_code.cpp's Djinn and
+// field-item hooks read it) is set from the keeper's greeting to the
+// farewell, and null on the field, in the main menu and in battle; the Item,
+// Djinn and Save screens set it too, but the menu bytes claim those first
+// (thor/notes/2026-12-08-shop-bottom.md). German moves the slot.
+inline bool tbs_pregame_shop_open(gba::GbaBus* bus, unsigned map) {
+    if (bus == nullptr || map < tbs_flat_map::kFirstPlayableMap) return false;
+    static const std::uint32_t field = gs::ram(0x03001EBCu), work = gs::ram(0x03001F2Cu);
+    const auto word = [bus](std::uint32_t at) -> std::uint32_t {
+        if ((at >> 24) != 3u || (at & 0x7FFFu) > 0x8000u - 4u) return 0u;
+        const std::uint8_t* p = bus->iwram_ptr() + (at & 0x7FFFu);
+        return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+    };
+    const std::uint32_t ctx = word(field);
+    if (ctx < 0x02000000u || ctx + 0x177u > 0x02040000u) return false;   // null in battle
+    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
+    return word(work) != 0u && f[0x172u] == 0u && f[0x176u] == 0u;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
-                                         &tbs_pregame_field_menu_open, &tbs_pregame_battle_active};
+                                         &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
+                                         &tbs_pregame_shop_open};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;

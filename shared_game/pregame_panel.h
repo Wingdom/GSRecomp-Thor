@@ -24,6 +24,11 @@
 //                      stay on the top. Decided from RAM (Game::
 //                      battle_active) and the battle's construction, shown
 //                      whole (thor/notes/2026-12-08-battle-bottom.md).
+//   shops              their windows, item icons, price tags, the portrait
+//                      and the hand: BG0 + priority-0 sprites, as the menus;
+//                      the shop's room, its keeper and the party stay on the
+//                      top. Decided from RAM (Game::shop_open), shown whole
+//                      (thor/notes/2026-12-08-shop-bottom.md).
 //
 // HOW, measured rather than assumed (the note has every number):
 //
@@ -126,8 +131,9 @@ inline constexpr const char* kFieldMenuOptionKey = "MainMenuOnBottom";
 inline constexpr const char* kFieldMenuSwitchLabel = "Menus on the bottom screen";
 inline constexpr const char* kFieldMenuSwitchCaption =
     "The menus A and START open on the field, and every screen they open, are "
-    "shown on the bottom screen while the top screen keeps the field. Off: "
-    "they stay on the top screen as the game draws them.";
+    "shown on the bottom screen while the top screen keeps the field; so are "
+    "the shops' windows. Off: they stay on the top screen as the game draws "
+    "them.";
 
 // Battle's interface, by the same mechanism plus one mask: hiding BG0 and
 // the priority-0 sprites leaves the command icons, which are BG1 on the rows
@@ -142,11 +148,11 @@ inline constexpr const char* kBattleSwitchCaption =
     "Djinn, Psynergy and Item lists are shown on the bottom screen, and the "
     "top screen keeps the battle itself. Off: they stay on the top screen.";
 
-enum class Screen { None, Title, Menu, NameEntry, FieldMenu, Battle };
+enum class Screen { None, Title, Menu, NameEntry, FieldMenu, Battle, Shop };
 inline const char* screen_name(Screen s) {
     return s == Screen::Title ? "title" : s == Screen::Menu ? "menu" :
            s == Screen::NameEntry ? "name entry" : s == Screen::FieldMenu ? "field menu" :
-           s == Screen::Battle ? "battle" : "none";
+           s == Screen::Battle ? "battle" : s == Screen::Shop ? "shop" : "none";
 }
 
 // What each screen moves, as layer bits (bit n = BG n) and OBJ priority bits.
@@ -200,6 +206,9 @@ struct Game {
     // built as a battle (mode 1, an arena layer on), which the slot's entry
     // and exit fades are not. Null: battle stays on the top screen.
     bool (*battle_active)(gba::GbaBus* bus) = nullptr;
+    // Is a shop open (its windows on screen, from its greeting to its
+    // farewell)? Read from the game's RAM. Null: shops stay on the top.
+    bool (*shop_open)(gba::GbaBus* bus, unsigned map) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -817,6 +826,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (st.screen == Screen::None && st.field_menu_enabled && g.field_menu_open != nullptr &&
         g.field_menu_open(bus, map))
         st.screen = Screen::FieldMenu;
+    // A shop, under the menus' switch: the same move (BG0 + priority 0).
+    if (st.screen == Screen::None && st.field_menu_enabled && g.shop_open != nullptr &&
+        g.shop_open(bus, map))
+        st.screen = Screen::Shop;
     // Battle: the battle slot, on a frame built as a battle. With F1's switch
     // off it is never recognised, so the bottom screen is what it was.
     if (st.screen == Screen::None && st.battle_enabled && g.battle_active != nullptr &&
@@ -867,7 +880,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // would hide on the next one.
     const unsigned applied_bg = gba::g_panel_hide_bg, applied_obj = gba::g_panel_hide_obj_prio;
     const unsigned applied_bg_prio = gba::g_panel_hide_bg_prio0;
-    const bool allowed = (st.screen == Screen::FieldMenu ? st.field_menu_enabled :
+    const bool allowed = (st.screen == Screen::FieldMenu || st.screen == Screen::Shop ?
+                              st.field_menu_enabled :
                           st.screen == Screen::Battle    ? st.battle_enabled : st.enabled) &&
         gsr::map_panel::panel_up() &&
         !ppu->view_expanded() && int(ppu->render_width()) == kW &&
@@ -876,7 +890,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     unsigned want_bg = 0, want_obj = 0, want_bg_prio = 0;
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
     if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry ||
-                    st.screen == Screen::FieldMenu || st.screen == Screen::Battle)) {
+                    st.screen == Screen::FieldMenu || st.screen == Screen::Battle ||
+                    st.screen == Screen::Shop)) {
         want_bg = kMenuBg;
         want_obj = kMenuObj;
     }
@@ -1193,11 +1208,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // the presented frame already hid is one frame, and it ends here.
         return nullptr;
     }
-    // The main menu in play or battle, or the frame still hiding it as it
+    // The menus in play, a shop or battle, or the frame still hiding one as it
     // closes.
-    const bool field_view = st.screen == Screen::FieldMenu || st.screen == Screen::Battle ||
-        (want_bg == 0u && want_obj == 0u &&
-         (st.applied_screen == Screen::FieldMenu || st.applied_screen == Screen::Battle));
+    const auto in_play = [](Screen s) {
+        return s == Screen::FieldMenu || s == Screen::Battle || s == Screen::Shop;
+    };
+    const bool field_view = in_play(st.screen) ||
+        (want_bg == 0u && want_obj == 0u && in_play(st.applied_screen));
     if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
     // Battle's target pointer: kept on the top screen (decided below for the
