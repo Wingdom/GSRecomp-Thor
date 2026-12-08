@@ -105,3 +105,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · Hero stays on the top screen under full-screen menus: held sprites (`g_panel_hold_objects`), both games; `2026-12-08-held-sprites.md`.
 - 2026-12-08 · Field background tiles held too under full-screen menus (TBS town squares gone, no flash): `g_panel_hold_bg`; `2026-12-08-held-backgrounds.md`.
 - 2026-12-08 · Battle interface on the bottom screen, both games: BG0 + BG1 priority-0 rows + prio-0 sprites, from the battle slot; windows harmless; `2026-12-08-battle-bottom.md`.
+- 2026-12-08 · Battle target pointer on both screens: over the battler on top, over its name/HP box below; `2026-12-08-battle-bottom.md` §6.

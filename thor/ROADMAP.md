@@ -397,6 +397,9 @@ hidden up top.
       Only 12.6% of the frame, so the fight stays clean. Done 2026-12-08:
       BG0 + BG1's priority-0 rows (the command icons) + priority-0 sprites,
       from the battle slot; `notes/2026-12-08-battle-bottom.md`.
+- [x] **Battle target pointer on both screens.** Done 2026-12-08: kept on top
+      over the battler (`g_panel_keep_obj`), and below moved over the
+      target's name or HP box; note §6.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
 - [x] **Verify on The Broken Seal** — done. Fix verified on the Thor; six

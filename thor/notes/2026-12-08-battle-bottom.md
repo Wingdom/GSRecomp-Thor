@@ -91,8 +91,19 @@ to the field, party panel returns. Mirror 1.46 ms a frame. No crash.
 
 - Battle entry unmeasured: no savestate before a battle. The first battle
   frame may show the interface on top for one frame (masks apply a frame late).
-- The target hand goes below with the name label, pointing at empty ground.
 - In-battle Status screen: TLA's (mode 1, BG0) moves below, its battler sprite
   stays on top; TBS's unmeasured.
 - BG1 at 0x0C04 (priority 0) on the battle's opening messages was empty in
   both states; an arena that draws there would move below.
+
+## 6. Target pointer on both screens
+
+The spinning crystal (16x16, mode 0, tile 440 TBS / 472 TLA) stays on top
+over the battler; the bottom gets a copy over the target's label. Rule: the
+priority-0, mode-0 sprites wholly above row 136 and over no opaque BG0 cell
+(`g_panel_keep_obj`, index+tile, engine skips hiding them). Below, its
+pixels move to above the nearest BG0 box clear of row 0 and the band.
+Top = the game's own pixels (TBS 8800/8930, TLA 26680/26840/27070: 78-107 px,
+nothing else); below over Amaze, Punch Ant, Set Djinni, HP 41/41, HP 50/50.
+Other battle frames unchanged; menu-regress vs the §4 binaries 406/406 equal.
+Thor: TLA encounter, Attack target: crystal over the Punch Ant on top, over "Punch Ant" below; mirror 1.58 ms a frame (1.46 before); no crash.
