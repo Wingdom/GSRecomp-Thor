@@ -3,9 +3,6 @@
 Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
-## Hide on top, draw below
-- [ ] **Shop → bottom** — no single layer owns it (BG0 53%, BG3 18%)
-
 ## Touch
 - [ ] **Tap a save on the save list** (Continue / Copy / Erase) — taps are dropped there today
 - [ ] **Touch the in-game menu**, by synthesised button presses
@@ -35,4 +32,5 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
 - [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
+- [ ] **Shop: TBS weapon/armour shop, Inn, Sanctum** — only TBS's item shop and TLA's armour shop measured; the Inn and Sanctum may share the shop's RAM flag (`thor/notes/2026-12-08-shop-bottom.md` §5)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)

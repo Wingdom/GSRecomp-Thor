@@ -400,8 +400,11 @@ hidden up top.
 - [x] **Battle target pointer on both screens.** Done 2026-12-08: kept on top
       over the battler (`g_panel_keep_obj`), and below moved over the
       target's name or HP box; note §6.
-- [ ] **Shop → bottom.** The awkward one: no single layer owns it
+- [x] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
+      Done 2026-12-08: BG1-3 are the room; the interface is BG0 + priority 0,
+      the menus' masks, from the menu workspace slot;
+      `notes/2026-12-08-shop-bottom.md`.
 - [x] **Verify on The Broken Seal** — done. Fix verified on the Thor; six
       scenes swept in both rendering modes from the owner's savestates
       (`work/states/tbs.state1..6`). **Priority 0 is the interface in both

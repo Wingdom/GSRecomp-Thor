@@ -483,7 +483,8 @@ off-screen rather than disabling them — a field frame has 126 entries at exact
   the DS arrangement. This is the menu only; see the previous point for the R-map. The remaining difficulty is *input*, not visuals: the game still
   believes its menu is on screen and still takes D-pad and A for it.
 - **The shop is the holdout**: no single BG layer owns it, though its sprites are cleanly
-  priority 0.
+  priority 0. *Corrected 2026-12-08:* BG1-3 are the shop's room (the town's registers);
+  the interface is BG0 + priority 0 alone, as the menus (`notes/2026-12-08-shop-bottom.md`).
 
 ### Bare raster versus what a player sees — settled
 
@@ -573,7 +574,8 @@ byte-identical under launcher conditions except the overworld.
   vs 0.93), marker at priority 1 (0.48 vs 0.49). `tla_flat_map.h`'s documentation is worth
   trying verbatim on TBS.
 - **Battle matches in structure** and is the only scene in either game using both hardware
-  windows. **The shop is the holdout in both**, spread across all four layers.
+  windows. **The shop is the holdout in both**, spread across all four layers (the room;
+  its interface is BG0 + priority 0, `notes/2026-12-08-shop-bottom.md`).
 - **TBS parks unused sprites at exactly (192,192)**, same as TLA — the census caveat
   carries over unchanged.
 

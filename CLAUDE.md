@@ -106,3 +106,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · Field background tiles held too under full-screen menus (TBS town squares gone, no flash): `g_panel_hold_bg`; `2026-12-08-held-backgrounds.md`.
 - 2026-12-08 · Battle interface on the bottom screen, both games: BG0 + BG1 priority-0 rows + prio-0 sprites, from the battle slot; windows harmless; `2026-12-08-battle-bottom.md`.
 - 2026-12-08 · Battle target pointer on both screens: over the battler on top, over its name/HP box below; `2026-12-08-battle-bottom.md` §6.
+- 2026-12-08 · Shop windows on the bottom screen, both games: BG0 + prio 0 (BG1-3 are the room), from the menu workspace slot; `2026-12-08-shop-bottom.md`.
