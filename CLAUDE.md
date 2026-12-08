@@ -108,3 +108,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · Battle target pointer on both screens: over the battler on top, over its name/HP box below; `2026-12-08-battle-bottom.md` §6.
 - 2026-12-08 · Shop windows on the bottom screen, both games: BG0 + prio 0 (BG1-3 are the room), from the menu workspace slot; `2026-12-08-shop-bottom.md`.
 - 2026-12-08 · Merged upstream 0.9.3/0.9.4 (to 97e30ef); panel output byte-identical (724/724); Android updater and system seed box off for the fork.
+- 2026-12-08 · On the Thor, R keeps the field on top (Android latch was blank; the keep now renders it); Message from Jim removed; panel retry logs once per process; `2026-12-08-map-hold-device.md`.

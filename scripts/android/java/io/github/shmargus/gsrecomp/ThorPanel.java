@@ -93,8 +93,13 @@ public final class ThorPanel extends Application
      * new one is never hidden behind an old one; {@code cause} may be null.
      */
     private void sayOnce(String key, String message, Throwable cause) {
+        sayOnce(key, message, cause, true);
+    }
+
+    /** {@code escalate} false: a condition that is allowed to last (contention). */
+    private void sayOnce(String key, String message, Throwable cause, boolean escalate) {
         if (key.equals(reported)) {
-            if (++repeats == NOT_CLEARING) {
+            if (++repeats == NOT_CLEARING && escalate) {
                 Log.e(TAG, "the bottom panel has failed " + repeats
                            + " times running and is not clearing, so this is"
                            + " not another process handing over: " + reported);
@@ -166,11 +171,24 @@ public final class ThorPanel extends Application
             // it will hand over; see sayOnce. The exception's class and
             // message are the key, so a different refusal is reported at once
             // rather than counted as more of the same.
-            sayOnce(problem.getClass().getName() + ": " + problem.getMessage(),
+            // The message names a new window object every attempt
+            // (ViewRootImpl$W@3cb7fe8), so the ids come out of the key or each
+            // retry would count as a new condition and be printed.
+            final String key = problem.getClass().getName() + ": "
+                + String.valueOf(problem.getMessage()).replaceAll("@[0-9a-fA-F]+", "");
+            // InvalidDisplayException is the owner case: the display is
+            // OWN_CONTENT_ONLY and another process of this app holds it --
+            // for the whole game, from :session while :game plays. One line,
+            // no stack trace, never escalated. Anything else keeps the trace.
+            final boolean contention =
+                problem instanceof android.view.WindowManager.InvalidDisplayException;
+            sayOnce(key,
                     "the bottom panel did not come up in " + processName()
                     + ": display " + target.getDisplayId()
-                    + " refused a Presentation. Expected while another process"
-                    + " of this app still owns it; retrying quietly", problem);
+                    + " refused a Presentation" + (contention
+                        ? " (another process of this app owns it); retrying quietly"
+                        : ""),
+                    contention ? null : problem, !contention);
         }
     }
 
