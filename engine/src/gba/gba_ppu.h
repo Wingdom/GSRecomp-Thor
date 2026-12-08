@@ -23,6 +23,9 @@ namespace gbarecomp::debug { class SnapshotWriter; class SnapshotReader; }
 
 namespace gba {
 
+// Held sprites; see g_panel_hold_objects below.
+void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal);
+
 // Payload-free accounting for the expanded-margin compositor. These enums are
 // a deliberately small ABI contract. A game-side observer can aggregate the
 // result without seeing any tile entry, palette value or framebuffer byte.
@@ -349,6 +352,14 @@ public:
                                       const uint8_t* pal,
                                       unsigned show_bg,
                                       unsigned show_obj_prio) const;
+    // Hold the latched frame's sprites (g_panel_hold_objects). False with no
+    // latched frame.
+    bool hold_latched_objects() const {
+        if (!has_latched_native_state_) return false;
+        hold_objects_capture(latched_native_vram_.data(), latched_native_oam_.data(),
+                             latched_native_pal_.data());
+        return true;
+    }
     const uint8_t* latched_native_oam() const { return latched_native_oam_.data(); }
     const uint8_t* latched_native_pal() const { return latched_native_pal_.data(); }
 
@@ -682,6 +693,19 @@ bool hide_suppression_env_set();
 // bottom screen, and clears them the moment it is not.
 extern "C" unsigned g_panel_hide_bg;
 extern "C" unsigned g_panel_hide_obj_prio;
+
+// GoldenSunRecomp edit (Thor): held sprites, the panel's other tool. While
+// g_panel_hold_objects is set, the console compositor draws sprites from the
+// copy hold_objects_capture() took -- OAM, the sprite tiles (VRAM 0x10000+)
+// and the sprite palette -- and everything else live. For a screen the game
+// builds over the field by taking the field's sprites away (its full-screen
+// menus drop the hero from OAM and reuse his tiles) while the panel sends
+// that screen below: the top keeps the field as it was, hero included. Set
+// once per present by the game's panel code, like g_panel_hide_*, and only
+// together with them (the card stands down then, so this compositor is the
+// one drawing). The bottom panel's mirror never sees the copy.
+extern "C" bool g_panel_hold_objects;
+void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal);
 
 inline bool hide_suppression_requested() {
     return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||

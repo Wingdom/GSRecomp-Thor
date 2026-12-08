@@ -250,6 +250,7 @@ struct State {
     // routine's start hides the keyboard's layers at once only then.
     bool allowed_last = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
+    bool next_hold = false;               // gba::g_panel_hold_objects, likewise
     // New Game's questions: shown below this frame (next), and left out of
     // the top screen on the frame being presented (applied).
     bool next_flow = false, flow_applied = false, flow_said = false;
@@ -557,6 +558,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
     st.next_bg = st.next_obj = 0;
+    st.next_hold = false;
     st.next_flow = false;
     gsr::name_entry::started().listener = on_name_start;
     // The bottom screen's touches, turned into taps once a frame
@@ -979,6 +981,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     }
     st.next_bg = want_bg;
     st.next_obj = want_obj;
+    // Held sprites (gba_ppu.h g_panel_hold_objects). The game's full-screen
+    // menus take the field's sprites away -- the hero leaves OAM and his
+    // tiles become menu graphics -- and the field stays on the top screen,
+    // so the top keeps the sprites of the frame the menu was first seen on
+    // (the field is frozen under every menu, so nothing there would move).
+    if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u)
+        st.next_hold = gba::g_panel_hold_objects || ppu->hold_latched_objects();
 
     // Layout.
     gsr::map_panel::PreGameView& v = st.view;
@@ -1180,6 +1189,8 @@ inline void end_of_present() {
     gba::g_panel_hide_obj_prio = st.next_obj;
     st.applied_screen = (st.next_bg | st.next_obj) != 0u ? st.screen : Screen::None;
     st.next_bg = st.next_obj = 0;
+    gba::g_panel_hold_objects = st.next_hold;
+    st.next_hold = false;
     st.flow_applied = st.next_flow;
     st.next_flow = false;
 }
