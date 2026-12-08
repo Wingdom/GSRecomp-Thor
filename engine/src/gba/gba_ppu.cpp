@@ -146,6 +146,7 @@ static thread_local bool t_hide_override = false;
 static thread_local unsigned t_override_bg = 0;
 static thread_local unsigned t_override_obj_prio = 0;
 static thread_local unsigned t_override_show_bg_prio0 = 0;
+static thread_local bool t_override_drop_kept = false;   // also drop g_panel_keep_obj
 
 static inline bool hide_all_obj() {
     return t_hide_override ? false : g_hide_obj;
@@ -272,7 +273,9 @@ static inline bool panel_kept_obj(int idx, uint16_t attr2) {
 // caller asked to suppress, except an entry the panel keeps on the top screen.
 static inline bool hide_obj_priority(int idx, uint16_t attr2) {
     const unsigned bit = 1u << ((attr2 >> 10) & 3u);
-    if (t_hide_override) return (t_override_obj_prio & bit) != 0;
+    if (t_hide_override)
+        return (t_override_obj_prio & bit) != 0 ||
+               (t_override_drop_kept && panel_kept_obj(idx, attr2));
     if ((g_hide_obj_prio & bit) != 0) return true;
     return (g_panel_hide_obj_prio & bit) != 0 && !panel_kept_obj(idx, attr2);
 }
@@ -2682,7 +2685,8 @@ bool GbaPpu::render_latched_scene_showing(uint8_t* rgb,
                                           const uint8_t* pal,
                                           unsigned show_bg,
                                           unsigned show_obj_prio,
-                                          unsigned show_bg_prio0) const {
+                                          unsigned show_bg_prio0,
+                                          bool drop_kept) const {
     if (!rgb || !has_latched_native_state_ || view_expanded()) return false;
     for (uint32_t y = 0; y < kScreenHeight; ++y) {
         if (!latched_native_line_io_valid_[y] ||
@@ -2693,12 +2697,14 @@ bool GbaPpu::render_latched_scene_showing(uint8_t* rgb,
     t_override_bg = ~show_bg & 0xFu;
     t_override_obj_prio = ~show_obj_prio & 0xFu;
     t_override_show_bg_prio0 = show_bg_prio0 & 0xFu;
+    t_override_drop_kept = drop_kept;
     render_captured_scene(rgb, latched_native_line_io(),
                           latched_native_affine_line_refs(),
                           latched_native_vram_.data(), latched_native_oam_.data(),
                           pal ? pal : latched_native_pal_.data());
     t_hide_override = false;
     t_override_show_bg_prio0 = 0;
+    t_override_drop_kept = false;
     return true;
 }
 

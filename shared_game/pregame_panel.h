@@ -378,10 +378,11 @@ inline int field_sprites(const std::uint8_t* oam) {
 // gets a copy over the target's label (its name, or its HP or the Djinn
 // line). Recognised by construction, in every phase measured in both games:
 // it is the only priority-0 sprite that is opaque (object mode 0), wholly
-// above the battle's bottom band and over no BG0 window. The message arrow
-// and the command highlights reach into the band; the list hands and the
-// list icons sit in BG0 windows; the portrait and the bar's icons are
-// semi-transparent.
+// above the battle's bottom band and mostly over no BG0 window. The message
+// arrow and the command highlights reach into the band; the list hands and
+// the list icons sit inside BG0 windows; the portrait and the bar's icons are
+// semi-transparent. "Mostly": an ally's pointer in front can touch the edge
+// of that ally's HP box (TBS, Cure on Garet).
 inline constexpr int kBattleBand = 136;   // the bottom band's first row
 struct Obj { int idx = -1, x = 0, y = 0, w = 0, h = 0; std::uint16_t attr2 = 0; };
 inline bool obj_at(const std::uint8_t* oam, int i, Obj* o) {
@@ -428,6 +429,7 @@ inline void bg0_cells(const std::uint8_t* io, const std::uint8_t* vram, Cells* o
 // The target pointers on the latched frame, at most kPanelKeepObjMax.
 inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
                                 std::array<Obj, gba::kPanelKeepObjMax>* out) {
+    static const bool trace = std::getenv("GSR_PREGAME_TRACE") != nullptr;
     unsigned n = 0;
     for (int i = 0; i < 128 && n < gba::kPanelKeepObjMax; ++i) {
         Obj o;
@@ -435,36 +437,94 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
         const std::uint8_t* e = oam + i * 8;
         if (((o.attr2 >> 10) & 3u) != 0u || ((e[1] >> 2) & 3u) != 0u) continue;   // prio 0, mode 0
         if (o.y + o.h > kBattleBand) continue;
-        bool over_window = false;
-        for (int cy = std::max(0, o.y / 8); cy <= std::min(kH / 8 - 1, (o.y + o.h - 1) / 8); ++cy)
-            for (int cx = std::max(0, o.x / 8); cx <= std::min(kW / 8 - 1, (o.x + o.w - 1) / 8); ++cx)
-                over_window = over_window || cells[cy][cx];
-        if (!over_window) (*out)[n++] = o;
+        int covered = 0;
+        for (int y = std::max(0, o.y); y < std::min(kH, o.y + o.h); ++y)
+            for (int x = std::max(0, o.x); x < std::min(kW, o.x + o.w); ++x)
+                covered += cells[y / 8][x / 8] ? 1 : 0;
+        const bool keep = covered * 2 < o.w * o.h;
+        if (trace)
+            std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d bg0=%d/%d %s\n", i,
+                         o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, covered, o.w * o.h,
+                         keep ? "keep" : "-");
+        if (keep) (*out)[n++] = o;
     }
     return n;
 }
-// The bottom screen's copy: the kept pointer's pixels lifted out of the mirror
-// (only ground lies under it there: no BG0 window, above the band) and put
-// down centred over the nearest BG0 box between the HP box and the band --
-// the target's label. With no such box it stays where the game drew it.
-inline void move_pointer(std::uint8_t* rgb, const Obj& o, const Cells& cells) {
+// The kept pointer's pixels, decoded from the latched OAM, VRAM and palette
+// (the mirror is drawn without it). Mode 0, not affine: flips, 4 or 8 bpp,
+// 1D or 2D tile mapping; and the BLDCNT brightness of its own rows, which the
+// target flash uses (BLDCNT 0x3F90: every opaque sprite brightened, pointer
+// included), as the engine does it (gba_ppu.cpp brighten_gba555). Battle
+// turns the hardware windows off while a target is chosen (note §2).
+inline unsigned obj_brightness(unsigned c, unsigned effect, unsigned evy) {
+    if (evy > 16u) evy = 16u;
+    unsigned r = c & 31u, g6 = ((c >> 4) & 62u) | (c >> 15), b = (c >> 10) & 31u;
+    if (effect == 2u) {
+        r += ((31u - r) * evy + 8u) >> 4; g6 += ((63u - g6) * evy + 8u) >> 4;
+        b += ((31u - b) * evy + 8u) >> 4;
+    } else {
+        r -= (r * evy + 7u) >> 4; g6 -= (g6 * evy + 7u) >> 4; b -= (b * evy + 7u) >> 4;
+    }
+    return (b << 10) | ((g6 >> 1) << 5) | r;
+}
+inline void draw_obj(std::uint8_t* rgb, const Obj& o, int at_x, int at_y, const std::uint8_t* oam,
+                     const std::uint8_t* vram, const std::uint8_t* pal, const std::uint8_t* rows) {
+    const unsigned dispcnt = io16(rows, 0);
+    const std::uint8_t* e = oam + o.idx * 8;
+    const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8);
+    const bool c256 = (a0 & 0x2000u) != 0u, hflip = (a1 & 0x1000u) != 0u, vflip = (a1 & 0x2000u) != 0u;
+    const unsigned tile = o.attr2 & 0x3FFu, bank = (o.attr2 >> 12) & 15u;
+    const unsigned step = c256 ? 2u : 1u, row_tiles = (dispcnt & 0x40u) ? unsigned(o.w / 8) * step : 32u;
+    for (int y = 0; y < o.h; ++y)
+        for (int x = 0; x < o.w; ++x) {
+            const int dx = at_x + x, dy = at_y + y;
+            if (dx < 0 || dx >= kW || dy < 0 || dy >= kH) continue;
+            const int sx = hflip ? o.w - 1 - x : x, sy = vflip ? o.h - 1 - y : y;
+            const unsigned t = (tile + unsigned(sy / 8) * row_tiles + unsigned(sx / 8) * step) & 0x3FFu;
+            const unsigned base = 0x10000u + t * 32u;
+            unsigned ci;
+            if (c256) {
+                ci = vram[(base + unsigned(sy % 8) * 8u + unsigned(sx % 8)) % 0x18000u];
+            } else {
+                const unsigned byte = vram[(base + unsigned(sy % 8) * 4u + unsigned(sx % 8) / 2u) % 0x18000u];
+                ci = (sx & 1) ? byte >> 4 : byte & 15u;
+                if (ci != 0u) ci += bank * 16u;
+            }
+            if (ci == 0u) continue;
+            unsigned c = pal[0x200u + ci * 2u] | (pal[0x200u + ci * 2u + 1u] << 8);
+            const int src_row = o.y + y;
+            if (src_row >= 0 && src_row < kH) {
+                const std::uint8_t* row = rows + std::size_t(src_row) * gba::GbaPpu::kLineIoBytes;
+                const unsigned bldcnt = io16(row, 0x50), effect = (bldcnt >> 6) & 3u,
+                               evy = row[0x54] & 31u;
+                if ((effect == 2u || effect == 3u) && evy != 0u && (bldcnt & 0x10u))
+                    c = obj_brightness(c, effect, evy);
+            }
+            std::uint8_t* q = rgb + (std::size_t(dy) * kW + dx) * 3u;
+            const unsigned r = c & 31u, g = (c >> 5) & 31u, b = (c >> 10) & 31u;
+            q[0] = std::uint8_t((r << 3) | (r >> 2));
+            q[1] = std::uint8_t((g << 3) | (g >> 2));
+            q[2] = std::uint8_t((b << 3) | (b >> 2));
+        }
+}
+// Where the bottom screen's copy goes: centred over the nearest BG0 box
+// between the HP box and the band -- the target's label. With no such box,
+// where the game drew it.
+inline void pointer_place(const Obj& o, const Cells& cells, int* px, int* py) {
+    *px = o.x; *py = o.y;
     // The label: 4-connected BG0 cells touching neither row 0 (the HP box)
     // nor the band, nearest the pointer's tip.
-    int best = -1, bx0 = 0, by0 = 0, bx1 = 0;
-    long best_d = 0;
-    std::array<std::array<int, kW / 8>, kH / 8> seen{};
+    long best_d = -1;
+    std::array<std::array<bool, kW / 8>, kH / 8> seen{};
     const int band = kBattleBand / 8;
-    int label = 0;
+    std::array<std::array<int, 2>, (kW / 8) * (kH / 8)> stack{};
     for (int sy = 1; sy < band; ++sy)
         for (int sx = 0; sx < kW / 8; ++sx) {
-            if (!cells[sy][sx] || seen[sy][sx] != 0) continue;
-            ++label;
-            int x0 = sx, y0 = sy, x1 = sx, y1 = sy;
+            if (!cells[sy][sx] || seen[sy][sx]) continue;
+            int x0 = sx, y0 = sy, x1 = sx, y1 = sy, top = 0;
             bool edge = false;
-            std::array<std::array<int, 2>, (kW / 8) * (kH / 8)> stack{};
-            int top = 0;
             stack[top++] = {sx, sy};
-            seen[sy][sx] = label;
+            seen[sy][sx] = true;
             while (top > 0) {
                 const auto c = stack[--top];
                 x0 = std::min(x0, c[0]); x1 = std::max(x1, c[0]);
@@ -474,8 +534,8 @@ inline void move_pointer(std::uint8_t* rgb, const Obj& o, const Cells& cells) {
                     const int nx = c[0] + k[0], ny = c[1] + k[1];
                     if (nx < 0 || nx >= kW / 8 || ny < 0 || ny >= kH / 8 || !cells[ny][nx]) continue;
                     if (ny == 0 || ny >= band) { edge = true; continue; }
-                    if (seen[ny][nx] != 0) continue;
-                    seen[ny][nx] = label;
+                    if (seen[ny][nx]) continue;
+                    seen[ny][nx] = true;
                     stack[top++] = {nx, ny};
                 }
             }
@@ -484,32 +544,11 @@ inline void move_pointer(std::uint8_t* rgb, const Obj& o, const Cells& cells) {
             const int dx = tx < x0 * 8 ? x0 * 8 - tx : tx > x1 * 8 + 8 ? tx - x1 * 8 - 8 : 0;
             const int dy = ty < y0 * 8 ? y0 * 8 - ty : ty > y1 * 8 + 8 ? ty - y1 * 8 - 8 : 0;
             const long dist = long(dx) * dx + long(dy) * dy;
-            if (best < 0 || dist < best_d) {
-                best = label; best_d = dist; bx0 = x0 * 8; bx1 = x1 * 8 + 8; by0 = y0 * 8;
+            if (best_d < 0 || dist < best_d) {
+                best_d = dist;
+                *px = (x0 * 8 + x1 * 8 + 8) / 2 - o.w / 2;
+                *py = std::max(0, y0 * 8 - o.h);
             }
-        }
-    if (best < 0) return;
-    const int nx = (bx0 + bx1) / 2 - o.w / 2, ny = std::max(0, by0 - o.h);
-    if (nx == o.x && ny == o.y) return;
-    const std::uint8_t g[3] = {gsr::map_panel::kPreGroundR, gsr::map_panel::kPreGroundG,
-                               gsr::map_panel::kPreGroundB};
-    std::array<std::uint8_t, 64 * 64 * 3> px{};
-    std::array<bool, 64 * 64> on{};
-    for (int y = 0; y < o.h; ++y)
-        for (int x = 0; x < o.w; ++x) {
-            const int sx = o.x + x, sy = o.y + y;
-            if (sx < 0 || sx >= kW || sy < 0 || sy >= kH) continue;
-            std::uint8_t* q = rgb + (std::size_t(sy) * kW + sx) * 3u;
-            if (std::equal(q, q + 3, g)) continue;
-            std::memcpy(&px[std::size_t(y * o.w + x) * 3u], q, 3);
-            on[std::size_t(y * o.w + x)] = true;
-            std::memcpy(q, g, 3);
-        }
-    for (int y = 0; y < o.h; ++y)
-        for (int x = 0; x < o.w; ++x) {
-            const int dx = nx + x, dy = ny + y;
-            if (!on[std::size_t(y * o.w + x)] || dx < 0 || dx >= kW || dy < 0 || dy >= kH) continue;
-            std::memcpy(rgb + (std::size_t(dy) * kW + dx) * 3u, &px[std::size_t(y * o.w + x) * 3u], 3);
         }
 }
 
@@ -1144,7 +1183,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     pal[1] = std::uint8_t(gsr::map_panel::kPreGroundBgr555 >> 8);
     const bool drawn =
         ppu->render_latched_scene_showing(st.mirror.data(), pal.data(), show_bg, show_obj,
-                                          show_bg_prio);
+                                          show_bg_prio, gba::g_panel_keep_obj_n != 0u);
     if (!drawn) {
         if (trace)
             std::fprintf(stderr, "[pregame] frame=%llu mirror refused (rows %s)\n",
@@ -1162,8 +1201,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
     // Battle's target pointer: kept on the top screen (decided below for the
-    // next frame); below, the one the top kept on this frame goes over its
-    // label.
+    // next frame); below, the one the top kept on this frame -- left out of
+    // the mirror -- is drawn over its label.
     std::array<Obj, gba::kPanelKeepObjMax> pointers{};
     unsigned n_pointers = 0;
     if (st.screen == Screen::Battle || gba::g_panel_keep_obj_n != 0u) {
@@ -1175,8 +1214,12 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             Obj o;
             const int idx = int(gba::g_panel_keep_obj[k] >> 16);
             if (idx < 128 && obj_at(oam, idx, &o) &&
-                (o.attr2 & 0x3FFu) == (gba::g_panel_keep_obj[k] & 0x3FFu))
-                move_pointer(st.mirror.data(), o, cells);
+                (o.attr2 & 0x3FFu) == (gba::g_panel_keep_obj[k] & 0x3FFu)) {
+                int px = 0, py = 0;
+                pointer_place(o, cells, &px, &py);
+                draw_obj(st.mirror.data(), o, px, py, oam, ppu->latched_native_vram(),
+                         ppu->latched_native_pal(), io);
+            }
         }
     }
     // GSR_PANEL_MIRROR_DUMP=<frame>:<path>: the mirror, 240x160 PPM, once

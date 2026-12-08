@@ -100,10 +100,15 @@ to the field, party panel returns. Mirror 1.46 ms a frame. No crash.
 
 The spinning crystal (16x16, mode 0, tile 440 TBS / 472 TLA) stays on top
 over the battler; the bottom gets a copy over the target's label. Rule: the
-priority-0, mode-0 sprites wholly above row 136 and over no opaque BG0 cell
-(`g_panel_keep_obj`, index+tile, engine skips hiding them). Below, its
-pixels move to above the nearest BG0 box clear of row 0 and the band.
+priority-0, mode-0 sprites wholly above row 136 with under half their area
+on opaque BG0 cells (an ally in front: Garet's pointer touches his HP box)
+(`g_panel_keep_obj`, index+tile, engine skips hiding them). Below, the mirror
+leaves it out and redraws it from OAM/VRAM above the nearest BG0 box clear of
+row 0 and the band, with its rows' BLDCNT brightness (the target flash).
 Top = the game's own pixels (TBS 8800/8930, TLA 26680/26840/27070: 78-107 px,
 nothing else); below over Amaze, Punch Ant, Set Djinni, HP 41/41, HP 50/50.
 Other battle frames unchanged; menu-regress vs the §4 binaries 406/406 equal.
 Thor: TLA encounter, Attack target: crystal over the Punch Ant on top, over "Punch Ant" below; mirror 1.58 ms a frame (1.46 before); no crash.
+Ally targets (Cure, Herb), stepping Right: TBS 8935-9020, TLA 27075-27160:
+top = game in all 8, the copy pixel-equal to the game's pointer (flash
+included), always 16 px above the HP box (y 48), no jump up or down.
