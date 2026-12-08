@@ -80,7 +80,10 @@ entry, title, every panel frame); the 45 that differ are tbs.state4/tla.state4.
 
 ## 4. Device
 
-Pending (see the commit's report).
+Thor (b063d8b9), APK from 43e237b installed, TLA rebuilt by the launcher:
+owner's file loads (overworld), main menu on the bottom as before, mirror
+1.29 ms a frame, no crash. Not in a shop: the file is not near one; walking
+into one and the TBS shop are open.
 
 ## 5. Open
 
