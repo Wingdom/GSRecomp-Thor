@@ -135,6 +135,8 @@ extern "C" unsigned g_hide_obj_prio = hide_obj_prio_env_initial();
 extern "C" unsigned g_panel_hide_bg = 0;
 extern "C" unsigned g_panel_hide_obj_prio = 0;
 extern "C" unsigned g_panel_hide_bg_prio0 = 0;
+extern "C" unsigned g_panel_keep_obj_n = 0;
+extern "C" uint32_t g_panel_keep_obj[kPanelKeepObjMax] = {};
 
 // While render_latched_scene_showing() runs, THIS decides what is hidden and
 // every other flag is ignored, so the bottom panel's mirror cannot be
@@ -257,11 +259,22 @@ bool hide_suppression_env_set() {
     return set;
 }
 
-// True when this sprite's OBJ priority is one the caller asked to suppress.
-static inline bool hide_obj_priority(unsigned priority) {
-    const unsigned bit = 1u << (priority & 3u);
+// Is OAM entry `idx`, with this attr2, one the panel keeps on the top screen
+// (g_panel_keep_obj)?
+static inline bool panel_kept_obj(int idx, uint16_t attr2) {
+    const uint32_t key = (static_cast<uint32_t>(idx) << 16) | (attr2 & 0x3FFu);
+    for (unsigned i = 0; i < g_panel_keep_obj_n && i < kPanelKeepObjMax; ++i)
+        if (g_panel_keep_obj[i] == key) return true;
+    return false;
+}
+
+// True when this sprite is to be suppressed: its OBJ priority is one the
+// caller asked to suppress, except an entry the panel keeps on the top screen.
+static inline bool hide_obj_priority(int idx, uint16_t attr2) {
+    const unsigned bit = 1u << ((attr2 >> 10) & 3u);
     if (t_hide_override) return (t_override_obj_prio & bit) != 0;
-    return ((g_hide_obj_prio | g_panel_hide_obj_prio) & bit) != 0;
+    if ((g_hide_obj_prio & bit) != 0) return true;
+    return (g_panel_hide_obj_prio & bit) != 0 && !panel_kept_obj(idx, attr2);
 }
 
 GbaPpu::GbaPpu()  = default;
@@ -1123,7 +1136,7 @@ void render_scanline_internal(uint8_t* rgb,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
-            if (hide_obj_priority((attr2 >> 10) & 0x3u)) continue;
+            if (hide_obj_priority(idx, attr2)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
@@ -2160,7 +2173,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
-            if (hide_obj_priority((attr2 >> 10) & 0x3u)) continue;
+            if (hide_obj_priority(idx, attr2)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
@@ -2617,6 +2630,13 @@ void GbaPpu::render_captured_scene(uint8_t* rgb,
 
 // GoldenSunRecomp edit. See the header for why the latch is worth keeping.
 namespace {
+// The kept sprites, folded into the hide state's top bits.
+uint32_t panel_keep_hash() {
+    uint32_t h = g_panel_keep_obj_n;
+    for (unsigned i = 0; i < g_panel_keep_obj_n && i < kPanelKeepObjMax; ++i)
+        h = h * 31u + g_panel_keep_obj[i];
+    return (h ^ (h >> 9) ^ (h >> 18) ^ (h >> 27)) & 0x1FFu;
+}
 // Everything hide_bg_layer() and the OBJ gates consult, in one word.
 uint32_t hide_state_now() {
     return (g_hide_bg0 ? 1u : 0u) | (g_hide_bg1 ? 2u : 0u) |
@@ -2627,7 +2647,8 @@ uint32_t hide_state_now() {
            ((g_panel_hide_obj_prio & 0xFu) << 13) |
            (g_panel_hold_objects ? (1u << 17) : 0u) |
            (g_panel_hold_bg ? (1u << 18) : 0u) |
-           ((g_panel_hide_bg_prio0 & 0xFu) << 19);
+           ((g_panel_hide_bg_prio0 & 0xFu) << 19) |
+           (panel_keep_hash() << 23);
 }
 }  // namespace
 
