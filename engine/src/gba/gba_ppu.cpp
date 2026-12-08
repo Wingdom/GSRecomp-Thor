@@ -147,6 +147,43 @@ static inline bool hide_all_obj() {
     return t_hide_override ? false : g_hide_obj;
 }
 
+// GoldenSunRecomp edit (Thor): held sprites. See gba_ppu.h. One copy for the
+// session: the sprite tiles (the whole 96 KB, so tile offsets index it as
+// they index VRAM), OAM and the palette, of which only the sprite half is
+// read.
+namespace {
+struct HeldObjects {
+    std::array<uint8_t, 96 * 1024> vram{};
+    std::array<uint8_t, 0x400> oam{};
+    std::array<uint8_t, 0x400> pal{};
+};
+HeldObjects& held_objects() {
+    static HeldObjects h;
+    return h;
+}
+}  // namespace
+extern "C" bool g_panel_hold_objects = false;
+
+void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal) {
+    if (!vram || !oam || !pal) return;
+    HeldObjects& h = held_objects();
+    std::memcpy(h.vram.data() + 0x10000u, vram + 0x10000u, 0x8000u);
+    std::memcpy(h.oam.data(), oam, h.oam.size());
+    std::memcpy(h.pal.data(), pal, h.pal.size());
+}
+
+// The sprite pass's sources: the held copy while it is served, except to
+// the bottom panel's mirror (render_latched_scene_showing), which shows the
+// live sprites the top screen leaves out.
+static inline void held_object_sources(const uint8_t** vram, const uint8_t** oam,
+                                       const uint8_t** pal) {
+    if (!g_panel_hold_objects || t_hide_override) return;
+    HeldObjects& h = held_objects();
+    *vram = h.vram.data();
+    *oam = h.oam.data();
+    *pal = h.pal.data();
+}
+
 // See gba_ppu.h. Deliberately asks whether the variables were SET, not what
 // they resolved to: "off" names no layer and so hides nothing, which is
 // exactly how a measurement baseline forces a live render.
@@ -750,10 +787,15 @@ void render_scanline_internal(uint8_t* rgb,
     };
     const bool win0_row = win0_en && win_v_row(0x44);
     const bool win1_row = win1_en && win_v_row(0x46);
+    // Held sprites (g_panel_hold_objects): the sprite pass alone reads the copy.
+    const uint8_t* obj_vram = vram;
+    const uint8_t* obj_oam = oam;
+    const uint8_t* obj_src_pal = pal;
+    held_object_sources(&obj_vram, &obj_oam, &obj_src_pal);
     bool obj_window_storage[GbaPpu::kScreenWidth] = {};
     bool* obj_window_mask = nullptr;
     if (objwin_en) {
-        mark_obj_window_scanline(obj_window_storage, y, dispcnt, vram, oam,
+        mark_obj_window_scanline(obj_window_storage, y, dispcnt, obj_vram, obj_oam,
                                  kScreenWidth, kScreenHeight);
         obj_window_mask = obj_window_storage;
     }
@@ -990,7 +1032,7 @@ void render_scanline_internal(uint8_t* rgb,
     if ((dispcnt & 0x1000u) && !hide_all_obj()) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
-        const uint8_t* obj_pal = pal + 0x200;
+        const uint8_t* obj_pal = obj_src_pal + 0x200;
         // The console resolves sprites in OAM order into one line, and a
         // later sprite of higher priority hands its priority to the pixel
         // already there even where the later sprite is transparent
@@ -1002,7 +1044,7 @@ void render_scanline_internal(uint8_t* rgb,
         uint8_t obj_lift[GbaPpu::kScreenWidth];
         std::memset(obj_lift, 4, sizeof obj_lift);
         for (int idx = 127; idx >= 0; --idx) {
-            const uint8_t* entry = oam + idx * 8;
+            const uint8_t* entry = obj_oam + idx * 8;
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
@@ -1062,7 +1104,7 @@ void render_scanline_internal(uint8_t* rgb,
                 if (color256) {
                     uint32_t off = tile_off + py_in_tile * 8 + px_in_tile;
                     if (off + 1 > 96u * 1024u) return;
-                    pal_index = vram[off];
+                    pal_index = obj_vram[off];
                     if (pal_index == 0) {
                         if (priority < obj_lift[ux0]) obj_lift[ux0] = static_cast<uint8_t>(priority);
                         return;
@@ -1070,7 +1112,7 @@ void render_scanline_internal(uint8_t* rgb,
                 } else {
                     uint32_t off = tile_off + py_in_tile * 4 + (px_in_tile / 2);
                     if (off + 1 > 96u * 1024u) return;
-                    uint8_t b = vram[off];
+                    uint8_t b = obj_vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
                         if (priority < obj_lift[ux0]) obj_lift[ux0] = static_cast<uint8_t>(priority);
@@ -1101,7 +1143,7 @@ void render_scanline_internal(uint8_t* rgb,
                 int j = static_cast<int>(y) - sy;
                 if (j < 0 || j >= bh) continue;
                 int affine_group = (attr1 >> 9) & 0x1Fu;
-                const uint8_t* ag = oam + affine_group * 0x20u;
+                const uint8_t* ag = obj_oam + affine_group * 0x20u;
                 int32_t pa = read_s16(ag, 0x06);
                 int32_t pb = read_s16(ag, 0x0E);
                 int32_t pc = read_s16(ag, 0x16);
@@ -1371,10 +1413,15 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
     const bool win1_row = win1_en && win_v_row(0x46);
     // OBJ-window stencil is built in vanilla 240-space; margin columns (hx
     // outside [0,240)) get no OBJ-window (WINOUT), consistent with WIN0/1.
+    // Held sprites (g_panel_hold_objects): the sprite pass alone reads the copy.
+    const uint8_t* obj_vram = vram;
+    const uint8_t* obj_oam = oam;
+    const uint8_t* obj_src_pal = pal;
+    held_object_sources(&obj_vram, &obj_oam, &obj_src_pal);
     bool obj_window_storage[GbaPpu::kScreenWidth] = {};
     bool* obj_window_mask = nullptr;
     if (objwin_en) {
-        mark_obj_window_scanline(obj_window_storage, logical_y, dispcnt, vram, oam,
+        mark_obj_window_scanline(obj_window_storage, logical_y, dispcnt, obj_vram, obj_oam,
                                  kVanW, kVanH);
         obj_window_mask = obj_window_storage;
     }
@@ -2026,12 +2073,12 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
     if ((dispcnt & 0x1000u) && !hide_all_obj()) {
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
-        const uint8_t* obj_pal = pal + 0x200;
+        const uint8_t* obj_pal = obj_src_pal + 0x200;
         // Sprite priority lift, as in render_scanline_internal's OBJ loop.
         static thread_local std::vector<uint8_t> obj_lift;
         obj_lift.assign(out_w, 4);
         for (int idx = 127; idx >= 0; --idx) {
-            const uint8_t* entry = oam + idx * 8;
+            const uint8_t* entry = obj_oam + idx * 8;
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
@@ -2204,7 +2251,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                 if (color256) {
                     uint32_t off = tile_off + py_in_tile * 8 + px_in_tile;
                     if (off + 1 > 96u * 1024u) return;
-                    pal_index = vram[off];
+                    pal_index = obj_vram[off];
                     if (pal_index == 0) {
                         lift_run();
                         return;
@@ -2212,7 +2259,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                 } else {
                     uint32_t off = tile_off + py_in_tile * 4 + (px_in_tile / 2);
                     if (off + 1 > 96u * 1024u) return;
-                    uint8_t b = vram[off];
+                    uint8_t b = obj_vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
                         lift_run();
@@ -2246,7 +2293,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                 int j = logical_y - sy;
                 if (j < 0 || j >= bh) continue;
                 int affine_group = (attr1 >> 9) & 0x1Fu;
-                const uint8_t* ag = oam + affine_group * 0x20u;
+                const uint8_t* ag = obj_oam + affine_group * 0x20u;
                 int32_t pa = read_s16(ag, 0x06);
                 int32_t pb = read_s16(ag, 0x0E);
                 int32_t pc = read_s16(ag, 0x16);
@@ -2499,7 +2546,8 @@ uint32_t hide_state_now() {
            (g_hide_obj ? 16u : 0u) |
            ((g_hide_obj_prio & 0xFu) << 5) |
            ((g_panel_hide_bg & 0xFu) << 9) |
-           ((g_panel_hide_obj_prio & 0xFu) << 13);
+           ((g_panel_hide_obj_prio & 0xFu) << 13) |
+           (g_panel_hold_objects ? (1u << 17) : 0u);
 }
 }  // namespace
 
