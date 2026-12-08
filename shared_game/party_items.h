@@ -60,6 +60,7 @@ struct IconTable {
     bool searched = false;
     std::uint32_t table = 0;     // GBA address of icon 0's pointer
     unsigned count = 0;
+    unsigned psy_count = 0;      // the Psynergy routine's own (end - start) / 4
 };
 inline IconTable& icon_table() { static IconTable t; return t; }
 
@@ -91,6 +92,8 @@ inline const IconTable& find_icons(gba::GbaBus& bus) {
     for (std::size_t at = 0x14u; at + 0x14u <= t.bytes; at += 4u) {
         std::uint32_t start = 0, end = 0;
         if (!count_routine(rom, t.bytes, at, &start, &end) || start != rg->icons) continue;
+        if (end > start && (end - start) % 4u == 0u && (end - start) / 4u <= 1024u)
+            t.psy_count = (end - start) / 4u;
         std::uint32_t istart = 0, iend = 0;
         if (!count_routine(rom, t.bytes, at - 0x14u, &istart, &iend)) break;
         const std::uint32_t base = 0x08000000u;
@@ -261,6 +264,89 @@ inline bool read_equipment(gba::GbaBus& bus, unsigned hero, map_panel::Equipment
 }
 
 // ---------------------------------------------------------------------------
+// The Psynergy tab: the list the game's own Psynergy menu shows outside
+// battle ("Whose Psynergy?" / "Which Psynergy?"). The Lost Age builds it with
+// 0x080FD6F0(record, out, 2) from the menu at 0x080FCFD0: the record's 32
+// ability words (+0x58, radial_psynergy kAbilities; id in the low 14 bits) in
+// slot order, keeping an ability whose field-effect byte is set (+6 there,
+// radial's kind_offset; +0xC in The Broken Seal) or whose flags byte (+1) has
+// 0x40 (the heals: Cure is 0xC1, the battle-only Quake 0x85). The record's
+// list is the one the game rebuilds from the class, the Djinn and the items,
+// so whatever the current class and Djinn give is in it.
+// Cost: ability +9 (radial kCostOffset); name: radial name_text + id; icon:
+// the radial's table and decoder, its count from the same count routine the
+// item icons are found by (no guest call).
+constexpr std::uint32_t kAbilityFlags = 1u, kFieldHeal = 0x40u;
+
+struct PsyDecoded {
+    bool tried = false;
+    std::string name;
+    bool has_icon = false;
+    std::array<std::uint32_t, map_panel::kIconSize * map_panel::kIconSize> icon{};
+};
+inline const PsyDecoded& psy_decoded(gba::GbaBus& bus, unsigned id) {
+    static const PsyDecoded none;
+    static const std::uint8_t* rom = nullptr;
+    static std::vector<PsyDecoded> cache;
+    const radial_psynergy::Game* rg = radial_psynergy::game;
+    if (rg == nullptr || id >= rg->ability_count) return none;
+    if (rom != bus.rom_ptr()) { rom = bus.rom_ptr(); cache.assign(rg->ability_count, PsyDecoded{}); }
+    if (id >= cache.size()) return none;
+    PsyDecoded& d = cache[id];
+    if (d.tried) return d;
+    d.tried = true;
+    d.name = printable_name(radial_psynergy::name_of(bus, id));
+    const IconTable& t = find_icons(bus);
+    const unsigned count = t.psy_count ? t.psy_count : (rg->icon_count_routine ? 0u : rg->icon_count);
+    if (count == 0 || rg->icons == 0 || rg->icon_palette == 0) return d;
+    const std::uint32_t a = radial_psynergy::ability(id);
+    unsigned icon = rg->icon_halfword ? bus.read16(a + radial_psynergy::kIconOffset)
+                                      : bus.read8(a + radial_psynergy::kIconOffset);
+    if (icon >= count) icon = 0;            // as the games' icon routines do
+    std::array<std::uint8_t, 256> px{};
+    if (!radial_psynergy::decode_icon(bus, bus.read32(rg->icons + icon * 4u), px)) return d;
+    std::array<std::uint32_t, 16> pal{};
+    for (unsigned i = 1; i < 16u; ++i) {
+        std::uint8_t rgb[3];
+        map_panel::unpack(bus.read16(rg->icon_palette + i * 2u), rgb);
+        pal[i] = 0xFF000000u | (std::uint32_t(rgb[0]) << 16) | (std::uint32_t(rgb[1]) << 8) | rgb[2];
+    }
+    for (std::size_t i = 0; i < px.size(); ++i) d.icon[i] = pal[px[i] & 0xFu];
+    d.has_icon = true;
+    return d;
+}
+
+inline bool read_psynergy(gba::GbaBus& bus, unsigned hero, map_panel::Psynergy* out) {
+    *out = map_panel::Psynergy{};
+    const challenge::Game* cg = challenge::game;
+    const radial_psynergy::Game* rg = radial_psynergy::game;
+    if (cg == nullptr || rg == nullptr || cg->records == 0 || cg->record_size == 0 ||
+        int(hero) >= cg->heroes || rg->abilities == 0 || rg->kind_offset == 0)
+        return false;
+    const std::uint32_t record = cg->records + hero * cg->record_size;
+    int n = 0;
+    for (unsigned slot = 0; slot < radial_psynergy::kAbilitySlots; ++slot) {
+        const std::uint16_t w = bus.read16(record + radial_psynergy::kAbilities + slot * 4u);
+        if (w == 0u) continue;
+        const unsigned id = w & radial_psynergy::kIdMask;
+        if (id >= rg->ability_count) continue;
+        const std::uint32_t a = radial_psynergy::ability(id);
+        if (bus.read8(a + rg->kind_offset) == 0u && !(bus.read8(a + kAbilityFlags) & kFieldHeal)) continue;
+        map_panel::PsyRow& r = out->row[std::size_t(n++)];
+        r = map_panel::PsyRow{};
+        r.id = int(id);
+        r.cost = bus.read8(a + radial_psynergy::kCostOffset);
+        const PsyDecoded& d = psy_decoded(bus, id);
+        const std::size_t len = std::min(d.name.size(), r.name.size() - 1u);
+        for (std::size_t i = 0; i < len; ++i) r.name[i] = d.name[i];
+        r.has_icon = d.has_icon;
+        if (d.has_icon) r.icon = d.icon;
+    }
+    out->rows = n;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Which list is open, and the taps that open and close it.
 struct State {
     int hero = -1;                 // the open member's character id; -1 closed
@@ -337,6 +423,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     read(*bus, unsigned(s.hero), &s.items);
     s.items.tab = s.tab;
     if (s.tab == map_panel::MemberTab::Equipment) read_equipment(*bus, unsigned(s.hero), &s.items.equip);
+    if (s.tab == map_panel::MemberTab::Psynergy) read_psynergy(*bus, unsigned(s.hero), &s.items.psy);
 
     // One line whenever the open list changes: what the panel shows, to be
     // put beside the game's own Item menu.
@@ -359,6 +446,16 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         std::snprintf(st, sizeof(st), " lv%d atk%d def%d agi%d luck%d", int(e.level), int(e.attack),
                       int(e.defense), int(e.agility), int(e.luck));
         now += st;
+    }
+    if (s.tab == map_panel::MemberTab::Psynergy) {
+        const map_panel::Psynergy& ps = s.items.psy;
+        now += " | psynergy " + std::to_string(ps.rows) + ":";
+        for (int i = 0; i < ps.rows; ++i) {
+            const map_panel::PsyRow& r = ps.row[std::size_t(i)];
+            char one[64];
+            std::snprintf(one, sizeof(one), " [%s %d%s]", r.name.data(), int(r.cost), r.has_icon ? "" : " (no icon)");
+            now += one;
+        }
     }
     if (now != s.logged) {
         s.logged = now;
