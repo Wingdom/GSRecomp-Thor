@@ -22,5 +22,8 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Battle hardware windows** — win0+win1 clip battle's UI as well as layering it
 - [ ] **Romhack parity** — every new address for all 11 revisions; upstream's generator is not in the repo
 
+## Known bugs, shippable
+- [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
+
 ## Not doing
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · anything needing the disassembly ELF.

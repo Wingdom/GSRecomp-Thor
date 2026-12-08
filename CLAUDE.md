@@ -103,3 +103,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · Main menu and its screens on the bottom screen, both games, from a RAM flag; `2026-12-08-main-menu-bottom.md`.
 - 2026-12-08 · START menu (Save, Quality of Life, settings) on the bottom screen too, both games; `2026-12-08-start-menu-bottom.md`.
 - 2026-12-08 · Hero stays on the top screen under full-screen menus: held sprites (`g_panel_hold_objects`), both games; `2026-12-08-held-sprites.md`.
+- 2026-12-08 · Field background tiles held too under full-screen menus (TBS town squares gone, no flash): `g_panel_hold_bg`; `2026-12-08-held-backgrounds.md`.

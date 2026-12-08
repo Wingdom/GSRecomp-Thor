@@ -167,7 +167,7 @@ affine overworld, not the flat map).
 | `The Broken Seal/src/runner_main.cpp` | `golden_sun_present_override()` is TBS's seam; defines `GSR_MAP_PANEL_JNI` |
 | `scripts/android/java/.../ThorPanel.java` | Application subclass; opens the Presentation |
 | `scripts/android/java/.../ThorPanelBridge.java` | JNI; loads the engine by soname; `nativeSize()` |
-| `engine/src/gba/gba_ppu.{h,cpp}` | `g_hide_bg0..3`, `g_hide_obj`, `g_hide_obj_prio` (the player's, F1 Layers); `g_panel_hide_bg` / `g_panel_hide_obj_prio` (the panel's); `g_panel_hold_objects` + `hold_latched_objects()` (held sprites: keep sprites the game takes away on the top screen, recipe in `notes/2026-12-08-held-sprites.md`); `render_latched_scene_showing()` |
+| `engine/src/gba/gba_ppu.{h,cpp}` | `g_hide_bg0..3`, `g_hide_obj`, `g_hide_obj_prio` (the player's, F1 Layers); `g_panel_hide_bg` / `g_panel_hide_obj_prio` (the panel's); `g_panel_hold_objects` + `hold_latched_objects()` (held sprites: keep sprites the game takes away on the top screen, recipe in `notes/2026-12-08-held-sprites.md`); `g_panel_hold_bg` + `hold_backgrounds_stage/commit()` (held background tiles, `notes/2026-12-08-held-backgrounds.md`); `render_latched_scene_showing()` |
 | `engine/src/runtime/runtime.cpp` | `GSR_LAYER_REPORT`, `GSR_OAM_REPORT`, latch bypass |
 | `engine/src/runtime/host_config_ui.h` | `ConfigUiState`, already carries `hide_bg0..3` |
 
