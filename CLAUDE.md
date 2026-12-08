@@ -47,7 +47,8 @@ Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `m
 - Launch: `adb shell am start --display 0 -n io.github.shmargus.gsrecomp/.LauncherActivity` (without `--display 0` it can land on the bottom panel).
 - Screencap by PHYSICAL id: top `-d 4630946441858561667`, bottom `-d 4630946482288158084` (not 0/1). Log tag `GSR_THOR_PANEL`.
 - Taps on the game's on-screen buttons need `input swipe X Y X Y 220`; a plain `input tap` can fall between polls.
-- Buttons: `input keyboard keyevent --longpress <code>` (108 START, 52 A, 54 B); a short keyevent can fall between polls.
+- Buttons: `input keyboard keyevent --longpress <code>` (66 START = Enter, 52 A, 54 B; 108 does not reach the game); a short keyevent can fall between polls.
+- D-pad one step: `input keyboard keycombination -t 100 59 <19|20|21|22>` (Shift held with the arrow); `--longpress` on an arrow moves twice.
 - It is the owner's daily driver. Do not change system settings. Restore any switch you flip; delete any dumps you leave on it.
 - The Thor may be unplugged. Do not block on it: finish the desktop side and list what still needs the device.
 
