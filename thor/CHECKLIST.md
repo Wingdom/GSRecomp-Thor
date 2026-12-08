@@ -3,8 +3,14 @@
 Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
-## Bottom-screen panels (read-only)
+## Needs savestates from play
+Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
+- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
+- [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
+- [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
+- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
+- [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
 
 ## Hide on top, draw below
 - [ ] **Shop → bottom** — no single layer owns it (BG0 53%, BG3 18%)
@@ -25,7 +31,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
-- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
+- [ ] **TLA battle pointer blinks off for 2 frames as it slides in** — it starts half over the enemy's name box; same for the picker hand and icon on the frame a list opens, before its box draws (`thor/notes/2026-12-08-battle-bottom.md` §6)
 - [ ] **Name entry aborts in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)` are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
