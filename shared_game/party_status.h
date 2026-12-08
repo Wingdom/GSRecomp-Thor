@@ -55,6 +55,12 @@ constexpr std::uint32_t kMaxPp = 0x36u;     // u16; tla_new_game
 constexpr std::uint32_t kHp = 0x38u;        // u16; radial_psynergy, enemy_hp_bar
 constexpr std::uint32_t kPp = 0x3Au;        // u16; radial_psynergy
 constexpr std::uint32_t kClass = 0x129u;    // u8;  random_psynergy kClass
+// Djinn, four u32 per field, Venus Mercury Mars Jupiter, bit i = that
+// element's Djinni i. Owned is djinn_tracker's; set was measured 2026-12-08
+// against the game's own Djinn screen (thor/notes/2026-12-08-djinn-standby.md):
+// setting a standby Djinni there turns its bit on here and nothing in owned.
+constexpr std::uint32_t kDjinnOwned = 0xF8u;
+constexpr std::uint32_t kDjinnSet = 0x108u;
 
 // ---------------------------------------------------------------------------
 // Class names, decoded from the player's own ROM and cached by class index.
@@ -235,6 +241,26 @@ inline bool read(map_panel::Resting* out, bool running) {
     }
     out->members = at;
 
+    // Djinn on standby per element: owned and not set, summed over everyone
+    // joined (the game's Djinn screen lists them all, not just the front
+    // four). A set bit with no owned bit is not a record shape that was
+    // measured, so the whole row stays -1 then rather than a guess.
+    {
+        std::array<std::int32_t, map_panel::kElements> standby{};
+        bool sane = true;
+        for (unsigned id = 0; int(id) < cg->heroes; ++id) {
+            if (!challenge::joined(*bus, id)) continue;
+            const std::uint32_t record = cg->records + id * cg->record_size;
+            for (int e = 0; e < map_panel::kElements; ++e) {
+                const std::uint32_t owned = bus->read32(record + kDjinnOwned + 4u * e);
+                const std::uint32_t set = bus->read32(record + kDjinnSet + 4u * e);
+                if ((set & ~owned) != 0u) sane = false;
+                standby[std::size_t(e)] += std::int32_t(__builtin_popcount(owned & ~set));
+            }
+        }
+        if (sane && at > 0) out->standby = standby;
+    }
+
     // One line whenever the party changes, and nothing in between. Same
     // reasoning as the panel's other diagnostics: on the device this is the
     // only thing that can say whether a wrong-looking row is a bad read or a
@@ -250,6 +276,13 @@ inline bool read(map_panel::Resting* out, bool running) {
                           m.name.data(), m.job.data(), int(m.level), int(m.hp),
                           int(m.max_hp), int(m.pp), int(m.max_pp));
             now += line;
+        }
+        {
+            char djinn[64];
+            std::snprintf(djinn, sizeof(djinn), "standby %d/%d/%d/%d",
+                          int(out->standby[0]), int(out->standby[1]),
+                          int(out->standby[2]), int(out->standby[3]));
+            now += djinn;
         }
         if (now != last) {
             last = now;

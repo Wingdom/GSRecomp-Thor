@@ -259,8 +259,10 @@ buys Reloaded and the nine other revisions for free.
       character whose portrait does not decode keeps its reserved slot empty,
       never another face. So this is a presentation job.
       See `thor/notes/2026-12-01-status-panel.md` §3.
-- [ ] **Djinn on standby**, four element counts in the corner, Dark Dawn's
-      exact idiom. `shared_game/djinn_tracker.h` already exists upstream.
+- [x] **Djinn on standby**, four element counts in the corner, Dark Dawn's
+      exact idiom. Done 2026-12-08: standby = owned (+0xF8) and not set
+      (+0x108), summed over the joined party, checked against the game's Djinn
+      screen. See `thor/notes/2026-12-08-djinn-standby.md`.
 - [x] **Items / inventory** list per character. Done 2026-12-07: tap a member's row on
       the party panel; Back or a tap off the list returns. Slots, names and the
       equipped bit were already read upstream (save editor); the item icon table is

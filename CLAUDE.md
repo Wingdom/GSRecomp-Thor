@@ -97,3 +97,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-07 · Panel chrome: place, coins, live play time on the party panel, both games; `2026-12-07-panel-chrome.md`.
 - 2026-12-07 · Member page tabs Items | Equipment; Equipment = the game's View equipment, both games; `2026-12-07-equipment.md`.
 - 2026-12-07 · Psynergy tab: the game's field Psynergy list with icons and PP, both games; `2026-12-07-psynergy.md`.
+- 2026-12-08 · Djinn on standby: four element counts at the foot of the party panel, both games; `2026-12-08-djinn-standby.md`.

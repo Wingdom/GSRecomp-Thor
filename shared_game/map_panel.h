@@ -420,9 +420,9 @@ struct RestingMember {
 struct Resting {
     std::int32_t members = -1;              // -1: the party has not been read
     std::array<RestingMember, kPartySlots> party{};
-    // Djinn on standby per element, Dark Dawn's corner idiom. -1 each until
-    // measured; this is a separate roadmap item and the panel simply omits
-    // the row while they are -1 rather than drawing four zeroes.
+    // Djinn on standby per element, Dark Dawn's corner idiom, summed over the
+    // joined party (shared_game/party_status.h). -1 each when not read, and
+    // the panel then omits the row rather than drawing four zeroes.
     std::array<std::int32_t, kElements> standby{{-1, -1, -1, -1}};
     // The status strip (shared_game/panel_chrome.h): the current place's
     // name as the game's Continue screen names it, the coins, and the play
@@ -1035,21 +1035,29 @@ inline void compose_resting(const Paint& p, const Resting* r) {
         gauge(y + 20 * unit, m.pp, m.max_pp, "PP", 96, 164, 240);
     }
 
-    // Djinn on standby, Dark Dawn's four corner counts. Omitted entirely
-    // while unmeasured, rather than shown as four zeroes (a separate
-    // roadmap item).
+    // Djinn on standby, Dark Dawn's four corner counts at the left of the
+    // foot: an element-coloured gem, then the count in that colour. Omitted
+    // entirely when not read, rather than shown as four zeroes.
     bool standby_known = false;
     for (int e = 0; e < kElements; ++e) standby_known |= r->standby[std::size_t(e)] >= 0;
     if (standby_known) {
-        static const char* kNames[kElements] = {"VENUS", "MERCURY", "MARS", "JUPITER"};
+        // Venus, Mercury, Mars, Jupiter, as the game's own Djinn screen
+        // colours its element gems.
+        static const std::uint8_t kGem[kElements][3] = {
+            {240, 168, 48}, {72, 144, 248}, {232, 64, 48}, {176, 104, 232}};
+        const int y = p.ph - 10 * unit;
         int x = 3 * unit;
         for (int e = 0; e < kElements; ++e) {
-            char tag[32];
+            const std::uint8_t* c = kGem[e];
+            // A 7-unit gem, corners clipped so it reads as round at 1x.
+            p.fill(x + unit, y, 5 * unit, 7 * unit, c[0], c[1], c[2]);
+            p.fill(x, y + unit, 7 * unit, 5 * unit, c[0], c[1], c[2]);
+            char tag[16];
             const std::int32_t n = r->standby[std::size_t(e)];
-            if (n < 0) std::snprintf(tag, sizeof(tag), "%s --", kNames[e]);
-            else std::snprintf(tag, sizeof(tag), "%s %d", kNames[e], int(n));
-            p.text(x, p.ph - 10 * unit, tag, unit, kDimR, kDimG, kDimB);
-            x += Paint::text_width(tag, unit) + 4 * unit;
+            if (n < 0) std::snprintf(tag, sizeof(tag), "--");
+            else std::snprintf(tag, sizeof(tag), "%d", int(n));
+            p.text(x + 9 * unit, y, tag, unit, c[0], c[1], c[2]);
+            x += 9 * unit + Paint::text_width(tag, unit) + 5 * unit;
         }
     }
 }
