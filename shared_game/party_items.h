@@ -206,9 +206,65 @@ inline bool read(gba::GbaBus& bus, unsigned hero, map_panel::Items* out) {
 }
 
 // ---------------------------------------------------------------------------
+// The Equipment tab: what the game's own "View equipment" draws (The Lost Age
+// 0x081004B8 / 0x08100540, The Broken Seal 0x080A9A7C / 0x080A9AEC, the same
+// code in both). It walks the 15 slots in order and, for each equipped item,
+// puts its name on a row by the item record's type byte (+2, kType in
+// random_weapons_plan.h): 1 Weapon, 4 Head, 3 Shield, 2 Chest. Other types
+// (The Lost Age's Mythril Bag is 11) are not shown. A later slot of the same
+// type is drawn over an earlier one, so the last one is kept here.
+//
+// The stats are the record's built values, the ones the view and the Status
+// screen print: Attack +0x3C, Defense +0x3E, Agility +0x40 (u16), Luck +0x42
+// (u8); the base values sit 0x24 earlier (+0x18.., tla_hard_mode.cpp reads
+// base Defense at +0x1A). Measured against the game's screen, not taken from
+// any table: Felix in tla.state2 reads 44 / 17 / 28 / 2 at those offsets and
+// the view shows Attack 44, Defense 17, Agility 28, Luck 2.
+constexpr std::uint32_t kAttack = 0x3Cu, kDefense = 0x3Eu, kAgility = 0x40u, kLuck = 0x42u;
+constexpr std::uint32_t kLevel = 0x0Fu;          // party_status.h kLevel
+constexpr std::uint8_t kEquipTypes[map_panel::kEquipSlots] = {1, 4, 3, 2};
+
+inline bool read_equipment(gba::GbaBus& bus, unsigned hero, map_panel::Equipment* out) {
+    *out = map_panel::Equipment{};
+    const challenge::Game* cg = challenge::game;
+    const run_sheet::Game* sg = run_sheet::state.game;
+    const random_weapons::Game* eg = sg ? sg->equipment : nullptr;
+    if (cg == nullptr || eg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= cg->heroes)
+        return false;
+    const std::uint32_t record = cg->records + hero * cg->record_size;
+    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+        const std::uint16_t w = bus.read16(record + random_weapons::kItems + slot * 2u);
+        const unsigned id = w & random_weapons::kItemMask;
+        if (id == 0u || !(w & random_weapons::kEquipped)) continue;
+        const std::uint32_t rec = eg->item_table + id * random_weapons::kRecordSize;
+        if (rec + random_weapons::kRecordSize - 0x08000000u > bus.rom_size()) continue;
+        const std::uint8_t type = bus.read8(rec + random_weapons::kType);
+        for (int k = 0; k < map_panel::kEquipSlots; ++k) {
+            if (kEquipTypes[k] != type) continue;
+            map_panel::EquipRow& r = out->slot[std::size_t(k)];
+            r = map_panel::EquipRow{};
+            r.id = int(id);
+            const Decoded& d = decoded(bus, id);
+            const std::size_t len = std::min(d.name.size(), r.name.size() - 1u);
+            for (std::size_t i = 0; i < len; ++i) r.name[i] = d.name[i];
+            r.has_icon = d.has_icon;
+            if (d.has_icon) r.icon = d.icon;
+        }
+    }
+    out->level = bus.read8(record + kLevel);
+    out->attack = bus.read16(record + kAttack);
+    out->defense = bus.read16(record + kDefense);
+    out->agility = bus.read16(record + kAgility);
+    out->luck = bus.read8(record + kLuck);
+    out->read = 1;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Which list is open, and the taps that open and close it.
 struct State {
     int hero = -1;                 // the open member's character id; -1 closed
+    map_panel::MemberTab tab = map_panel::MemberTab::Items;
     map_panel::Items items;
     std::string logged;
 };
@@ -250,6 +306,13 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (s.hero >= 0) {
             const map_panel::ItemsLayout l = map_panel::items_layout(pw, ph);
             if (l.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
+            const int t = map_panel::tabs_layout(l, resting->party[std::size_t(at)].name.data()).at(tap.x, tap.y);
+            if (t >= 0) {
+                s.tab = map_panel::MemberTab(t);
+                std::fprintf(stderr, "[items] tab %s\n", map_panel::kMemberTabNames[t]);
+                GSR_PANEL_LOG("items tab %d", t);
+                continue;
+            }
             if (!l.in_list(tap.x, tap.y)) { close(s, "a tap off the list"); continue; }
             std::fprintf(stderr, "[items] tap at panel %d,%d on the list: nothing\n", tap.x, tap.y);
             continue;
@@ -263,7 +326,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         std::fprintf(stderr, "[items] tap at panel %d,%d -> %s%d\n", tap.x, tap.y,
                      hero >= 0 ? "open row " : "nothing, row ", row);
         GSR_PANEL_LOG("items tap panel=%d,%d row=%d hero=%d", tap.x, tap.y, row, hero);
-        if (hero >= 0) { s.hero = hero; at = row; }
+        if (hero >= 0) { s.hero = hero; at = row; s.tab = map_panel::MemberTab::Items; }
     }
     panel_touch::drop_taps();
     if (s.hero < 0) return nullptr;
@@ -272,6 +335,8 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     s.items.hero = s.hero;
     s.items.name = resting->party[std::size_t(at)].name;
     read(*bus, unsigned(s.hero), &s.items);
+    s.items.tab = s.tab;
+    if (s.tab == map_panel::MemberTab::Equipment) read_equipment(*bus, unsigned(s.hero), &s.items.equip);
 
     // One line whenever the open list changes: what the panel shows, to be
     // put beside the game's own Item menu.
@@ -282,6 +347,18 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         std::snprintf(one, sizeof(one), " [%s%s x%d%s]", r.name.data(), r.has_icon ? "" : " (no icon)",
                       int(r.count), r.equipped == 1 ? " E" : "");
         now += one;
+    }
+    if (s.tab == map_panel::MemberTab::Equipment) {
+        const map_panel::Equipment& e = s.items.equip;
+        now += " | equipment:";
+        for (int k = 0; k < map_panel::kEquipSlots; ++k) {
+            const map_panel::EquipRow& r = e.slot[std::size_t(k)];
+            now += std::string(" [") + (r.id < 0 ? "-" : r.name.data()) + (r.id >= 0 && !r.has_icon ? " (no icon)" : "") + "]";
+        }
+        char st[96];
+        std::snprintf(st, sizeof(st), " lv%d atk%d def%d agi%d luck%d", int(e.level), int(e.attack),
+                      int(e.defense), int(e.agility), int(e.luck));
+        now += st;
     }
     if (now != s.logged) {
         s.logged = now;
