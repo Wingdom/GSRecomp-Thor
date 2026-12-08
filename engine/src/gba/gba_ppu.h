@@ -351,11 +351,13 @@ public:
     // missing from it, or the expanded view.
     // `show_bg_prio0` (bit n = BG n) also shows those layers on the rows where
     // their BGnCNT gives them priority 0 (g_panel_hide_bg_prio0's complement).
+    // `drop_kept` leaves out the sprites the top keeps (g_panel_keep_obj).
     bool render_latched_scene_showing(uint8_t* rgb,
                                       const uint8_t* pal,
                                       unsigned show_bg,
                                       unsigned show_obj_prio,
-                                      unsigned show_bg_prio0 = 0) const;
+                                      unsigned show_bg_prio0 = 0,
+                                      bool drop_kept = false) const;
     // Hold the latched frame's sprites (g_panel_hold_objects). False with no
     // latched frame.
     bool hold_latched_objects() const {
