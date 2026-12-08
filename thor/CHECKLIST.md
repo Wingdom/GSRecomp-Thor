@@ -3,15 +3,6 @@
 Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
-## Needs savestates from play
-Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
-- [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
-- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
-- [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
-- [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
-- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
-- [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
-
 ## Hide on top, draw below
 - [ ] **Shop → bottom** — no single layer owns it (BG0 53%, BG3 18%)
 
@@ -36,3 +27,12 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 
 ## Not doing
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · anything needing the disassembly ELF.
+
+## Needs savestates from play
+Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
+- [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
+- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
+- [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
+- [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
+- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
+- [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
