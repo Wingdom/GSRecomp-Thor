@@ -206,9 +206,16 @@ inline bool pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
     return f[0x15Au] == 1u || f[0x15Eu] == 1u;
 }
+// Battle: allocation slot 0x24 (tla.h kTlaBattleSlot), non-zero exactly
+// during battles, its entry fade included.
+inline bool pregame_battle_active(gba::GbaBus* bus) {
+    if (bus == nullptr || bus->iwram_ptr() == nullptr) return false;
+    const std::uint8_t* iw = bus->iwram_ptr() + 0x24u;   // 0x03000024
+    return (iw[0] | iw[1] | iw[2] | iw[3]) != 0u;
+}
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
-                                         &pregame_field_menu_open};
+                                         &pregame_field_menu_open, &pregame_battle_active};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;
