@@ -169,7 +169,10 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
                        gsr::battle_speed_level::indicator(), 5);
         drawn = true;
     }
-    drawn = tla_settings_page_paint(layer, width, height) || drawn;
+    // Quality of Life: on the bottom screen while the START menu is
+    // (tla_map_panel.h pregame_paint_overlays).
+    if (!gsr::pregame::menu_hidden_on_top())
+        drawn = tla_settings_page_paint(layer, width, height) || drawn;
     drawn = tla_gs_save_import_paint(layer, width, height) || drawn;
     drawn = tla_enemy_hp_bar_paint(layer, width, height) || drawn;
     // The Custom Battle panel shades only inside its own window, which it

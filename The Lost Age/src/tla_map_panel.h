@@ -26,9 +26,11 @@
 #include "../../shared_game/pregame_panel.h"
 
 // The save box's own painter (tla_save_files.cpp), drawn into the bottom
-// screen's mirror while the title menu is down there.
+// screen's mirror while the title menu is down there; and the START menu's
+// Quality of Life window (tla_settings_page.cpp) while that menu is.
 bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
                           std::uint32_t width, std::uint32_t height);
+bool tla_settings_page_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
 
 // New Game's questions on the bottom screen (pregame_panel.h NewGame), from
 // tla_new_game.cpp: the View while open, its painter with the bottom
@@ -179,7 +181,9 @@ inline const gsr::map_panel::Resting* tla_resting(bool running, unsigned map_num
 // sprites hidden; thor/notes/2026-12-02-title-screens.md). Painted out over
 // 113..129 so the flat-row test reads rows 112 and 130.
 inline bool pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
-    return tla_save_files_paint(rgb, rgb, std::uint32_t(width), std::uint32_t(height));
+    const bool box = tla_save_files_paint(rgb, rgb, std::uint32_t(width), std::uint32_t(height));
+    const bool qol = tla_settings_page_paint(rgb, std::uint32_t(width), std::uint32_t(height));
+    return box || qol;
 }
 // The menu context slot is the one tla_custom_battle.cpp's Yes/No uses; the
 // title menu is the same generic menu (cursor +0x8C, measured).
@@ -187,18 +191,20 @@ inline std::uint32_t pregame_menu_context_slot() { return 0x030000E8u; }
 // New Game's questions (tla_new_game.cpp), on the bottom screen.
 inline const gsr::pregame::NewGame kPregameNewGame{&tla_new_game_view, &tla_new_game_paint_bottom,
                                                    &tla_new_game_tap};
-// The main menu in play: byte +0x15A of the field context [0x0300006C] is 1
-// from the moment the menu opens until it closes, through every screen it
-// opens, and 0 on the field, in the START menu and in a shop; the context is
-// null in battle (thor/notes/2026-12-08-main-menu-bottom.md). The Broken
-// Seal's is the same field at +0x172. TLA's RAM does not move between
-// revisions, so the slot is read as other TLA code reads it.
+// The menus in play. Byte +0x15A of the field context [0x0300006C] is 1 from
+// the moment the main menu (A) opens until it closes, through every screen it
+// opens; byte +0x15E is the same for the START menu (Save, Quality of Life,
+// settings). Both 0 on the field and in a shop; the context is null in battle
+// (thor/notes/2026-12-08-main-menu-bottom.md). The Broken Seal's are the
+// same fields at +0x172/+0x176. TLA's RAM does not move between revisions,
+// so the slot is read as other TLA code reads it.
 inline bool pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
     if (bus == nullptr || map < tla_flat_map::kFirstPlayableMap) return false;
     const std::uint8_t* iw = bus->iwram_ptr() + 0x6Cu;   // 0x0300006C
     const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
-    if (ctx < 0x02000000u || ctx + 0x15Bu > 0x02040000u) return false;
-    return bus->ewram_ptr()[ctx - 0x02000000u + 0x15Au] == 1u;
+    if (ctx < 0x02000000u || ctx + 0x15Fu > 0x02040000u) return false;
+    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
+    return f[0x15Au] == 1u || f[0x15Eu] == 1u;
 }
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
