@@ -98,3 +98,5 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-07 · Member page tabs Items | Equipment; Equipment = the game's View equipment, both games; `2026-12-07-equipment.md`.
 - 2026-12-07 · Psynergy tab: the game's field Psynergy list with icons and PP, both games; `2026-12-07-psynergy.md`.
 - 2026-12-08 · Djinn on standby: four element counts at the foot of the party panel, both games; `2026-12-08-djinn-standby.md`.
+- 2026-12-08 · TBS's in-town main menu measured: BG0 + priority 0, as TLA's; `2026-12-08-main-menu-bottom.md`.
+- 2026-12-08 · Main menu and its screens on the bottom screen, both games, from a RAM flag; `2026-12-08-main-menu-bottom.md`.

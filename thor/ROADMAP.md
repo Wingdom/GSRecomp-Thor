@@ -376,7 +376,10 @@ hidden up top.
       them too; Battle's later screens are unmeasured and come back to the
       top intact if their construction differs. New Game's name entry stays
       on top by design. See `thor/notes/2026-12-02-title-screens.md`.
-- [ ] **Menu → bottom.** BG0 alone carries it, and hiding BG0 reveals the
+- [x] **Menu → bottom** (2026-12-08). The main menu (A / Select) and every
+      screen it opens, both games; detected from the field context's menu
+      byte, shown whole and fitted; F1 switch `MainMenuOnBottom`.
+      `thor/notes/2026-12-08-main-menu-bottom.md`. Original plan: BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons). **This is the one scene where
       "hide on top, draw below" is measured to work end to end** — the R-map
@@ -411,7 +414,9 @@ hidden up top.
       affine backdrop recorded as owning none of the frame), field and world
       map (L) moved 12-23pp, **mode 0 bit-identical**. README §6's affine
       rows are corrected.
-- [ ] **Measure TBS's in-town main menu.** Slot 2 is the menu opened on the
+- [x] **Measure TBS's in-town main menu** (2026-12-08): BG0 15.30% + four
+      priority-0 icons, like TLA; hiding both leaves the field to the pixel.
+      `thor/notes/2026-12-08-main-menu-bottom.md` §1. Slot 2 is the menu opened on the
       overworld, so "the menu moved from BG0 to BG1 between the games" is
       suggestive rather than settled. One more savestate decides it.
 

@@ -424,6 +424,9 @@ This cost a full 30-capture sweep before it was caught. The tell: mode-2 scenes 
 | world map (L) | 2 | 0.0 | 0.0 | 28.2 | **68.8** |
 | overworld map (R) | 0 | 0.0 | **98.6** | 0.0 | 0.0 |
 
+The "menu" row is `tla.state2`, the Item screen. The main menu itself is BG0 + priority 0
+in both games (TBS town: BG0 15.30%), `notes/2026-12-08-main-menu-bottom.md`.
+
 **The three affine rows were corrected on 2026-12-01**; the mode-0 rows are unchanged and
 were never affected. Suppression used to be measured through a renderer that could not
 draw an affine layer, so **battle's BG2 read 0.0% when it is really 62.6%** — the affine
