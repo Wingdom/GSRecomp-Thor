@@ -477,11 +477,26 @@ struct Equipment {
     std::int32_t level = -1, attack = -1, defense = -1, agility = -1, luck = -1;
 };
 
+// The member's Psynergy as the game's own Psynergy menu lists it outside
+// battle, in its order: icon, name, PP cost (party_items.h read_psynergy()).
+inline constexpr int kPsySlots = 32;         // radial_psynergy::kAbilitySlots
+struct PsyRow {
+    std::int32_t id = -1;
+    std::int32_t cost = -1;
+    std::array<char, kItemChars> name{};
+    bool has_icon = false;
+    std::array<std::uint32_t, kIconSize * kIconSize> icon{};
+};
+struct Psynergy {
+    std::int32_t rows = -1;                  // -1: not read
+    std::array<PsyRow, kPsySlots> row{};
+};
+
 // The member page's tabs. Items is the default (and the page as it was
 // before tabs, below the header).
-enum class MemberTab : std::int32_t { Items = 0, Equipment = 1 };
-inline constexpr int kMemberTabs = 2;
-inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT"};
+enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2 };
+inline constexpr int kMemberTabs = 3;
+inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY"};
 
 struct Items {
     std::int32_t hero = -1;
@@ -490,6 +505,7 @@ struct Items {
     std::array<ItemRow, kItemSlots> row{};
     MemberTab tab = MemberTab::Items;
     Equipment equip;
+    Psynergy psy;
 };
 
 // The item list's geometry, for the composer and the hit-test alike. Two
@@ -1098,6 +1114,48 @@ inline void compose_equipment(const Paint& p, const ItemsLayout& l, const Equipm
     }
 }
 
+// The Psynergy tab: the game's field Psynergy list in its order, two columns
+// filled down like the item list (sixteen rows a column past sixteen), each
+// cell the icon, the name and the PP cost on the right.
+inline void compose_psynergy(const Paint& p, const ItemsLayout& l, const Psynergy& ps) {
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    if (ps.rows < 0) return;                         // not read: nothing invented
+    const int u = l.unit;
+    if (ps.rows == 0) {
+        p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO USABLE PSYNERGY", 2 * u, kDimR, kDimG, kDimB);
+        return;
+    }
+    const int per_col = ps.rows <= 2 * kItemsPerColumn ? kItemsPerColumn : 2 * kItemsPerColumn;
+    const int row_h = l.list_h / per_col;
+    const int iscale = std::max(1, (row_h - 4 * u) / kIconSize);
+    const int icon_px = kIconSize * iscale;
+    const int qscale = std::max(1, 3 * u / 4);
+    for (int i = 0; i < std::min<int>(ps.rows, kPsySlots); ++i) {
+        const PsyRow& r = ps.row[std::size_t(i)];
+        const int x = l.list_x + (i / per_col) * (l.col_w + l.gap), y = l.list_y + (i % per_col) * row_h;
+        p.fill(x, y, l.col_w, row_h - 2 * u, 24, 27, 38);
+        const int ix = x + 3 * u, iy = y + (row_h - 2 * u - icon_px) / 2;
+        if (r.has_icon) draw_icon(p, r.icon, ix, iy, iscale);
+        char pp[16] = "";
+        if (r.cost >= 0) std::snprintf(pp, sizeof(pp), "%d", int(r.cost));
+        const int pw = Paint::text_width(pp, qscale) - 3 * qscale;
+        const int ty = y + (row_h - 2 * u - 7 * qscale) / 2;
+        const int px = x + l.col_w - 3 * u - pw;
+        if (pp[0] != '\0') {
+            p.text(px, ty, pp, qscale, kTextR, kTextG, kTextB);
+            p.text(px - Paint::text_width("PP", qscale) - qscale, ty, "PP", qscale, kDimR, kDimG, kDimB);
+        }
+        if (r.name[0] != '\0') {
+            const int nx = ix + icon_px + 3 * u;
+            const int room = px - Paint::text_width("PP", qscale) - 3 * u - nx;
+            int ns = qscale;
+            while (ns > 1 && Paint::text_width(r.name.data(), ns) - 3 * ns > room) --ns;
+            p.text(nx, y + (row_h - 2 * u - 7 * ns) / 2, r.name.data(), ns, kTextR, kTextG, kTextB);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // One member's items, opened from the resting panel. The resting panel's
 // colours and frame; a header with the member's name and a drawn Back; then
@@ -1133,6 +1191,7 @@ inline void compose_items(const Paint& p, const Items* it) {
            l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
 
     if (tab == MemberTab::Equipment) { compose_equipment(p, l, it->equip); return; }
+    if (tab == MemberTab::Psynergy) { compose_psynergy(p, l, it->psy); return; }
     if (it == nullptr || it->rows < 0) return;      // not read: nothing invented
     if (it->rows == 0) {
         p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO ITEMS", 2 * u, kDimR, kDimG, kDimB);

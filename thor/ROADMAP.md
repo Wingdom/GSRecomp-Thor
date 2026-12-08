@@ -265,7 +265,10 @@ buys Reloaded and the nine other revisions for free.
       the party panel; Back or a tap off the list returns. Slots, names and the
       equipped bit were already read upstream (save editor); the item icon table is
       found from the Psynergy one, no new address. See `thor/notes/2026-12-07-party-items.md`.
-- [ ] **Psynergy** list with PP costs.
+- [x] **Psynergy** list with PP costs. Done 2026-12-07: Psynergy tab on the
+      member page, the game's own field Psynergy list (0x080FD6F0's rule) with
+      icon, name and PP, in its order; class/Djinn changes follow. See
+      `thor/notes/2026-12-07-psynergy.md`.
 - [x] **Equipment / gear**. Done 2026-12-07: Equipment tab on the member page,
       what the game's hold-R "View equipment" shows (Weapon/Head/Shield/Chest by
       item type; Lv, Attack, Defense, Agility, Luck). See
