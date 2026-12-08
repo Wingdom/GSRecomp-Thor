@@ -187,8 +187,22 @@ inline std::uint32_t pregame_menu_context_slot() { return 0x030000E8u; }
 // New Game's questions (tla_new_game.cpp), on the bottom screen.
 inline const gsr::pregame::NewGame kPregameNewGame{&tla_new_game_view, &tla_new_game_paint_bottom,
                                                    &tla_new_game_tap};
+// The main menu in play: byte +0x15A of the field context [0x0300006C] is 1
+// from the moment the menu opens until it closes, through every screen it
+// opens, and 0 on the field, in the START menu and in a shop; the context is
+// null in battle (thor/notes/2026-12-08-main-menu-bottom.md). The Broken
+// Seal's is the same field at +0x172. TLA's RAM does not move between
+// revisions, so the slot is read as other TLA code reads it.
+inline bool pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
+    if (bus == nullptr || map < tla_flat_map::kFirstPlayableMap) return false;
+    const std::uint8_t* iw = bus->iwram_ptr() + 0x6Cu;   // 0x0300006C
+    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if (ctx < 0x02000000u || ctx + 0x15Bu > 0x02040000u) return false;
+    return bus->ewram_ptr()[ctx - 0x02000000u + 0x15Au] == 1u;
+}
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
-                                         &pregame_menu_context_slot, &kPregameNewGame};
+                                         &pregame_menu_context_slot, &kPregameNewGame,
+                                         &pregame_field_menu_open};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;

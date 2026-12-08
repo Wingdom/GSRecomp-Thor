@@ -14,6 +14,9 @@
 //                      on this screen and The Broken Seal does not, so here it
 //                      is painted out of the top and shown nowhere: the two
 //                      games then match.
+//   the main menu      in play (A on the field), with the screens it opens:
+//                      the same BG0 + priority-0 move, decided from RAM by
+//                      each game (Game::field_menu_open), shown whole.
 //
 // HOW, measured rather than assumed (the note has every number):
 //
@@ -104,10 +107,21 @@ inline constexpr const char* kSwitchCaption =
     "shown on the bottom screen, and the top screen keeps the logo. Off: they "
     "stay on the top screen as the game draws them.";
 
-enum class Screen { None, Title, Menu, NameEntry };
+// The game's main menu in play (A or Select on the field) and every screen it
+// opens -- Psynergy, Djinn, Item, Status -- by the same mechanism: BG0 plus
+// priority-0 sprites, and hiding them leaves the live field (measured, both
+// games, thor/notes/2026-12-08-main-menu-bottom.md). Its own F1 switch.
+inline constexpr const char* kFieldMenuOptionKey = "MainMenuOnBottom";
+inline constexpr const char* kFieldMenuSwitchLabel = "Main menu on the bottom screen";
+inline constexpr const char* kFieldMenuSwitchCaption =
+    "The menu A opens on the field, and the Psynergy, Djinn, Item and Status "
+    "screens, are shown on the bottom screen while the top screen keeps the "
+    "field. Off: they stay on the top screen as the game draws them.";
+
+enum class Screen { None, Title, Menu, NameEntry, FieldMenu };
 inline const char* screen_name(Screen s) {
     return s == Screen::Title ? "title" : s == Screen::Menu ? "menu" :
-           s == Screen::NameEntry ? "name entry" : "none";
+           s == Screen::NameEntry ? "name entry" : s == Screen::FieldMenu ? "field menu" : "none";
 }
 
 // What each screen moves, as layer bits (bit n = BG n) and OBJ priority bits.
@@ -153,6 +167,9 @@ struct Game {
     std::uint32_t (*menu_context_slot)() = nullptr;
     // New Game's questions. Null: they stay on the top screen.
     const NewGame* new_game = nullptr;
+    // Is the main menu (or a screen it opened) up in play this frame? Read
+    // from the game's RAM, never the screen. Null: it stays on the top screen.
+    bool (*field_menu_open)(gba::GbaBus* bus, unsigned map) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -201,6 +218,7 @@ inline constexpr int kStripSettle = 8;
 
 struct State {
     bool enabled = true;          // F1's switch
+    bool field_menu_enabled = true;   // F1's main-menu switch
     Screen screen = Screen::None; // decided this frame
     bool latched = false;         // the menu latch
     // The intro and the attract loop: everything before the first title, and
@@ -252,6 +270,7 @@ inline State& state() { static State s; return s; }
 
 inline void refresh_enabled() {
     state().enabled = gbarecomp::game_option_get(kOptionKey, 1) != 0;
+    state().field_menu_enabled = gbarecomp::game_option_get(kFieldMenuOptionKey, 1) != 0;
 }
 
 // The menu latch, for the party panel's gate: while it is set the game is on
@@ -551,6 +570,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     MenuRow menu_row;
     const bool menu_at_0 = map == 0u && read_menu(g, bus, oam, &menu_row);
     st.screen = classify(io, oam, map, ppu->frame_count(), menu_at_0);
+    // The main menu in play. Only where no pre-game screen was recognised:
+    // those are decided by their construction and the title menu's latch.
+    // With F1's switch off it is never recognised, so the party panel and its
+    // taps behave exactly as they did before it existed.
+    if (st.screen == Screen::None && st.field_menu_enabled && g.field_menu_open != nullptr &&
+        g.field_menu_open(bus, map))
+        st.screen = Screen::FieldMenu;
     // New Game's questions, open or not. They and the name entry never share
     // a frame (the game is held between names while they are asked), but if
     // they did the questions would win: they take the key handler.
@@ -595,13 +621,15 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // What the frame being presented was rastered with, and what this frame
     // would hide on the next one.
     const unsigned applied_bg = gba::g_panel_hide_bg, applied_obj = gba::g_panel_hide_obj_prio;
-    const bool allowed = st.enabled && gsr::map_panel::panel_up() &&
+    const bool allowed = (st.screen == Screen::FieldMenu ? st.field_menu_enabled : st.enabled) &&
+        gsr::map_panel::panel_up() &&
         !ppu->view_expanded() && int(ppu->render_width()) == kW &&
         int(ppu->render_height()) == kH;
     st.allowed_last = allowed;
     unsigned want_bg = 0, want_obj = 0;
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
-    if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry)) {
+    if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry ||
+                    st.screen == Screen::FieldMenu)) {
         want_bg = kMenuBg;
         want_obj = kMenuObj;
     }
@@ -915,8 +943,27 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // the presented frame already hid is one frame, and it ends here.
         return nullptr;
     }
-    if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
+    // The main menu in play, or the frame still hiding it as it closes.
+    const bool field_view = st.screen == Screen::FieldMenu ||
+        (want_bg == 0u && want_obj == 0u && st.applied_screen == Screen::FieldMenu);
+    if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && !field_view &&
+        g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
+    // GSR_PANEL_MIRROR_DUMP=<frame>:<path>: the mirror, 240x160 PPM, once
+    // (verification: what the bottom screen is given, before scaling).
+    {
+        static const char* dump = std::getenv("GSR_PANEL_MIRROR_DUMP");
+        static unsigned long long dump_at = dump ? std::strtoull(dump, nullptr, 0) : ~0ull;
+        if (dump != nullptr && ppu->frame_count() >= dump_at) {
+            dump_at = ~0ull;
+            const char* colon = std::strchr(dump, ':');
+            if (std::FILE* f = colon ? std::fopen(colon + 1, "wb") : nullptr) {
+                std::fprintf(f, "P6\n%d %d\n255\n", kW, kH);
+                std::fwrite(st.mirror.data(), 1, st.mirror.size(), f);
+                std::fclose(f);
+            }
+        }
+    }
     st.mirror_us += std::chrono::duration<double, std::micro>(
         std::chrono::steady_clock::now() - t0).count();
     st.frames += 1;
@@ -936,7 +983,14 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     v.mirror = st.mirror.data();
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
-    if (st.screen == Screen::NameEntry) {
+    if (field_view) {
+        // The whole console picture, fitted: the menu's windows reach the
+        // corners (the party window top right, the icons bottom left) and the
+        // screens it opens fill the frame, so any crop would shift as they
+        // change.
+        v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
+        v.fit = true;
+    } else if (st.screen == Screen::NameEntry) {
         // What it draws -- the portrait, the name and the keyboard -- and
         // the hand's reach over the whole grid, scaled to fill the frame with
         // no box of its own. Measured 199 x 111 console px (x 17..216, y
@@ -1122,6 +1176,7 @@ inline void end_of_present() {
     State& st = state();
     gba::g_panel_hide_bg = st.next_bg;
     gba::g_panel_hide_obj_prio = st.next_obj;
+    st.applied_screen = (st.next_bg | st.next_obj) != 0u ? st.screen : Screen::None;
     st.next_bg = st.next_obj = 0;
     st.flow_applied = st.next_flow;
     st.next_flow = false;
