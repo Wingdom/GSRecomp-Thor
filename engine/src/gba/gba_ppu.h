@@ -349,10 +349,13 @@ public:
     // title menu, about one present in twelve), and the mirror must not fail
     // where the picture above it did not. False with no latched scene, a row
     // missing from it, or the expanded view.
+    // `show_bg_prio0` (bit n = BG n) also shows those layers on the rows where
+    // their BGnCNT gives them priority 0 (g_panel_hide_bg_prio0's complement).
     bool render_latched_scene_showing(uint8_t* rgb,
                                       const uint8_t* pal,
                                       unsigned show_bg,
-                                      unsigned show_obj_prio) const;
+                                      unsigned show_obj_prio,
+                                      unsigned show_bg_prio0 = 0) const;
     // Hold the latched frame's sprites (g_panel_hold_objects). False with no
     // latched frame.
     bool hold_latched_objects() const {
@@ -700,6 +703,11 @@ bool hide_suppression_env_set();
 // bottom screen, and clears them the moment it is not.
 extern "C" unsigned g_panel_hide_bg;
 extern "C" unsigned g_panel_hide_obj_prio;
+// And bit n of g_panel_hide_bg_prio0 hides BG n only on the rows where its
+// BGnCNT gives it priority 0, read per row. For battle, whose BG1 is the
+// command icons on the rows it sets to priority 0 and the arena or a spell
+// effect on rows at priority 1-3 (thor/notes/2026-12-08-battle-bottom.md).
+extern "C" unsigned g_panel_hide_bg_prio0;
 
 // GoldenSunRecomp edit (Thor): held sprites, the panel's other tool. While
 // g_panel_hold_objects is set, the console compositor draws sprites from the
@@ -732,7 +740,8 @@ bool hold_backgrounds_commit();   // false with nothing staged; empties the stag
 inline bool hide_suppression_requested() {
     return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
            g_hide_obj || g_hide_obj_prio != 0u || g_panel_hide_bg != 0u ||
-           g_panel_hide_obj_prio != 0u || hide_suppression_env_set();
+           g_panel_hide_obj_prio != 0u || g_panel_hide_bg_prio0 != 0u ||
+           hide_suppression_env_set();
 }
 
 }  // namespace gba

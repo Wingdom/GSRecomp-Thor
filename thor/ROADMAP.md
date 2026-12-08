@@ -393,8 +393,10 @@ hidden up top.
       background tiles (`g_panel_hold_bg`, two frames behind, frozen when
       the field's sprites drop). `thor/notes/2026-12-08-held-sprites.md`,
       `thor/notes/2026-12-08-held-backgrounds.md`.
-- [ ] **Battle UI → bottom.** BG0 again; battlers are sprites and survive.
-      Only 12.6% of the frame, so the fight stays clean.
+- [x] **Battle UI → bottom.** BG0 again; battlers are sprites and survive.
+      Only 12.6% of the frame, so the fight stays clean. Done 2026-12-08:
+      BG0 + BG1's priority-0 rows (the command icons) + priority-0 sprites,
+      from the battle slot; `notes/2026-12-08-battle-bottom.md`.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
       (BG0 53%, BG3 18%, BG1/BG2 ~5%). Needs per-layer frame inspection.
 - [x] **Verify on The Broken Seal** — done. Fix verified on the Thor; six
@@ -486,8 +488,10 @@ panels cannot.
       routed to a second render target *and* input redirected back. The
       visual half is solved (the field renders underneath); the input half
       is not.
-- [ ] **Battle hardware windows.** Battle is the only scene using win0+win1,
-      so its UI is clipped by window registers as well as layered.
+- [x] **Battle hardware windows.** Battle is the only scene using win0+win1,
+      so its UI is clipped by window registers as well as layered. Measured
+      2026-12-08: harmless, the rows outside win0 are the game's own black
+      band (`notes/2026-12-08-battle-bottom.md` §2).
 - [ ] **Romhack parity.** Reloaded is a first-class upstream revision, but
       every new address we measure must exist for all 11 revisions or
       `gs::rom()` aborts — and upstream's address-table generator is not in

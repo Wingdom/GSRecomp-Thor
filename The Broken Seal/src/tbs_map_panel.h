@@ -217,9 +217,18 @@ inline bool tbs_pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
     return f[0x172u] == 1u || f[0x176u] == 1u;
 }
+// Battle: the heap slot [0x03001F00] (battle_speed.h kBattleHeapSlot),
+// non-zero only during battles and their blank fade frames.
+inline bool tbs_pregame_battle_active(gba::GbaBus* bus) {
+    if (bus == nullptr || bus->iwram_ptr() == nullptr) return false;
+    static const std::uint32_t slot = gs::ram(0x03001F00u);
+    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
+    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+    return (iw[0] | iw[1] | iw[2] | iw[3]) != 0u;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
-                                         &tbs_pregame_field_menu_open};
+                                         &tbs_pregame_field_menu_open, &tbs_pregame_battle_active};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;

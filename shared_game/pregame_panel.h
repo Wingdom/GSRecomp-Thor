@@ -17,6 +17,13 @@
 //   the menus in play  A's and START's, with the screens they open:
 //                      the same BG0 + priority-0 move, decided from RAM by
 //                      each game (Game::field_menu_open), shown whole.
+//   battle             its interface -- messages, the HP/PP boxes, the
+//                      command menus, the Djinn/Psynergy/Item pickers and
+//                      their cursors: BG0, BG1 on its priority-0 rows (the
+//                      command icons) and the priority-0 sprites; the arena, battlers and effects
+//                      stay on the top. Decided from RAM (Game::
+//                      battle_active) and the battle's construction, shown
+//                      whole (thor/notes/2026-12-08-battle-bottom.md).
 //
 // HOW, measured rather than assumed (the note has every number):
 //
@@ -88,6 +95,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "battle_view.h"
 #include "env_flag.h"
 #include "gba_ppu.h"
 #include "game_options.h"
@@ -121,15 +129,30 @@ inline constexpr const char* kFieldMenuSwitchCaption =
     "shown on the bottom screen while the top screen keeps the field. Off: "
     "they stay on the top screen as the game draws them.";
 
-enum class Screen { None, Title, Menu, NameEntry, FieldMenu };
+// Battle's interface, by the same mechanism plus one mask: hiding BG0 and
+// the priority-0 sprites leaves the command icons, which are BG1 on the rows
+// the game sets to BG priority 0 (136-159); BG1's other rows are the arena or
+// a spell effect, at priority 1-3, and a spell's BG2 can be priority 0 too,
+// so only BG1 is hidden by priority. Measured in both games,
+// thor/notes/2026-12-08-battle-bottom.md. Its own F1 switch.
+inline constexpr const char* kBattleOptionKey = "BattleOnBottom";
+inline constexpr const char* kBattleSwitchLabel = "Battle interface on the bottom screen";
+inline constexpr const char* kBattleSwitchCaption =
+    "In battle, the messages, the HP and PP boxes, the command menus and the "
+    "Djinn, Psynergy and Item lists are shown on the bottom screen, and the "
+    "top screen keeps the battle itself. Off: they stay on the top screen.";
+
+enum class Screen { None, Title, Menu, NameEntry, FieldMenu, Battle };
 inline const char* screen_name(Screen s) {
     return s == Screen::Title ? "title" : s == Screen::Menu ? "menu" :
-           s == Screen::NameEntry ? "name entry" : s == Screen::FieldMenu ? "field menu" : "none";
+           s == Screen::NameEntry ? "name entry" : s == Screen::FieldMenu ? "field menu" :
+           s == Screen::Battle ? "battle" : "none";
 }
 
 // What each screen moves, as layer bits (bit n = BG n) and OBJ priority bits.
 inline constexpr unsigned kTitleBg = 0x0u, kTitleObj = 0x1u;   // PRESS START
 inline constexpr unsigned kMenuBg = 0x1u, kMenuObj = 0x1u;     // BG0 + priority 0
+inline constexpr unsigned kBattleBgPrio0 = 0x2u;                // + BG1's priority-0 rows
 
 // New Game's questions (new_game_flow.h). They are the recomp's, not the
 // game's: each game paints the flow's View after the console, so on the
@@ -173,6 +196,10 @@ struct Game {
     // Is a menu (A's or START's, or a screen it opened) up in play? Read
     // from the game's RAM, never the screen. Null: it stays on the top screen.
     bool (*field_menu_open)(gba::GbaBus* bus, unsigned map) = nullptr;
+    // Is a battle on (the game's battle slot, RAM)? The screen must also be
+    // built as a battle (mode 1, an arena layer on), which the slot's entry
+    // and exit fades are not. Null: battle stays on the top screen.
+    bool (*battle_active)(gba::GbaBus* bus) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -222,6 +249,7 @@ inline constexpr int kStripSettle = 8;
 struct State {
     bool enabled = true;          // F1's switch
     bool field_menu_enabled = true;   // F1's main-menu switch
+    bool battle_enabled = true;       // F1's battle switch
     Screen screen = Screen::None; // decided this frame
     bool latched = false;         // the menu latch
     // The intro and the attract loop: everything before the first title, and
@@ -250,6 +278,7 @@ struct State {
     // routine's start hides the keyboard's layers at once only then.
     bool allowed_last = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
+    unsigned next_bg_prio = 0;            // gba::g_panel_hide_bg_prio0, likewise
     bool next_hold = false;               // gba::g_panel_hold_objects, likewise
     bool next_hold_bg = false;            // gba::g_panel_hold_bg, likewise
     // Held backgrounds: a copy is held, the copy is frozen (the field's
@@ -281,6 +310,7 @@ inline State& state() { static State s; return s; }
 inline void refresh_enabled() {
     state().enabled = gbarecomp::game_option_get(kOptionKey, 1) != 0;
     state().field_menu_enabled = gbarecomp::game_option_get(kFieldMenuOptionKey, 1) != 0;
+    state().battle_enabled = gbarecomp::game_option_get(kBattleOptionKey, 1) != 0;
 }
 
 // The menu latch, for the party panel's gate: while it is set the game is on
@@ -579,7 +609,7 @@ inline std::uint32_t fnv(const std::uint8_t* p, std::size_t n, std::uint32_t h) 
 inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus,
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
-    st.next_bg = st.next_obj = 0;
+    st.next_bg = st.next_obj = st.next_bg_prio = 0;
     st.next_hold = st.next_hold_bg = false;
     st.next_flow = false;
     gsr::name_entry::started().listener = on_name_start;
@@ -604,6 +634,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (st.screen == Screen::None && st.field_menu_enabled && g.field_menu_open != nullptr &&
         g.field_menu_open(bus, map))
         st.screen = Screen::FieldMenu;
+    // Battle: the battle slot, on a frame built as a battle. With F1's switch
+    // off it is never recognised, so the bottom screen is what it was.
+    if (st.screen == Screen::None && st.battle_enabled && g.battle_active != nullptr &&
+        g.battle_active(bus) && gsr::battle::is_battle_frame(io16(io, 0)))
+        st.screen = Screen::Battle;
     // New Game's questions, open or not. They and the name entry never share
     // a frame (the game is held between names while they are asked), but if
     // they did the questions would win: they take the key handler.
@@ -636,10 +671,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (trace) {
         const gsr::name_entry::Cursor& nc = gsr::name_entry::last();
         std::fprintf(stderr, "[pregame] frame=%llu map=%u screen=%s intro=%d dc=0x%04X "
-                     "applied=%u/%u name=%d,%d@%llu keys=0x%03X\n",
+                     "applied=%u/%u/%u name=%d,%d@%llu keys=0x%03X\n",
                      static_cast<unsigned long long>(ppu->frame_count()), map,
                      screen_name(st.screen), int(st.intro), io16(io, 0), gba::g_panel_hide_bg,
-                     gba::g_panel_hide_obj_prio, nc.col, nc.row,
+                     gba::g_panel_hide_obj_prio, gba::g_panel_hide_bg_prio0, nc.col, nc.row,
                      static_cast<unsigned long long>(nc.frame),
                      unsigned(bus->io().raw()[0x130] | (bus->io().raw()[0x131] << 8)));
     }
@@ -648,19 +683,23 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // What the frame being presented was rastered with, and what this frame
     // would hide on the next one.
     const unsigned applied_bg = gba::g_panel_hide_bg, applied_obj = gba::g_panel_hide_obj_prio;
-    const bool allowed = (st.screen == Screen::FieldMenu ? st.field_menu_enabled : st.enabled) &&
+    const unsigned applied_bg_prio = gba::g_panel_hide_bg_prio0;
+    const bool allowed = (st.screen == Screen::FieldMenu ? st.field_menu_enabled :
+                          st.screen == Screen::Battle    ? st.battle_enabled : st.enabled) &&
         gsr::map_panel::panel_up() &&
         !ppu->view_expanded() && int(ppu->render_width()) == kW &&
         int(ppu->render_height()) == kH;
     st.allowed_last = allowed;
-    unsigned want_bg = 0, want_obj = 0;
+    unsigned want_bg = 0, want_obj = 0, want_bg_prio = 0;
     if (allowed && st.screen == Screen::Title) { want_bg = kTitleBg; want_obj = kTitleObj; }
     if (allowed && (st.screen == Screen::Menu || st.screen == Screen::NameEntry ||
-                    st.screen == Screen::FieldMenu)) {
+                    st.screen == Screen::FieldMenu || st.screen == Screen::Battle)) {
         want_bg = kMenuBg;
         want_obj = kMenuObj;
     }
+    if (allowed && st.screen == Screen::Battle) want_bg_prio = kBattleBgPrio0;
     const unsigned show_bg = want_bg | applied_bg, show_obj = want_obj | applied_obj;
+    const unsigned show_bg_prio = want_bg_prio | applied_bg_prio;
 
     // New Game's questions, the letter grid included. Shown below while
     // open, and only when nothing of the console is hidden (they never share
@@ -950,7 +989,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
         return &v;
     }
-    if (show_bg == 0u && show_obj == 0u) return nullptr;
+    if (show_bg == 0u && show_obj == 0u && show_bg_prio == 0u) return nullptr;
 
     // The mirror: only what is (or is about to be) hidden on the top screen,
     // over the panel's own ground.
@@ -960,7 +999,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     pal[0] = std::uint8_t(gsr::map_panel::kPreGroundBgr555 & 0xFFu);
     pal[1] = std::uint8_t(gsr::map_panel::kPreGroundBgr555 >> 8);
     const bool drawn =
-        ppu->render_latched_scene_showing(st.mirror.data(), pal.data(), show_bg, show_obj);
+        ppu->render_latched_scene_showing(st.mirror.data(), pal.data(), show_bg, show_obj,
+                                          show_bg_prio);
     if (!drawn) {
         if (trace)
             std::fprintf(stderr, "[pregame] frame=%llu mirror refused (rows %s)\n",
@@ -970,9 +1010,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // the presented frame already hid is one frame, and it ends here.
         return nullptr;
     }
-    // The main menu in play, or the frame still hiding it as it closes.
-    const bool field_view = st.screen == Screen::FieldMenu ||
-        (want_bg == 0u && want_obj == 0u && st.applied_screen == Screen::FieldMenu);
+    // The main menu in play or battle, or the frame still hiding it as it
+    // closes.
+    const bool field_view = st.screen == Screen::FieldMenu || st.screen == Screen::Battle ||
+        (want_bg == 0u && want_obj == 0u &&
+         (st.applied_screen == Screen::FieldMenu || st.applied_screen == Screen::Battle));
     if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
     // GSR_PANEL_MIRROR_DUMP=<frame>:<path>: the mirror, 240x160 PPM, once
@@ -1003,6 +1045,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     }
     st.next_bg = want_bg;
     st.next_obj = want_obj;
+    st.next_bg_prio = want_bg_prio;
     // Held sprites (gba_ppu.h g_panel_hold_objects). The game's full-screen
     // menus take the field's sprites away -- the hero leaves OAM and his
     // tiles become menu graphics -- and the field stays on the top screen,
@@ -1228,8 +1271,9 @@ inline void end_of_present() {
     State& st = state();
     gba::g_panel_hide_bg = st.next_bg;
     gba::g_panel_hide_obj_prio = st.next_obj;
-    st.applied_screen = (st.next_bg | st.next_obj) != 0u ? st.screen : Screen::None;
-    st.next_bg = st.next_obj = 0;
+    gba::g_panel_hide_bg_prio0 = st.next_bg_prio;
+    st.applied_screen = (st.next_bg | st.next_obj | st.next_bg_prio) != 0u ? st.screen : Screen::None;
+    st.next_bg = st.next_obj = st.next_bg_prio = 0;
     gba::g_panel_hold_objects = st.next_hold;
     gba::g_panel_hold_bg = st.next_hold_bg;
     if (!st.next_hold) {

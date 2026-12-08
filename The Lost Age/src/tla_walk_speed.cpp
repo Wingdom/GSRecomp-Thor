@@ -233,6 +233,9 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // The menus A and START open, and their screens, on the bottom screen.
     {gsr::pregame::kFieldMenuSwitchLabel, gsr::pregame::kFieldMenuSwitchCaption,
      gsr::pregame::kFieldMenuOptionKey, 1},
+    // Battle's interface on the bottom screen.
+    {gsr::pregame::kBattleSwitchLabel, gsr::pregame::kBattleSwitchCaption,
+     gsr::pregame::kBattleOptionKey, 1},
     {gbarecomp::walk_through_walls::kSwitchLabel,
      gbarecomp::walk_through_walls::kSwitchCaption,
      gbarecomp::walk_through_walls::kOptionKey}};

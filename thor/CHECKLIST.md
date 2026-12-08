@@ -7,7 +7,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
 
 ## Hide on top, draw below
-- [ ] **Battle UI → bottom** — BG0 12.6%; the backdrop is BG2 (62.6%); battlers are sprites and survive
 - [ ] **Shop → bottom** — no single layer owns it (BG0 53%, BG3 18%)
 
 ## Touch
@@ -19,7 +18,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
-- [ ] **Battle hardware windows** — win0+win1 clip battle's UI as well as layering it
 - [ ] **Romhack parity** — every new address for all 11 revisions; upstream's generator is not in the repo
 
 ## Known bugs, shippable
@@ -27,6 +25,8 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
+- [ ] **Battle target hand shown below without the battlers** — it points at empty ground on the bottom screen; keeping it on top needs per-sprite hiding (`thor/notes/2026-12-08-battle-bottom.md` §5)
+- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
 - [ ] **Name entry aborts in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)` are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
