@@ -24,6 +24,10 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Known bugs, shippable
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
+- [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
+- [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
+- [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
+- [ ] **Name entry aborts in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)` are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · anything needing the disassembly ELF.

@@ -387,6 +387,12 @@ hidden up top.
       "hide on top, draw below" is measured to work end to end** — the R-map
       is not (see Tier 2's suppression item), so if the "the game never stops"
       property is what matters most, this is where to spend the effort.
+- [x] **Keep the field whole on top under full-screen menus** (2026-12-08).
+      Item / Psynergy / Djinn / Status take the hero off OAM and reuse field
+      tiles; the top holds the field's sprites (`g_panel_hold_objects`) and
+      background tiles (`g_panel_hold_bg`, two frames behind, frozen when
+      the field's sprites drop). `thor/notes/2026-12-08-held-sprites.md`,
+      `thor/notes/2026-12-08-held-backgrounds.md`.
 - [ ] **Battle UI → bottom.** BG0 again; battlers are sprites and survive.
       Only 12.6% of the frame, so the fight stays clean.
 - [ ] **Shop → bottom.** The awkward one: no single layer owns it
