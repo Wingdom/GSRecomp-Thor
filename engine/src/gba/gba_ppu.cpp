@@ -156,6 +156,10 @@ struct HeldObjects {
     std::array<uint8_t, 96 * 1024> vram{};
     std::array<uint8_t, 0x400> oam{};
     std::array<uint8_t, 0x400> pal{};
+    // The registers the held backgrounds were drawn with: video mode and
+    // BG0CNT..BG3CNT. A row whose registers differ draws live.
+    unsigned bg_mode = 0;
+    std::array<uint8_t, 8> bgcnt{};
 };
 HeldObjects& held_objects() {
     static HeldObjects h;
@@ -169,7 +173,59 @@ void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t
     HeldObjects& h = held_objects();
     std::memcpy(h.vram.data() + 0x10000u, vram + 0x10000u, 0x8000u);
     std::memcpy(h.oam.data(), oam, h.oam.size());
-    std::memcpy(h.pal.data(), pal, h.pal.size());
+    std::memcpy(h.pal.data() + 0x200u, pal + 0x200u, 0x200u);
+}
+
+// Held backgrounds: the background half of VRAM (tiles and maps, 64 KB) and
+// of the palette, staged a frame at a time and committed into the same held
+// copy the sprites use, whose background half they fill.
+namespace {
+struct StagedBackgrounds {
+    bool valid = false;
+    std::array<uint8_t, 0x10000> vram{};
+    std::array<uint8_t, 0x200> pal{};
+    unsigned bg_mode = 0;
+    std::array<uint8_t, 8> bgcnt{};
+};
+StagedBackgrounds& staged_backgrounds() {
+    static StagedBackgrounds s;
+    return s;
+}
+}  // namespace
+extern "C" bool g_panel_hold_bg = false;
+
+void hold_backgrounds_stage(const uint8_t* vram, const uint8_t* pal, const uint8_t* io) {
+    StagedBackgrounds& s = staged_backgrounds();
+    s.valid = vram != nullptr && pal != nullptr && io != nullptr;
+    if (!s.valid) return;
+    std::memcpy(s.vram.data(), vram, s.vram.size());
+    std::memcpy(s.pal.data(), pal, s.pal.size());
+    s.bg_mode = io[0] & 7u;
+    std::memcpy(s.bgcnt.data(), io + 8, s.bgcnt.size());
+}
+
+bool hold_backgrounds_commit() {
+    StagedBackgrounds& s = staged_backgrounds();
+    if (!s.valid) return false;
+    HeldObjects& h = held_objects();
+    std::memcpy(h.vram.data(), s.vram.data(), s.vram.size());
+    std::memcpy(h.pal.data(), s.pal.data(), s.pal.size());
+    h.bg_mode = s.bg_mode;
+    h.bgcnt = s.bgcnt;
+    s.valid = false;
+    return true;
+}
+
+// Every layer's sources while the backgrounds are held (always with the
+// sprites, so the whole copy is consistent); not for the bottom mirror.
+static inline void held_background_sources(const uint8_t** vram, const uint8_t** pal,
+                                           uint16_t dispcnt, const uint8_t* io) {
+    if (!g_panel_hold_bg || t_hide_override || io == nullptr) return;
+    HeldObjects& h = held_objects();
+    if ((dispcnt & 7u) != h.bg_mode || std::memcmp(io + 8, h.bgcnt.data(), h.bgcnt.size()) != 0)
+        return;
+    *vram = h.vram.data();
+    *pal = h.pal.data();
 }
 
 // The sprite pass's sources: the held copy while it is served, except to
@@ -722,6 +778,7 @@ void render_scanline_internal(uint8_t* rgb,
                               uint32_t kScreenHeight,
                               const int32_t* affine_refs) {
     if (y >= kScreenHeight) return;
+    held_background_sources(&vram, &pal, dispcnt, io);
 
     uint8_t* row = rgb + y * kScreenWidth * 3;
     if (dispcnt & 0x0080u) {
@@ -1270,6 +1327,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                           // sideways.
                           const uint8_t* line_io_table = nullptr,
                           const bool* line_io_valid = nullptr) {
+    held_background_sources(&vram, &pal, dispcnt, io);
     constexpr uint32_t kVanW = GbaPpu::kScreenWidth;   // 240
     constexpr uint32_t kVanH = GbaPpu::kScreenHeight;  // 160
     if (pixel_scale == 0) pixel_scale = 1;
@@ -2547,7 +2605,8 @@ uint32_t hide_state_now() {
            ((g_hide_obj_prio & 0xFu) << 5) |
            ((g_panel_hide_bg & 0xFu) << 9) |
            ((g_panel_hide_obj_prio & 0xFu) << 13) |
-           (g_panel_hold_objects ? (1u << 17) : 0u);
+           (g_panel_hold_objects ? (1u << 17) : 0u) |
+           (g_panel_hold_bg ? (1u << 18) : 0u);
 }
 }  // namespace
 

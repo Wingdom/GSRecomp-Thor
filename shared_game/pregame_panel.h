@@ -251,6 +251,12 @@ struct State {
     bool allowed_last = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     bool next_hold = false;               // gba::g_panel_hold_objects, likewise
+    bool next_hold_bg = false;            // gba::g_panel_hold_bg, likewise
+    // Held backgrounds: a copy is held, the copy is frozen (the field's
+    // sprites dropped), and the sprite count of the frame staged last (-1
+    // with nothing staged).
+    bool bg_held = false, bg_frozen = false;
+    int staged_sprites = -1;
     // New Game's questions: shown below this frame (next), and left out of
     // the top screen on the frame being presented (applied).
     bool next_flow = false, flow_applied = false, flow_said = false;
@@ -318,6 +324,22 @@ inline Census census(const std::uint8_t* oam) {
 }
 
 // The title's and the menu's registers, measured in both games.
+// Sprites the field shows: on screen, not disabled, not priority 0 (the
+// menus' own). Held backgrounds watch this drop.
+inline int field_sprites(const std::uint8_t* oam) {
+    int n = 0;
+    for (int i = 0; i < 128; ++i) {
+        const std::uint8_t* e = oam + i * 8;
+        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
+        if (((a0 >> 8) & 3u) == 2u || ((a2 >> 10) & 3u) == 0u) continue;
+        const unsigned y = a0 & 255u, x = a1 & 511u;
+        if (y >= 160u && y < 224u) continue;
+        if (x >= 240u && x < 448u) continue;
+        ++n;
+    }
+    return n;
+}
+
 inline bool title_registers(const std::uint8_t* io) {
     return io16(io, 0x00) == 0x1540u && io16(io, 0x08) == 0x0400u &&
            io16(io, 0x0C) == 0x0681u;
@@ -558,7 +580,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
     st.next_bg = st.next_obj = 0;
-    st.next_hold = false;
+    st.next_hold = st.next_hold_bg = false;
     st.next_flow = false;
     gsr::name_entry::started().listener = on_name_start;
     // The bottom screen's touches, turned into taps once a frame
@@ -986,8 +1008,27 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // tiles become menu graphics -- and the field stays on the top screen,
     // so the top keeps the sprites of the frame the menu was first seen on
     // (the field is frozen under every menu, so nothing there would move).
-    if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u)
+    if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u) {
         st.next_hold = gba::g_panel_hold_objects || ppu->hold_latched_objects();
+        // Held backgrounds (gba_ppu.h g_panel_hold_bg). The same menus can
+        // write their graphics over tiles a field layer shows. Measured in
+        // The Broken Seal's town: the frame the Item screen drops the
+        // field's sprites (9 -> 0) is drawn with tile block 0, which BG3
+        // shares with the menu, already rewritten. So the top draws the
+        // backgrounds two frames behind the game for as long as the menu is
+        // up, and stops following on the frame the sprites drop. The field
+        // is frozen under the menu, so the lag is its water animating two
+        // frames late.
+        const int sprites = field_sprites(oam);
+        if (!st.bg_frozen && st.staged_sprites >= 0 && sprites < st.staged_sprites)
+            st.bg_frozen = true;
+        if (!st.bg_frozen) {
+            st.bg_held = gba::hold_backgrounds_commit() || st.bg_held;
+            ppu->stage_latched_backgrounds();
+            st.staged_sprites = sprites;
+        }
+        st.next_hold_bg = st.next_hold && st.bg_held;
+    }
 
     // Layout.
     gsr::map_panel::PreGameView& v = st.view;
@@ -1190,7 +1231,13 @@ inline void end_of_present() {
     st.applied_screen = (st.next_bg | st.next_obj) != 0u ? st.screen : Screen::None;
     st.next_bg = st.next_obj = 0;
     gba::g_panel_hold_objects = st.next_hold;
-    st.next_hold = false;
+    gba::g_panel_hold_bg = st.next_hold_bg;
+    if (!st.next_hold) {
+        st.bg_held = st.bg_frozen = false;
+        if (st.staged_sprites >= 0) gba::hold_backgrounds_stage(nullptr, nullptr, nullptr);
+        st.staged_sprites = -1;
+    }
+    st.next_hold = st.next_hold_bg = false;
     st.flow_applied = st.next_flow;
     st.next_flow = false;
 }

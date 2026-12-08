@@ -23,8 +23,9 @@ namespace gbarecomp::debug { class SnapshotWriter; class SnapshotReader; }
 
 namespace gba {
 
-// Held sprites; see g_panel_hold_objects below.
+// Held sprites and backgrounds; see g_panel_hold_objects below.
 void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal);
+void hold_backgrounds_stage(const uint8_t* vram, const uint8_t* pal, const uint8_t* io);
 
 // Payload-free accounting for the expanded-margin compositor. These enums are
 // a deliberately small ABI contract. A game-side observer can aggregate the
@@ -359,6 +360,12 @@ public:
         hold_objects_capture(latched_native_vram_.data(), latched_native_oam_.data(),
                              latched_native_pal_.data());
         return true;
+    }
+    const uint8_t* latched_native_vram() const { return latched_native_vram_.data(); }
+    // Stage the latched frame's backgrounds (g_panel_hold_bg).
+    void stage_latched_backgrounds() const {
+        hold_backgrounds_stage(has_latched_native_state_ ? latched_native_vram_.data() : nullptr,
+                               latched_native_pal_.data(), latched_native_line_io());
     }
     const uint8_t* latched_native_oam() const { return latched_native_oam_.data(); }
     const uint8_t* latched_native_pal() const { return latched_native_pal_.data(); }
@@ -706,6 +713,21 @@ extern "C" unsigned g_panel_hide_obj_prio;
 // one drawing). The bottom panel's mirror never sees the copy.
 extern "C" bool g_panel_hold_objects;
 void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal);
+//
+// Held backgrounds, the same idea for the background layers: while
+// g_panel_hold_bg is set (only ever with g_panel_hold_objects), every layer
+// reads its tiles, maps and palette from the held copy too, on each row
+// whose video mode and BGnCNT equal the ones the copy was taken with (any
+// other row draws live). The game's full-screen menus can write their
+// graphics over tiles a field layer shows (The Broken Seal's town: BG3
+// shares tile block 0 with the menu's BG0), on the very frame they drop the
+// field's sprites, before anything can see it. So the copy trails the game:
+// each present commits the frame staged on the previous one
+// (hold_backgrounds_commit) and stages its own
+// (GbaPpu::stage_latched_backgrounds); once the loss is seen the panel stops
+// doing both, and what it holds is two frames older than the loss.
+extern "C" bool g_panel_hold_bg;
+bool hold_backgrounds_commit();   // false with nothing staged; empties the stage
 
 inline bool hide_suppression_requested() {
     return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
