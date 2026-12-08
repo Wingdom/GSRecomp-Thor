@@ -9,7 +9,7 @@ bottom are dropped while it is up. F1 > Game "Main menu on the bottom screen"
 `tbs_map_panel.h`.
 
 START opens the Pause menu (Save / Quality of Life / Change settings), not
-this one. It is left on the top screen.
+this one. It moved too, the same day: `2026-12-08-start-menu-bottom.md`.
 
 ## 1. TBS's in-town menu is BG0, like TLA's (settles the checklist item)
 

@@ -100,3 +100,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · Djinn on standby: four element counts at the foot of the party panel, both games; `2026-12-08-djinn-standby.md`.
 - 2026-12-08 · TBS's in-town main menu measured: BG0 + priority 0, as TLA's; `2026-12-08-main-menu-bottom.md`.
 - 2026-12-08 · Main menu and its screens on the bottom screen, both games, from a RAM flag; `2026-12-08-main-menu-bottom.md`.
+- 2026-12-08 · START menu (Save, Quality of Life, settings) on the bottom screen too, both games; `2026-12-08-start-menu-bottom.md`.

@@ -7922,12 +7922,26 @@ gbarecomp::GpuOverlayLayer g_overlay_layer;
 // The save box's painters, into the bottom screen's mirror: the same calls
 // the present hook makes over the top screen, on a 240x160 picture that is
 // both the layer and the native pixels (the mirror is the console's own).
+// The START menu's Quality of Life window goes the same way while that menu
+// is on the bottom screen.
 bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
-    if (!gsr::save_files::tbs::g_picker.open) return false;
-    auto put = window_pixel_painter(rgb, std::uint32_t(width), std::uint32_t(height));
-    auto pixel = native_pixel_at(rgb, std::uint32_t(width), std::uint32_t(height));
-    gsr::save_files::tbs::paint(put, pixel);
-    return true;
+    bool drawn = false;
+    if (gsr::save_files::tbs::g_picker.open) {
+        auto put = window_pixel_painter(rgb, std::uint32_t(width), std::uint32_t(height));
+        auto pixel = native_pixel_at(rgb, std::uint32_t(width), std::uint32_t(height));
+        gsr::save_files::tbs::paint(put, pixel);
+        drawn = true;
+    }
+    if (gsr::qol::menu.showing) {
+        namespace qm = gsr::qol_menu;
+        menu_window_paint(rgb, std::uint32_t(width), std::uint32_t(height), qm::kTileX, qm::kTileY,
+                          qm::kTiles, qm::kRows,
+            [](auto& draw, auto& text_width, int x, int y, auto&) {
+                gsr::qol_menu::paint(gsr::qol::menu, draw, text_width, x, y);
+            });
+        drawn = true;
+    }
+    return drawn;
 }
 
 namespace {
@@ -8081,7 +8095,9 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
         if (card_drawn) gsr::save_files::tbs::paint(put, none);
         else gsr::save_files::tbs::paint(put, pixel);
     }
-    const bool quality = gsr::qol::menu.showing;
+    // Quality of Life: on the bottom screen while the START menu is
+    // (tbs_pregame_paint_overlays, pregame_panel.h).
+    const bool quality = gsr::qol::menu.showing && !gsr::pregame::menu_hidden_on_top();
     if (quality) {
         namespace qm = gsr::qol_menu;
         menu_window_paint(layer, width, height, qm::kTileX, qm::kTileY, qm::kTiles, qm::kRows,

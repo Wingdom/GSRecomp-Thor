@@ -379,6 +379,8 @@ hidden up top.
 - [x] **Menu → bottom** (2026-12-08). The main menu (A / Select) and every
       screen it opens, both games; detected from the field context's menu
       byte, shown whole and fitted; F1 switch `MainMenuOnBottom`.
+      The START menu and its screens followed the same day
+      (`thor/notes/2026-12-08-start-menu-bottom.md`).
       `thor/notes/2026-12-08-main-menu-bottom.md`. Original plan: BG0 alone carries it, and hiding BG0 reveals the
       live field underneath, which is exactly the DS arrangement. Also hide
       priority-0 sprites (portraits and icons). **This is the one scene where
