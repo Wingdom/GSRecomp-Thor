@@ -221,8 +221,7 @@ Needs Android 9 and OpenGL ES 3.1. The app icon is made from
 `launcher_message.txt` on GitHub's `main` branch each time the launcher
 starts, so it changes without a release: edit that file and push. The
 built-in copy (`kBuiltInMessageFromJim` in `launcher/collection_main.cpp`)
-shows until it arrives and when offline; before a release, ask Jimmy whether
-it should change.
+shows until it arrives and when offline; update it before a release if needed.
 
 Open Build Studio's **Releases** page and select any combination of Windows x64,
 Linux x64, Linux ARM64 and Android. The page shows the active build stage,
@@ -237,6 +236,31 @@ tests for desktop packages. Use a full release for engine/compiler updates;
 **Launcher only** does not update either game's engine or bundled builder.
 Keep builds sequential. Packaging creates local archives; it does not commit,
 push, tag or publish a GitHub release.
+
+**Publishing** (only when Jimmy asks): there is no `gh` CLI on this PC. Use the
+GitHub REST API from a script that reads the token with `git credential fill`
+and never prints it. Check first that each package was built after the last
+source change and that its launcher reports the new version. Create the
+release as a draft (tag = version, target `main`, `prerelease: true`, notes
+from `docs/CHANGELOG_<version>.md`), upload
+`GoldenSunRecompiled-<version>-windows.zip`, `-linux.zip` and `-android.apk`
+(the dated files in `Releases/`), then set `draft: false`, so the update check
+never sees a release without its downloads. Commit and push the release source
+first.
+
+Player launchers offer **Install update**, **Open GitHub**, and **Not now**
+when a newer release is available. Keep the normal platform and edition
+markers in the asset filenames. GitHub supplies the SHA-256 digest for each
+uploaded asset. The launcher uses the matching full package when available
+and a matching launcher-only ZIP for a launcher-only release. Use numeric
+release tags such as `0.9.2` or `v0.9.2` to enable automatic installation.
+
+Windows and Linux install into the existing extracted folder and reopen the
+launcher. ROMs, saves, controls, settings, music, and prior game builds are
+kept. A game may prompt to rebuild when its engine changes. Linux uses
+`curl`, `sha256sum` and `unzip` to download and unpack updates. Android opens
+the system installer with the verified APK. The APK must use the same app
+signing key and a higher Android version code.
 
 **Android** (select it in the window, or use `-Android`): Android runs after
 any selected desktop builds. Android prerequisites are checked before any
