@@ -112,3 +112,4 @@ Thor: TLA encounter, Attack target: crystal over the Punch Ant on top, over "Pun
 Ally targets (Cure, Herb), stepping Right: TBS 8935-9020, TLA 27075-27160:
 top = game in all 8, the copy pixel-equal to the game's pointer (flash
 included), always 16 px above the HP box (y 48), no jump up or down.
+Thor, d345ed4: TLA encounter, Herb, Right through Felix/Jenna/Sheba: pointer on top over each, copy fixed above the HP box; mirror 1.45 ms a frame; no crash.
