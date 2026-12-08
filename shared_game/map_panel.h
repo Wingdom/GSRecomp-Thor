@@ -64,6 +64,7 @@
 #include <vector>
 
 #include "env_flag.h"            // gbarecomp::env_flag
+#include "gba_bus.h"             // video memory, for the hold's own render
 #include "gba_ppu.h"             // the console's latched picture, for the hold
 #include "game_options.h"         // the PNG dump switch, game_options.ini
 #include "host_overlay.h"        // overlay_glyph: the engine's 5x7 font
@@ -240,6 +241,8 @@ struct TopKeep {
     std::vector<std::uint8_t> rgb;
     int width = 0, height = 0;
     bool wanted = false;        // the party is somewhere R can open the map
+    // Why copies were refused, for hold_ready()'s one line.
+    unsigned due = 0, no_latch = 0, bad_size = 0, blank = 0, kept = 0;
 };
 inline TopKeep& top_keep() { static TopKeep k; return k; }
 
@@ -259,12 +262,33 @@ inline bool keep_top_due() {
 // already knows whether the map screen is up.
 inline void remember_top_from_console() {
     if (!keep_top_due()) return;
+    TopKeep& k = top_keep();
+    ++k.due;
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
-    if (ppu == nullptr || !ppu->has_latched_framebuffer()) return;
+    if (ppu == nullptr) { ++k.no_latch; return; }
     const int w = int(ppu->render_width()), h = int(ppu->render_height());
     const std::size_t bytes = ppu->render_bytes();
-    if (w <= 0 || h <= 0 || bytes != std::size_t(w) * h * 3u) return;
-    const std::uint8_t* fb = ppu->latched_framebuffer();
+    if (w <= 0 || h <= 0 || bytes != std::size_t(w) * h * 3u) { ++k.bad_size; return; }
+    const std::uint8_t* fb = ppu->has_latched_framebuffer() ? ppu->latched_framebuffer() : nullptr;
+    const auto blank = [bytes](const std::uint8_t* p) {
+        unsigned long long sum = 0;
+        for (std::size_t i = 0; i < bytes; ++i) sum += p[i];
+        return sum == 0;
+    };
+    // On the Thor the card draws the field and the console's rasteriser is
+    // off (a host renderer disables native_raster_enabled()), so the latch is
+    // never drawn: measured 31 of 31 copies blank. Then draw the console's
+    // picture of this frame from video memory here -- one CPU frame every
+    // tenth frame, on the world map only. render() is const.
+    static std::vector<std::uint8_t> drawn;
+    if (fb == nullptr || blank(fb)) {
+        gba::GbaBus* bus = gbarecomp::active_bus();
+        if (bus == nullptr) { ++k.no_latch; return; }
+        drawn.resize(bytes);
+        ppu->render(drawn.data(), bus->io().read16(0x000), bus->io().raw(), bus->vram_ptr(),
+                    bus->oam_ptr(), bus->pal_ptr());
+        fb = drawn.data();
+    }
     // **A blank frame is never kept.** The size matching is not enough on its
     // own: a latch can be flat black -- a fade, or a bare run where it had
     // not been drawn yet (measured: kept_mean=0 on a GSR_GPU_FIELD=0 run) --
@@ -273,10 +297,8 @@ inline void remember_top_from_console() {
     // the blank top screen this whole feature exists to avoid, so it is
     // refused here rather than guarded against downstream. The previous keep
     // stays, and until there is one the hold simply does not engage.
-    unsigned long long sum = 0;
-    for (std::size_t i = 0; i < bytes; ++i) sum += fb[i];
-    if (sum == 0) return;
-    TopKeep& k = top_keep();
+    if (blank(fb)) { ++k.blank; return; }
+    ++k.kept;
     k.rgb.assign(fb, fb + bytes);
     k.width = w;
     k.height = h;
@@ -289,6 +311,25 @@ inline bool have_top_keep(int width, int height) {
     const TopKeep& k = top_keep();
     return k.width == width && k.height == height &&
            k.rgb.size() == std::size_t(width) * height * 3u;
+}
+
+// have_top_keep() for a frame the hold wants. When the hold is on and there is
+// no picture of this size, one line per process says why (the device cannot
+// be asked any other way).
+inline bool hold_ready(int width, int height) {
+    if (have_top_keep(width, height)) return true;
+    static bool said = false;
+    if (!said) {
+        said = true;
+        const TopKeep& k = top_keep();
+        std::fprintf(stderr, "[map-hold] no picture: present %dx%d keep %dx%d due=%u "
+                     "no_latch=%u bad_size=%u blank=%u kept=%u\n", width, height, k.width,
+                     k.height, k.due, k.no_latch, k.bad_size, k.blank, k.kept);
+        GSR_PANEL_LOG("map-hold no picture: present %dx%d keep %dx%d due=%u no_latch=%u "
+                      "bad_size=%u blank=%u kept=%u", width, height, k.width, k.height, k.due,
+                      k.no_latch, k.bad_size, k.blank, k.kept);
+    }
+    return false;
 }
 
 // Show it. False means there was nothing to show and the caller must leave

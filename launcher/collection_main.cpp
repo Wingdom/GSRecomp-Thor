@@ -663,17 +663,6 @@ void open_build_log(const fs::path& log) {
     SDL_OpenURL(url.c_str());
 }
 
-// Shown under the logo: Jim's note to the players. The launcher loads the
-// current one from GitHub (launcher_message.txt at the repository root,
-// gsr_collection::LauncherMessage); this built-in one shows until it arrives
-// and when offline. An empty file shows no message.
-const std::string kBuiltInMessageFromJim =
-    "Hi guys! Massive Android update (with some benefits for PC too!). Thanks again for all the kind words, you rock!";
-
-std::string message_from_jim(const std::string& words) {
-    return words.empty() ? std::string() : "Message from Jim: \"" + words + "\"";
-}
-
 void golden_title(ImDrawList* draw, ImFont* font, float size, float center, float top, const char* text) {
     const auto measured = font->CalcTextSizeA(size, FLT_MAX, 0, text);
     const ImVec2 position{center - measured.x / 2, top};
@@ -1027,8 +1016,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     collection_update::Download update_download;
     gsr_online::Release release;
     bool quit_while_downloading = false;
-    gsr_collection::LauncherMessage online_message(preview.empty());
-    std::string jim_message = message_from_jim(kBuiltInMessageFromJim);
     // What's New: the newest release's notes, loaded when first opened.
     gsr_collection::ReleaseNotes notes;
     bool notes_open = false, request_notes = false;
@@ -1669,12 +1656,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         const float logo_height = logo_width * logo.height / logo.width;
         const float logo_top = 14 * scale;
         draw->AddImage(reinterpret_cast<ImTextureID>(logo.texture), {center - logo_width / 2, logo_top}, {center + logo_width / 2, logo_top + logo_height});
-        // Message from Jim, between the logo and the heading: the built-in
-        // one until GitHub's arrives.
-        if (std::string fetched; online_message.take(fetched)) jim_message = message_from_jim(fetched);
-        if (!jim_message.empty())
-            wrapped_centered_text(draw, body, 15 * scale, center, 158 * scale, std::min(width - 40 * scale, 760 * scale), 2,
-                                  IM_COL32(236, 222, 182, 255), jim_message);
+        // Thor fork: no Message from Jim. Upstream's note (fetched from its
+        // repository) points at upstream's downloads, and the space is busy.
         golden_title(draw, heading, 24 * scale, center, 186 * scale, "Choose Your Adventure");
         const double seconds = preview.empty() ? elapsed : 1.0;
         const float pulse = gbarecomp::cartridge_art::pulse(seconds);

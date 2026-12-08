@@ -78,7 +78,7 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
     // this frame's size exists, so the fallback is the game's own map rather
     // than a blank screen.
     const bool map_hold = tla_map_panel::hold_top_frame() &&
-        gsr::map_panel::have_top_keep(int(width), int(height));
+        gsr::map_panel::hold_ready(int(width), int(height));
     const bool held_frame =
         (same_size && (last_on_card || have_picture) && spell_setup) || map_hold;
     const bool retreat_hold = tla_retreat_hold_frame();

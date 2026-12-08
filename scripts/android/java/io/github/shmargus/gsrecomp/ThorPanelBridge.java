@@ -12,7 +12,7 @@ final class ThorPanelBridge {
     // Never latch failure off. The panel starts polling before the game's
     // engine library is loaded, so the first calls throw by design; giving
     // up on the first one means never seeing the map at all.
-    private static long complained;
+    private static boolean complained;   // "engine not loaded yet", once per process
 
     static {
         // Java binds native methods only against libraries IT loaded. The
@@ -84,10 +84,12 @@ final class ThorPanelBridge {
         try {
             return nativeFetch(out);
         } catch (UnsatisfiedLinkError notLoadedYet) {
-            final long now = android.os.SystemClock.uptimeMillis();
-            if (now - complained > 5000L) {
-                complained = now;
-                android.util.Log.i("GSR_THOR_PANEL", "engine not loaded yet");
+            // Once per process: the launcher's and :session's processes
+            // never load an engine, and a line every 5 s for a whole game
+            // said nothing new.
+            if (!complained) {
+                complained = true;
+                android.util.Log.i("GSR_THOR_PANEL", "engine not loaded yet in this process");
             }
             return 0;
         }
