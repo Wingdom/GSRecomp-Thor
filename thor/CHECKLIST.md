@@ -32,5 +32,5 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
 - [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
-- [ ] **Shop: TBS weapon/armour shop, Inn, Sanctum** — only TBS's item shop and TLA's armour shop measured; the Inn and Sanctum may share the shop's RAM flag (`thor/notes/2026-12-08-shop-bottom.md` §5)
+- [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)

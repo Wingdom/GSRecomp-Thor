@@ -46,7 +46,7 @@ slot are claimed by `field_menu_open` first. No new ROM address.
 
 "Leak" = top differs from the game's frame with BG0 + prio 0 suppressed.
 
-| run (trace in session scratch) | frames | shop | leaks |
+| run (traces, scripts: `work/tmp/shop/traces/`) | frames | shop | leaks |
 |---|---|---|---|
 | TBS buy: list, who-for, how many, here you go, anything else, menu, farewell | 6779-7599 | 633 | 0 |
 | TBS sell (item list, price Yes/No), Artifacts, farewell, greeting, buy | 6779-8799 | 1444 | 0 |
@@ -82,12 +82,12 @@ entry, title, every panel frame); the 45 that differ are tbs.state4/tla.state4.
 
 Thor (b063d8b9), APK from 43e237b installed, TLA rebuilt by the launcher:
 owner's file loads (overworld), main menu on the bottom as before, mirror
-1.29 ms a frame, no crash. Not in a shop: the file is not near one; walking
-into one and the TBS shop are open.
+1.29 ms a frame, no crash. TBS armour shop on the Thor (owner's play): top
+the room, keeper and party only; bottom the buy list, coins, tags, hand. The
+owner confirms the weapon and armour comparisons sit on the bottom screen.
 
 ## 5. Open
 
-- Not reached from the states: a TBS weapon/armour shop's equip comparison
-  (TLA's is checked), Inns and Sanctums (may set the same slot and so move
-  below too), TLA plain NPC dialogue (TBS checked).
+- Not reached: Inns and Sanctums (may set the same slot and so move below
+  too), TLA plain NPC dialogue (TBS checked).
 - Other revisions: RAM only; TBS German through `gs::ram`.
