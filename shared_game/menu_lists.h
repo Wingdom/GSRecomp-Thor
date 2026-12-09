@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 #include "gba_bus.h"
 #include "gba_ppu.h"
@@ -33,7 +34,7 @@
 
 namespace gsr::menu_lists {
 
-enum class Kind : std::uint8_t { None, Grid, List };
+enum class Kind : std::uint8_t { None, Grid, List, Djinn };
 
 // A value at the frame call: a register (reg >= 0) or a word at sp + off.
 struct Slot {
@@ -94,12 +95,42 @@ struct ListSite {
 inline constexpr int kRows = 5;        // every List site passes 5 to the paging helper
 inline constexpr std::uint16_t kHandTile = 260;
 
+// The Djinn screen: a column per party member (heads at the top), that
+// member's Djinn in 8 px rows below. Left/Right move along the columns,
+// Up/Down along the column's Djinn. Read at its frame call: the column, the
+// row, the party count (a byte at `party_off` past the pointer in `party`)
+// and each column's Djinn count (bytes at `rows_off` past `rows`).
+struct DjinnSite {
+    std::uint32_t lr = 0;
+    Slot col, row, party;
+    std::uint16_t party_off = 0;
+    Slot rows;
+    std::uint16_t rows_off = 0;
+    // TBS: A on a Djinni first asks Set or Give, under the first two columns,
+    // at the same frame call; then the row slot holds no row, and these do.
+    bool has_choice = false;
+    Slot choice, choices;
+};
+inline constexpr int kDjinnCols = 8;   // the most party members
+inline constexpr int kDjinnAnyRow = 15;  // an entry's row when only the column counts
+// Columns are 56 px apart; the hand sits at a column's left (x 0, 56, 112,
+// 168), its names from 8 px right of it. Rows: 8 px on the 8 px grid, the
+// cursor's top 3 px above the hand's (which bobs a pixel); heads above y 64,
+// the help box from y 120. On the top
+// line, the left box's "L: Char. Status" is L, the right box ("R: Set") R.
+inline constexpr std::uint16_t kDjinnHandTile = 268;
+inline constexpr int kDjinnColW = 56, kDjinnHeadY0 = 28, kDjinnRowsY0 = 64, kDjinnRowsY1 = 120;
+inline constexpr int kDjinnLineY0 = 22, kDjinnLineY1 = 34, kDjinnRightX0 = 104;
+
 struct Note {
     Kind kind = Kind::None;
     std::uint64_t frame = 0;
     int cursor = -1, count = 0;
     std::uint32_t row_addr = 0, page_addr = 0, site = 0;
     Layout layout;
+    int cols = 0;                        // Djinn: party members, and each one's Djinn
+    std::int8_t col_rows[kDjinnCols] = {};
+    bool choice = false;                 // Djinn: the Set / Give choice (cols = choices)
 };
 
 inline Note& note() {
@@ -140,15 +171,43 @@ inline void trace_frame_call(std::uint32_t lr, const std::uint32_t* r) {
     std::fprintf(stderr, "\n");
 }
 
+// GSR_RAM_POKE=<frame>@<hex addr>=<hex byte>[,...] (research): writes the
+// bytes on the first frame call at or after <frame>, once each. Used to give
+// a test party more Djinn (thor/notes/2026-12-09-djinn-touch.md).
+inline void research_poke(gba::GbaBus* bus, std::uint64_t frame) {
+    struct Poke { std::uint64_t frame; std::uint32_t addr; std::uint8_t value; bool done; };
+    static std::vector<Poke> pokes = [] {
+        std::vector<Poke> v;
+        const char* env = std::getenv("GSR_RAM_POKE");
+        for (const char* c = env; c != nullptr && *c != '\0';) {
+            char* end = nullptr;
+            Poke p{std::strtoull(c, &end, 10), 0, 0, false};
+            if (*end != '@') break;
+            p.addr = std::uint32_t(std::strtoul(end + 1, &end, 16));
+            if (*end != '=') break;
+            p.value = std::uint8_t(std::strtoul(end + 1, &end, 16));
+            v.push_back(p);
+            c = *end == ',' ? end + 1 : end;
+        }
+        return v;
+    }();
+    for (Poke& p : pokes)
+        if (!p.done && frame >= p.frame) {
+            bus->write8(p.addr, p.value);
+            p.done = true;
+        }
+}
+
 // From each game's frame-routine hook, every frame call. `lr` without its
 // Thumb bit.
-template <std::size_t NP, std::size_t NL>
+template <std::size_t NP, std::size_t NL, std::size_t ND>
 inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSite (&grids)[NP],
-                          const ListSite (&lists)[NL]) {
+                          const ListSite (&lists)[NL], const DjinnSite (&djinn)[ND]) {
     trace_frame_call(lr, r);
     gba::GbaBus* bus = gbarecomp::active_bus();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
     if (bus == nullptr || ppu == nullptr) return;
+    research_poke(bus, ppu->frame_count());
     for (const GridSite& s : grids) {
         if (s.lr != lr) continue;
         std::uint32_t cursor = 0, count = std::uint32_t(s.fixed_count);
@@ -169,6 +228,34 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
                       r[13] + s.page_off, lr, Layout{}};
         return;
     }
+    for (const DjinnSite& s : djinn) {
+        if (s.lr != lr) continue;
+        std::uint32_t col = 0, row = 0, party = 0, rows = 0;
+        if (!read_slot(bus, r, s.col, &col) || !read_slot(bus, r, s.row, &row) ||
+            !read_slot(bus, r, s.party, &party) || !read_slot(bus, r, s.rows, &rows))
+            return;
+        const auto ram = [](std::uint32_t a) { return (a >> 24) == 2u || (a >> 24) == 3u; };
+        if (!ram(party) || !ram(rows)) return;
+        Note n{Kind::Djinn, ppu->frame_count(), 0, 0, 0, 0, lr, Layout{}};
+        n.cols = bus->read8(party + s.party_off);
+        if (n.cols <= 0 || n.cols > kDjinnCols || col >= std::uint32_t(n.cols)) return;
+        for (int c = 0; c < n.cols; ++c) n.col_rows[c] = std::int8_t(bus->read8(rows + s.rows_off + c));
+        if (row >= std::uint32_t(kDjinnAnyRow)) {
+            std::uint32_t choice = 0, choices = 0;
+            if (!s.has_choice || !read_slot(bus, r, s.choice, &choice) ||
+                !read_slot(bus, r, s.choices, &choices) || choices == 0 || choices > 4 ||
+                choice >= choices)
+                return;
+            n.cols = int(choices);
+            n.choice = true;
+            col = choice;
+            row = kDjinnAnyRow;
+        }
+        n.cursor = int(col) * 16 + int(row);
+        n.count = n.cols * 16;
+        note() = n;
+        return;
+    }
 }
 
 struct View {
@@ -178,6 +265,9 @@ struct View {
     int row = 0;        // the cursor's row on screen
     std::uint32_t site = 0;
     Layout layout;
+    int cols = 0;                        // Djinn: as in Note
+    std::int8_t col_rows[kDjinnCols] = {};
+    bool choice = false;
 };
 
 // The list whose routine made a frame call at most `age` frames ago (2: it
@@ -191,7 +281,12 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.count = n.count;
     v.site = n.site;
     v.layout = n.layout;
-    if (n.kind == Kind::Grid) {
+    v.cols = n.cols;
+    v.choice = n.choice;
+    std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
+    if (n.kind == Kind::Djinn) {
+        v.cursor = n.cursor;
+    } else if (n.kind == Kind::Grid) {
         const int per_page = n.layout.cols * n.layout.rows;
         v.cursor = n.cursor;
         v.first = n.cursor / per_page * per_page;
@@ -209,14 +304,14 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
 }
 
 // The game's hand on screen: its top-left, from the shown frame's OAM.
-inline bool hand(const std::uint8_t* oam, int* x, int* y) {
+inline bool hand(const std::uint8_t* oam, int* x, int* y, std::uint16_t tile = kHandTile) {
     for (int i = 0; i < 128; ++i) {
         const std::uint8_t* e = oam + 8 * i;
         const std::uint16_t a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
         if ((a0 & 0x0300u) == 0x0200u) continue;                    // hidden
         if ((a0 & 0x0100u) != 0u) continue;                         // affine
         if ((a0 >> 14) != 0u || (a1 >> 14) != 1u) continue;        // 16x16
-        if ((a2 & 0x03FFu) != kHandTile || ((a2 >> 10) & 3u) != 0u) continue;
+        if ((a2 & 0x03FFu) != tile || ((a2 >> 10) & 3u) != 0u) continue;
         int hx = a1 & 0x1FF, hy = a0 & 0xFF;
         if (hx >= 256) hx -= 512;
         if (hy >= 160) hy -= 256;
@@ -253,6 +348,48 @@ inline int hit(const View& v, int hx, int hy, int cx, int cy) {
     const int r = v.row + (cy - top + 16 * kRows) / 16 - kRows;
     const int shown = std::min(kRows, v.count - v.first);
     return r >= 0 && r < shown ? v.first + r : -1;
+}
+
+// A tap on the Djinn screen: the entry (column * 16 + row; row kDjinnAnyRow
+// for a head, which only moves to the column), or a button (L or R line),
+// from the hand at (hx, hy). Columns and rows count from the hand's.
+struct DjinnTap {
+    int entry = -1;
+    End end = End::A;
+    char button = 0;                     // 'L' or 'R'
+};
+inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
+    DjinnTap t;
+    if (v.kind != Kind::Djinn) return t;
+    if (v.choice) {
+        // Set / Give: the hand stays on the Djinni, so the columns count
+        // from x 8; a tap from the labels (y 44) down picks one, with A.
+        const int c = (cx - 8) / kDjinnColW;
+        if (cx >= 8 && c < v.cols && cy >= 44 && cy < kDjinnRowsY1) t.entry = c * 16 + kDjinnAnyRow;
+        return t;
+    }
+    if (cy >= kDjinnLineY0 && cy < kDjinnLineY1) {
+        t.button = cx < kDjinnRightX0 ? 'L' : 'R';
+        return t;
+    }
+    if (cy < kDjinnLineY1 && cx >= kDjinnRightX0) {
+        t.button = 'R';
+        return t;
+    }
+    if (cy < kDjinnHeadY0 || cy >= kDjinnRowsY1) return t;
+    const int col = v.cursor / 16, row = v.cursor % 16;
+    const int shown = (hx + kDjinnColW / 2) / kDjinnColW;      // the hand's column on screen
+    const int c = col + (cx - 8 + kDjinnColW) / kDjinnColW - 1 - shown;
+    if (cx < 8 || c < 0 || c >= v.cols) return t;
+    if (cy < kDjinnRowsY0) {
+        t.entry = c * 16 + kDjinnAnyRow;
+        t.end = End::None;
+        return t;
+    }
+    const int r = row + (cy - ((hy + 1) & ~7) + 8 * 16) / 8 - 16;
+    if (r < 0 || r >= v.col_rows[c] || r >= kDjinnAnyRow) return t;
+    t.entry = c * 16 + r;
+    return t;
 }
 
 }  // namespace gsr::menu_lists

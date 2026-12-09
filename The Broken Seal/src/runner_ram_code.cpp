@@ -2118,7 +2118,14 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080A6ED6u), Slot{-1, 0x08}, 0x44, 0x3C},        // Which Psynergy?
                 {GS_ROM(0x080A91E0u), Slot{6, 0}, 0x20, 0x18},            // Status: Psynergy
             };
-            gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists);
+            // The Djinn screen: column r5, row r6, party [sp+4C]+219, Djinn per
+            // column r9+A0; Set / Give: sp+38 of sp+34
+            // (thor/notes/2026-12-09-djinn-touch.md).
+            static const gsr::menu_lists::DjinnSite kDjinn[] = {
+                {GS_ROM(0x080ABCD2u), Slot{5, 0}, Slot{6, 0}, Slot{-1, 0x4C}, 0x219, Slot{9, 0},
+                 0xA0, true, Slot{-1, 0x38}, Slot{-1, 0x34}},
+            };
+            gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn);
         }
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

@@ -142,7 +142,7 @@ inline void desktop_taps(std::uint64_t frame) {
         }
         return v;
     }();
-    // GSR_PANEL_PAD_AT=<frame>:<keys>[,...] (keys from A B S U D L R, E Select) presses
+    // GSR_PANEL_PAD_AT=<frame>:<keys>[,...] (keys from A B S U D L R, E Select, l r shoulders) presses
     // those buttons through press(), the filter chain a real pad goes
     // through. GBARECOMP_INPUT_REPLAY writes KEYINPUT past that chain, so the
     // recomp's own screens that read keys in a filter (New Game's questions)
@@ -161,7 +161,8 @@ inline void desktop_taps(std::uint64_t frame) {
                 case 'A': p.keys |= kA; break;      case 'B': p.keys |= kB; break;
                 case 'S': p.keys |= kStart; break;  case 'U': p.keys |= kUpKey; break;
                 case 'D': p.keys |= kDownKey; break; case 'L': p.keys |= kLeft; break;
-                case 'R': p.keys |= kRight; break;  case 'E': p.keys |= kSelect; break; default: break;
+                case 'R': p.keys |= kRight; break;  case 'E': p.keys |= kSelect; break;
+                case 'l': p.keys |= kL; break;      case 'r': p.keys |= kR; break;  default: break;
                 }
             }
             v.push_back(p);

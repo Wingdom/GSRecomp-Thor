@@ -1219,44 +1219,53 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         const bool shown = geo.valid && geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW &&
                            geo.crop_h == kH;
         int hx = 0, hy = 0;
-        const bool hand = gsr::menu_lists::hand(oam, &hx, &hy);
+        namespace ml = gsr::menu_lists;
+        const bool djinn = list_view.kind == ml::Kind::Djinn;
+        const bool hand = ml::hand(oam, &hx, &hy, djinn ? ml::kDjinnHandTile : ml::kHandTile);
         const bool settled =
             shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
-            (hand || list_view.kind != gsr::menu_lists::Kind::List);
+            (hand || list_view.kind == ml::Kind::Grid);
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
             const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
-            const int entry = settled && on ? gsr::menu_lists::hit(list_view, hx, hy, cx, cy) : -1;
+            // The Djinn screen: a Djinni, a head (its column), or the L / R
+            // lines at the top (menu_lists.h djinn_tap).
+            const ml::DjinnTap dt =
+                djinn && settled && on ? ml::djinn_tap(list_view, hx, hy, cx, cy) : ml::DjinnTap{};
+            const int entry = djinn ? dt.entry
+                              : settled && on ? ml::hit(list_view, hx, hy, cx, cy) : -1;
             // Quality of Life shows six rows at a time: a tap on its title
             // line is L (six up), on its help line R (six down), as its own
             // buttons page it.
-            namespace ml = gsr::menu_lists;
             const bool qol = list_view.site == kQolSite;
             const unsigned scroll =
+                dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' ? gsr::panel_touch::kR :
                 entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
                 : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
                 : cy >= ml::kQolHelpY0 && cy < ml::kQolHelpY0 + 12 ? gsr::panel_touch::kR : 0u;
             const bool back = entry < 0 && scroll == 0u && settled && on && ground_around(cx, cy);
             const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
+            const char* kind = djinn ? "djinn" : pick ? "grid" : "list";
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
-                         "-> %s%d (cursor %d of %d)\n", pick ? "grid" : "list", tap.x, tap.y, cx, cy,
+                         "-> %s%d (cursor %d of %d)\n", kind, tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
                          back ? "B " : scroll == gsr::panel_touch::kL ? "L " :
                          scroll == gsr::panel_touch::kR ? "R " : !settled ? "dropped, not ready " :
                          entry < 0 ? "dropped, no entry " : "entry ", entry, list_view.cursor,
                          list_view.count);
             GSR_PANEL_LOG("touch %s tap panel=%d,%d console=%d,%d ready=%d entry=%d back=%d cursor=%d n=%d",
-                          pick ? "grid" : "list", tap.x, tap.y, cx, cy, int(settled), entry,
+                          kind, tap.x, tap.y, cx, cy, int(settled), entry,
                           int(back), list_view.cursor, list_view.count);
             if (entry >= 0) {
                 st.menu_target = entry;
                 st.menu_steps = 0;
                 st.menu_first = list_view.first;
-                st.menu_end = list_view.kind == gsr::menu_lists::Kind::Grid
+                st.menu_end = djinn ? dt.end
+                              : list_view.kind == gsr::menu_lists::Kind::Grid
                                   ? gsr::menu_lists::end_for(list_view.layout, cx)
                                   : gsr::menu_lists::End::A;
                 st.menu_site = list_view.site;
@@ -1450,8 +1459,14 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             abandon = "the list scrolled";
         else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
             const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
-            const int cols = grid ? v.layout.cols : 1;
-            if (v.cursor == st.menu_target) {
+            const bool dj = v.kind == gsr::menu_lists::Kind::Djinn;
+            const int cols = grid ? v.layout.cols : dj ? 16 : 1;
+            // Djinn: the column first, then the row (unless only the column
+            // counts); entries are column * 16 + row.
+            const bool any_row = dj && st.menu_target % 16 == gsr::menu_lists::kDjinnAnyRow;
+            const bool reached = any_row ? v.cursor / 16 == st.menu_target / 16
+                                         : v.cursor == st.menu_target;
+            if (reached) {
                 // On the entry: A, or Left/Right on its value, or nothing.
                 using gsr::menu_lists::End;
                 const End end = st.menu_end;
@@ -1460,26 +1475,28 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                 if (end == End::Right) gsr::panel_touch::press(gsr::panel_touch::kRight);
                 if (end == End::Left || end == End::Right)
                     std::fprintf(stderr, "[touch] %s: %s at frame %llu (value of entry %d, %d moves)\n",
-                                 grid ? "grid" : "list", end == End::Left ? "Left" : "Right",
+                                 dj ? "djinn" : grid ? "grid" : "list", end == End::Left ? "Left" : "Right",
                                  static_cast<unsigned long long>(now), st.menu_target, st.menu_steps);
                 else
                     std::fprintf(stderr, "[touch] %s: %s entry %d at frame %llu (%d moves)\n",
-                                 grid ? "grid" : "list", end == End::A ? "A on" : "reached",
+                                 dj ? "djinn" : grid ? "grid" : "list", end == End::A ? "A on" : "reached",
                                  st.menu_target, static_cast<unsigned long long>(now), st.menu_steps);
                 GSR_PANEL_LOG("touch list A entry=%d moves=%d", st.menu_target, st.menu_steps);
                 st.menu_target = -1;
-            } else if (st.menu_steps >= v.count) {
+            } else if (st.menu_steps >= (dj ? v.cols + gsr::menu_lists::kDjinnAnyRow : v.count)) {
                 abandon = "too many moves";
             } else {
                 // Rows first (Up/Down), then cells along the row (Left/Right).
-                const bool across = st.menu_target / cols == v.cursor / cols;
+                // Djinn: columns (Left/Right) first, then rows (Up/Down).
+                const bool across = dj ? st.menu_target / 16 != v.cursor / 16
+                                       : st.menu_target / cols == v.cursor / cols;
                 const bool forward = st.menu_target > v.cursor;
                 const auto key = across ? (forward ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft)
                                         : (forward ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
                 gsr::panel_touch::press(key);
                 ++st.menu_steps;
                 std::fprintf(stderr, "[touch] %s: %s at frame %llu (entry %d -> %d)\n",
-                             grid ? "grid" : "list",
+                             dj ? "djinn" : grid ? "grid" : "list",
                              across ? (forward ? "Right" : "Left") : (forward ? "Down" : "Up"),
                              static_cast<unsigned long long>(now), v.cursor, st.menu_target);
             }
