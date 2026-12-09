@@ -7906,6 +7906,10 @@ gbarecomp::GpuOverlayLayer g_overlay_layer;
 // both the layer and the native pixels (the mirror is the console's own).
 // The START menu's Quality of Life window goes the same way while that menu
 // is on the bottom screen.
+bool tbs_pregame_save_list(gsr::save_files::ListView* out) {
+    *out = gsr::save_files::tbs::list_view();
+    return out->open;
+}
 bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height) {
     bool drawn = false;
     if (gsr::save_files::tbs::g_picker.open) {

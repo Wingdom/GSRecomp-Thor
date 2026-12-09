@@ -30,6 +30,19 @@ struct RedRows {
     std::uint8_t rows = 0;
 };
 
+// The file box as a tap on the bottom screen sees it (pregame_panel.h):
+// row n is console rows y0 + 16n .. y0 + 16n + 15, columns x0..x1 (end
+// excluded); the scrollbar's column is bar_x..bar_x1, the box's right
+// border. `row` is the
+// cursor's row as the picker holds it (r8) at its frame wait, `lit` the row
+// its highlight was last drawn on; `settled` once both agree and no redraw
+// is pending. Row n shows file base + n.
+struct ListView {
+    bool open = false, settled = false;
+    int x0 = 0, x1 = 0, y0 = 0, bar_x = 0, bar_x1 = 0;
+    int row = -1, lit = -1, base = 0;
+};
+
 // Autosave uses stored slot 9 and appears first. Manual saves use slots
 // 1-8. Convert the displayed row with stored_file(shown) before saving.
 constexpr int kAutosaveFile = kFiles - 1;

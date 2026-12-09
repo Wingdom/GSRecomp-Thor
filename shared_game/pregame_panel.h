@@ -108,6 +108,7 @@
 #include "name_entry.h"
 #include "new_game_flow.h"
 #include "panel_touch.h"
+#include "save_files.h"
 #include "runtime_bus_bridge.h"
 
 namespace gsr::pregame {
@@ -209,6 +210,10 @@ struct Game {
     // Is a shop open (its windows on screen, from its greeting to its
     // farewell)? Read from the game's RAM. Null: shops stay on the top.
     bool (*shop_open)(gba::GbaBus* bus, unsigned map) = nullptr;
+    // The save list's file box (save_files_picker.h list_view): its rows,
+    // the cursor's row and the window over the nine files. False while no
+    // file box is up. Null: no save-list taps.
+    bool (*save_list)(gsr::save_files::ListView* out) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -223,6 +228,13 @@ inline constexpr int kMenuAfterA = 30;
 // A walk to a tapped option that has not reached it in this many frames is
 // abandoned without an A (each step is 8 frames; the longest walk is 3).
 inline constexpr int kWalkFrames = 120;
+// The save list's walk: one file per Up/Down (the box steps through all nine
+// and scrolls at its edges, save_files_picker.h), so at most kFiles moves;
+// abandoned without its A after this many frames.
+inline constexpr int kListFrames = 200;
+// Console pixels added either side of the save box's scrollbar column for a
+// tap (about a quarter of a fingertip on the panel).
+inline constexpr int kListBarSlack = 4;
 
 // Name entry (name_entry.h). A cursor note older than this many frames is
 // not the routine's: it notes one every frame while it runs.
@@ -273,6 +285,12 @@ struct State {
     // time with the cursor re-read before each, then A. -1: no walk.
     int walk_target = -1, walk_steps = 0;
     std::uint64_t walk_since = 0;
+    // The save list's walk to a tapped file (0..8, as the box numbers them):
+    // Up/Down one file at a time, then A if a row was tapped (a tap on the
+    // scrollbar only scrolls). -1: no walk.
+    int list_target = -1, list_steps = 0;
+    bool list_a = false;
+    std::uint64_t list_since = 0;
     // Name entry's walks: the keys tapped, oldest first, each {column, row}
     // in the routine's numbers; the front one is being walked to.
     std::array<std::array<int, 2>, kNameQueue> name_keys{};
@@ -840,6 +858,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // they did the questions would win: they take the key handler.
     gsr::new_game::View flow_view;
     const NewGame* ng = g.new_game;
+    gsr::save_files::ListView save_list;
     const bool flow_open = ng != nullptr && ng->view != nullptr && ng->view(&flow_view);
     if (flow_open && st.screen == Screen::NameEntry) st.screen = Screen::None;
 
@@ -1020,6 +1039,58 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           cx, cy);
             gsr::panel_touch::drop_taps();
         }
+    } else if (st.screen == Screen::Menu && allowed && !st.menu_strip && g.save_list != nullptr &&
+               g.save_list(&save_list)) {
+        // A save list (Continue, Copy, Erase): a tap on a file's row walks
+        // the box's cursor to it with Up/Down and presses A (below), so the
+        // game decides what A does there (an empty file on Continue refuses
+        // it, as for a button). A tap on the scrollbar's upper or lower half
+        // moves to the file just above or below the box, which scrolls it,
+        // and presses nothing. Only once the panel shows the whole picture,
+        // the picker's cursor and highlight agree, and not just after an A.
+        // Everything else -- the file's details, the title tab -- is
+        // dropped, and so is every tap during a walk.
+        const auto& geo = gsr::map_panel::mirror_geometry();
+        const bool ready = st.list_target < 0 && st.walk_target < 0 && geo.valid &&
+                           geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW &&
+                           geo.crop_h == kH && save_list.settled && gsr::panel_touch::idle() &&
+                           !(st.a_seen && ppu->frame_count() - st.last_a_frame <=
+                                              std::uint64_t(kMenuAfterA));
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            int cx = -1, cy = -1, file = -1;
+            bool scroll = false;
+            const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            const int rows_y1 = save_list.y0 + 16 * gsr::save_files::kRows;
+            // The scrollbar is 3 px wide: its column takes a fingertip's
+            // slack either side (kListBarSlack), the rows the rest.
+            if (ready && on && cx >= save_list.x0 && cx < save_list.bar_x1 + kListBarSlack &&
+                cy >= save_list.y0 && cy < rows_y1) {
+                if (cx >= save_list.bar_x - kListBarSlack) {
+                    scroll = true;
+                    file = cy < (save_list.y0 + rows_y1) / 2 ? save_list.base - 1
+                                                             : save_list.base + gsr::save_files::kRows;
+                    if (file < 0 || file >= gsr::save_files::kFiles) file = -1;
+                } else {
+                    file = save_list.base + (cy - save_list.y0) / 16;
+                }
+            }
+            std::fprintf(stderr, "[touch] save list: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "-> %s%d (row %d, window %d)\n", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(ppu->frame_count()),
+                         !ready ? "dropped, not ready " : file < 0 ? "dropped, no file " :
+                         scroll ? "scroll to file " : "file ", file, save_list.row, save_list.base);
+            GSR_PANEL_LOG("touch save list tap panel=%d,%d console=%d,%d ready=%d file=%d scroll=%d row=%d base=%d",
+                          tap.x, tap.y, cx, cy, int(ready), file, int(scroll), save_list.row,
+                          save_list.base);
+            if (file >= 0) {
+                st.list_target = file;
+                st.list_a = !scroll;
+                st.list_steps = 0;
+                st.list_since = ppu->frame_count();
+            }
+        }
+        gsr::panel_touch::drop_taps();
     } else if (st.screen == Screen::Menu && allowed && st.walk_target < 0) {
         // The title menu: a tap on an option walks the game's cursor to it
         // with Left/Right and presses A (below). Only on the main menu (the
@@ -1105,6 +1176,49 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                          st.walk_target, static_cast<unsigned long long>(now), abandon);
             GSR_PANEL_LOG("touch menu walk abandoned option=%d: %s", st.walk_target, abandon);
             st.walk_target = -1;
+        }
+    }
+
+    // The save list's walk, closed loop like the title menu's: before each
+    // press the box's cursor is re-read (row + window = the file it is on),
+    // and the next press is chosen from it, so a press the game ignored is
+    // made again. Up/Down never wrap here: the target is always within the
+    // nine. A only on a tapped row. Abandoned, with no A, if the box goes.
+    if (st.list_target >= 0) {
+        gsr::panel_touch::drop_taps();
+        gsr::save_files::ListView v;
+        const std::uint64_t now = ppu->frame_count();
+        const char* abandon = nullptr;
+        if (st.screen != Screen::Menu || !allowed || g.save_list == nullptr || !g.save_list(&v))
+            abandon = "the save list went away";
+        else if (now - st.list_since > std::uint64_t(kListFrames))
+            abandon = "timed out";
+        else if (gsr::panel_touch::idle() && v.settled) {
+            const int at = v.base + v.row;
+            if (at == st.list_target) {
+                if (st.list_a) gsr::panel_touch::press(gsr::panel_touch::kA);
+                std::fprintf(stderr, "[touch] save list: %s file %d at frame %llu (%d moves)\n",
+                             st.list_a ? "A on" : "scrolled to", st.list_target,
+                             static_cast<unsigned long long>(now), st.list_steps);
+                GSR_PANEL_LOG("touch save list %s file=%d moves=%d", st.list_a ? "A" : "scroll",
+                              st.list_target, st.list_steps);
+                st.list_target = -1;
+            } else if (st.list_steps >= gsr::save_files::kFiles) {
+                abandon = "too many moves";
+            } else {
+                const bool down = st.list_target > at;
+                gsr::panel_touch::press(down ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
+                ++st.list_steps;
+                std::fprintf(stderr, "[touch] save list: %s at frame %llu (file %d -> %d)\n",
+                             down ? "Down" : "Up", static_cast<unsigned long long>(now), at,
+                             st.list_target);
+            }
+        }
+        if (abandon != nullptr) {
+            std::fprintf(stderr, "[touch] save list: walk to file %d abandoned at frame %llu: %s\n",
+                         st.list_target, static_cast<unsigned long long>(now), abandon);
+            GSR_PANEL_LOG("touch save list walk abandoned file=%d: %s", st.list_target, abandon);
+            st.list_target = -1;
         }
     }
 
