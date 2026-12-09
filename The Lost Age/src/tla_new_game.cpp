@@ -103,6 +103,7 @@
 #include "../../shared_game/save_editor.h"
 #include "../../shared_game/name_scroll.h"
 #include "../../shared_game/name_entry.h"
+#include "../../shared_game/menu_lists.h"
 #include "../../shared_game/new_game_flow.h"
 #include "../../shared_game/party_window_fade.h"
 #include "tla_treasure_randomizer.h"
@@ -1014,6 +1015,32 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         // The naming routine's frame call: its keyboard cursor, for the
         // bottom screen (shared_game/name_entry.h).
         if (lr == TLA_ROM(0x0804476Au)) gsr::name_entry::note(g_cpu.R[7], g_cpu.R[8], g_cpu.R[10]);
+        // The menus' lists: their cursors, for the bottom screen's taps
+        // (shared_game/menu_lists.h; return addresses after each list
+        // routine's frame call, measured).
+        {
+            using gsr::menu_lists::ListSite;
+            using gsr::menu_lists::GridSite;
+            using gsr::menu_lists::kHeads;
+            using gsr::menu_lists::kItemCommands;
+            using gsr::menu_lists::kShopRow;
+            using gsr::menu_lists::kSettings;
+            using gsr::menu_lists::Slot;
+            static const GridSite kGrids[] = {
+                {TLA_ROM(0x080FA726u), Slot{-1, 0x14}, Slot{-1, 0x10}, 0, kHeads},   // Whose item?
+                {TLA_ROM(0x080FD174u), Slot{-1, 0x14}, Slot{-1, 0x10}, 0, kHeads},   // Whose Psynergy?
+                {TLA_ROM(0x080FEA16u), Slot{-1, 0x04}, Slot{8, 0}, 0, kHeads},       // Status: whose?
+                {TLA_ROM(0x080FB2EAu), Slot{8, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
+                {TLA_ROM(0x08108D2Au), Slot{-1, 0x24}, Slot{8, 0}, 0, kShopRow},  // a shop's wares
+                {TLA_ROM(0x080403C4u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
+            };
+            static const ListSite kLists[] = {
+                {TLA_ROM(0x080FC886u), Slot{8, 0}, 0x38, 0x30},           // Which item?
+                {TLA_ROM(0x080FDCECu), Slot{-1, 0x08}, 0x48, 0x40},       // Which Psynergy?
+                {TLA_ROM(0x080FFDC0u), Slot{6, 0}, 0x24, 0x1C},           // Status: Psynergy
+            };
+            gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists);
+        }
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
         gsr::name_scroll::frame(scroll_game());

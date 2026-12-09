@@ -41,6 +41,7 @@ bool tbs_pregame_paint_overlays(std::uint8_t* rgb, int width, int height);
 // The file box as a tap sees it (pregame_panel.h's save-list taps), also in
 // runner_main.cpp.
 bool tbs_pregame_save_list(gsr::save_files::ListView* out);
+bool tbs_pregame_qol_list(int* cursor, int* count, int* first);
 // New Game's questions on the bottom screen, from runner_cheats.cpp.
 bool tbs_new_game_view(gsr::new_game::View* out);
 void tbs_new_game_paint_bottom(std::uint8_t* rgb, int width, int height);
@@ -264,7 +265,7 @@ inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
                                          &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
                                          &tbs_pregame_shop_open, &tbs_pregame_save_list,
-                                         &tbs_pregame_pause_cursor};
+                                         &tbs_pregame_pause_cursor, &tbs_pregame_qol_list};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;

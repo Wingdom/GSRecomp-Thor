@@ -105,6 +105,7 @@
 #include "gba_ppu.h"
 #include "game_options.h"
 #include "map_panel.h"
+#include "menu_lists.h"
 #include "name_entry.h"
 #include "new_game_flow.h"
 #include "panel_touch.h"
@@ -217,6 +218,9 @@ struct Game {
     // The Pause menu's cursor (0 Save, 1 Quality of Life, 2 settings) while
     // it is open, from the game's RAM; -1 otherwise. Null: no Pause taps.
     int (*pause_cursor)(gba::GbaBus* bus) = nullptr;
+    // The Quality of Life menu (quality_of_life_menu.h) while it shows: its
+    // cursor, row count and first row shown. Null: no taps there.
+    bool (*qol_list)(int* cursor, int* count, int* first) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -231,6 +235,9 @@ inline constexpr int kMenuAfterA = 30;
 // A walk to a tapped option that has not reached it in this many frames is
 // abandoned without an A (each step is 8 frames; the longest walk is 3).
 inline constexpr int kWalkFrames = 120;
+// A list whose routine has made no frame call for this long is gone
+// (a move's redraw takes a few frames).
+inline constexpr std::uint64_t kListGone = 30;
 // The save list's walk: one file per Up/Down (the box steps through all nine
 // and scrolls at its edges, save_files_picker.h), so at most kFiles moves;
 // abandoned without its A after this many frames.
@@ -299,6 +306,13 @@ struct State {
     bool list_a = false;
     Screen list_screen = Screen::None;
     std::uint64_t list_since = 0;
+    // A walk in a menu's list (menu_lists.h): the entry tapped, on which
+    // list (its routine's return address) and page.
+    int menu_target = -1, menu_steps = 0, menu_first = 0;
+    std::uint32_t menu_site = 0;
+    gsr::menu_lists::End menu_end = gsr::menu_lists::End::A;
+    Screen menu_screen = Screen::None;
+    std::uint64_t menu_since = 0;
     // Name entry's walks: the keys tapped, oldest first, each {column, row}
     // in the routine's numbers; the front one is being walked to.
     std::array<std::array<int, 2>, kNameQueue> name_keys{};
@@ -883,6 +897,29 @@ inline std::uint32_t fnv(const std::uint8_t* p, std::size_t n, std::uint32_t h) 
     return h;
 }
 
+// The list the bottom screen's taps would act on (menu_lists.h): the
+// Quality of Life menu while it shows, else the game's list whose routine
+// made a frame call at most `age` frames ago.
+inline constexpr std::uint32_t kQolSite = 1u;
+inline bool current_list(const Game& g, const gba::GbaBus* bus, std::uint64_t now,
+                         gsr::menu_lists::View* out, std::uint64_t age = 2) {
+    int cursor = 0, count = 0, first = 0;
+    if (g.qol_list != nullptr && g.qol_list(&cursor, &count, &first)) {
+        if (count <= 0 || cursor < first || cursor >= count) return false;
+        gsr::menu_lists::View v;
+        v.kind = gsr::menu_lists::Kind::Grid;
+        v.cursor = cursor;
+        v.count = count;
+        v.first = first;
+        v.row = cursor - first;
+        v.site = kQolSite;
+        v.layout = gsr::menu_lists::kQolRows;
+        *out = v;
+        return true;
+    }
+    return gsr::menu_lists::view(bus, now, out, age);
+}
+
 // Once per presented frame, from each game's publish_from_bus(), BEFORE
 // anything in it can return early. Returns the pre-game view to show, or null
 // when there is nothing mirrored this frame.
@@ -930,6 +967,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     gsr::new_game::View flow_view;
     const NewGame* ng = g.new_game;
     gsr::save_files::ListView save_list;
+    gsr::menu_lists::View list_view;
     const bool flow_open = ng != nullptr && ng->view != nullptr && ng->view(&flow_view);
     if (flow_open && st.screen == Screen::NameEntry) st.screen = Screen::None;
 
@@ -1167,7 +1205,71 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             }
         }
         gsr::panel_touch::drop_taps();
-    } else if (allowed && st.walk_target < 0 &&
+    } else if (allowed && (st.screen == Screen::FieldMenu || st.screen == Screen::Shop) &&
+               current_list(g, bus, ppu->frame_count(), &list_view)) {
+        // A list inside the menus (menu_lists.h): the party heads of "Whose
+        // item?" and the like, and the paged lists of items and Psynergy. A
+        // tap on an entry walks the game's cursor to it (Left/Right among
+        // heads, Up/Down among rows; below) and presses A, so the game
+        // decides what A does there. A tap on the ground is B, as on the
+        // icon menus. Only once the panel shows the whole picture, the
+        // game's hand is up, and not just after an A or a B.
+        const auto& geo = gsr::map_panel::mirror_geometry();
+        const std::uint64_t now = ppu->frame_count();
+        const bool shown = geo.valid && geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW &&
+                           geo.crop_h == kH;
+        int hx = 0, hy = 0;
+        const bool hand = gsr::menu_lists::hand(oam, &hx, &hy);
+        const bool settled =
+            shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
+            !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
+            !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
+            (hand || list_view.kind != gsr::menu_lists::Kind::List);
+        gsr::panel_touch::Tap tap;
+        if (gsr::panel_touch::take_tap(&tap)) {
+            int cx = -1, cy = -1;
+            const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
+            const int entry = settled && on ? gsr::menu_lists::hit(list_view, hx, hy, cx, cy) : -1;
+            // Quality of Life shows six rows at a time: a tap on its title
+            // line is L (six up), on its help line R (six down), as its own
+            // buttons page it.
+            namespace ml = gsr::menu_lists;
+            const bool qol = list_view.site == kQolSite;
+            const unsigned scroll =
+                entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
+                        cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
+                : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
+                : cy >= ml::kQolHelpY0 && cy < ml::kQolHelpY0 + 12 ? gsr::panel_touch::kR : 0u;
+            const bool back = entry < 0 && scroll == 0u && settled && on && ground_around(cx, cy);
+            const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
+            std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "-> %s%d (cursor %d of %d)\n", pick ? "grid" : "list", tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(now),
+                         back ? "B " : scroll == gsr::panel_touch::kL ? "L " :
+                         scroll == gsr::panel_touch::kR ? "R " : !settled ? "dropped, not ready " :
+                         entry < 0 ? "dropped, no entry " : "entry ", entry, list_view.cursor,
+                         list_view.count);
+            GSR_PANEL_LOG("touch %s tap panel=%d,%d console=%d,%d ready=%d entry=%d back=%d cursor=%d n=%d",
+                          pick ? "grid" : "list", tap.x, tap.y, cx, cy, int(settled), entry,
+                          int(back), list_view.cursor, list_view.count);
+            if (entry >= 0) {
+                st.menu_target = entry;
+                st.menu_steps = 0;
+                st.menu_first = list_view.first;
+                st.menu_end = list_view.kind == gsr::menu_lists::Kind::Grid
+                                  ? gsr::menu_lists::end_for(list_view.layout, cx)
+                                  : gsr::menu_lists::End::A;
+                st.menu_site = list_view.site;
+                st.menu_screen = st.screen;
+                st.menu_since = now;
+            } else if (scroll != 0u) {
+                gsr::panel_touch::press(scroll);
+            } else if (back) {
+                gsr::panel_touch::press(gsr::panel_touch::kB);
+            }
+        }
+        gsr::panel_touch::drop_taps();
+    } else if (allowed && st.walk_target < 0 && st.menu_target < 0 &&
                (st.screen == Screen::Menu || st.screen == Screen::FieldMenu ||
                 st.screen == Screen::Shop)) {
         // The game's generic menu (read_menu): the title menu, its Yes/No
@@ -1325,6 +1427,68 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                          st.list_target, static_cast<unsigned long long>(now), abandon);
             GSR_PANEL_LOG("touch save list walk abandoned file=%d: %s", st.list_target, abandon);
             st.list_target = -1;
+        }
+    }
+
+    // A list's walk, closed loop like the others: before each press the
+    // list's cursor is re-read from its routine's last frame call, and the
+    // next press chosen from it. Left/Right among heads, Up/Down among rows,
+    // never across a wrap: the entry tapped is on the row or page shown. A
+    // only on the entry. Abandoned, with no A, if the list goes, its page
+    // turns, or after more moves than it has entries.
+    if (st.menu_target >= 0) {
+        gsr::panel_touch::drop_taps();
+        gsr::menu_lists::View v;
+        const std::uint64_t now = ppu->frame_count();
+        const char* abandon = nullptr;
+        if (st.screen != st.menu_screen || !allowed ||
+            !current_list(g, bus, now, &v, kListGone) || v.site != st.menu_site)
+            abandon = "the list went away";
+        else if (now - st.menu_since > std::uint64_t(kWalkFrames))
+            abandon = "timed out";
+        else if (v.first != st.menu_first)
+            abandon = "the list scrolled";
+        else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
+            const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
+            const int cols = grid ? v.layout.cols : 1;
+            if (v.cursor == st.menu_target) {
+                // On the entry: A, or Left/Right on its value, or nothing.
+                using gsr::menu_lists::End;
+                const End end = st.menu_end;
+                if (end == End::A) gsr::panel_touch::press(gsr::panel_touch::kA);
+                if (end == End::Left) gsr::panel_touch::press(gsr::panel_touch::kLeft);
+                if (end == End::Right) gsr::panel_touch::press(gsr::panel_touch::kRight);
+                if (end == End::Left || end == End::Right)
+                    std::fprintf(stderr, "[touch] %s: %s at frame %llu (value of entry %d, %d moves)\n",
+                                 grid ? "grid" : "list", end == End::Left ? "Left" : "Right",
+                                 static_cast<unsigned long long>(now), st.menu_target, st.menu_steps);
+                else
+                    std::fprintf(stderr, "[touch] %s: %s entry %d at frame %llu (%d moves)\n",
+                                 grid ? "grid" : "list", end == End::A ? "A on" : "reached",
+                                 st.menu_target, static_cast<unsigned long long>(now), st.menu_steps);
+                GSR_PANEL_LOG("touch list A entry=%d moves=%d", st.menu_target, st.menu_steps);
+                st.menu_target = -1;
+            } else if (st.menu_steps >= v.count) {
+                abandon = "too many moves";
+            } else {
+                // Rows first (Up/Down), then cells along the row (Left/Right).
+                const bool across = st.menu_target / cols == v.cursor / cols;
+                const bool forward = st.menu_target > v.cursor;
+                const auto key = across ? (forward ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft)
+                                        : (forward ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
+                gsr::panel_touch::press(key);
+                ++st.menu_steps;
+                std::fprintf(stderr, "[touch] %s: %s at frame %llu (entry %d -> %d)\n",
+                             grid ? "grid" : "list",
+                             across ? (forward ? "Right" : "Left") : (forward ? "Down" : "Up"),
+                             static_cast<unsigned long long>(now), v.cursor, st.menu_target);
+            }
+        }
+        if (abandon != nullptr) {
+            std::fprintf(stderr, "[touch] list: walk to entry %d abandoned at frame %llu: %s\n",
+                         st.menu_target, static_cast<unsigned long long>(now), abandon);
+            GSR_PANEL_LOG("touch list walk abandoned entry=%d: %s", st.menu_target, abandon);
+            st.menu_target = -1;
         }
     }
 

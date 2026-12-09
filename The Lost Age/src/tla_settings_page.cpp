@@ -61,6 +61,16 @@ int settings_literal(uint32_t pc, uint32_t original, uint32_t* out_value) {
 
 }  // namespace
 
+// The Quality of Life menu for the bottom screen's taps (pregame_panel.h).
+bool tla_qol_list(int* cursor, int* count, int* first) {
+    const auto& m = gsr::qol::menu;
+    if (!m.showing) return false;
+    *cursor = m.cursor;
+    *count = static_cast<int>(m.rows.size());
+    *first = m.first;
+    return true;
+}
+
 bool tla_settings_page_overlay_visible() {
     return gsr::qol::menu.showing;
 }
