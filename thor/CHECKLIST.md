@@ -4,8 +4,8 @@ Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Touch
-- [ ] **Tap a save on the save list** (Continue / Copy / Erase) — taps are dropped there today
-- [ ] **Touch the in-game menu**, by synthesised button presses
+- [ ] **Touch the lists inside the menus** — character pick, Item grid, Psynergy, Djinn, Status, settings, shop buy/sell lists; each needs its cursor in RAM (`thor/notes/2026-12-09-menu-touch.md` §5)
+- [ ] **Touch in battle** — command row (BG1), pickers, targets; cursors not yet found
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch

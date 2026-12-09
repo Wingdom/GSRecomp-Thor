@@ -480,8 +480,16 @@ panels cannot.
       rule, fractionally: TBS menu ×5.63, TLA menu ×4.29 (its menu spans
       216 of 240 px), lists and questions ×4.15 / ×4.83. Taps map back
       through the same edges. `thor/notes/2026-12-04-pregame-fit.md`.
-- [ ] **Touch the panel to drive the real menu**, by synthesising button
-      presses rather than writing RAM — slower but far safer.
+- [x] **Tap a save on the save list, and the icon menus in play**
+      (2026-12-09). Save lists (Continue, Copy, Erase, Pause > Save): a row
+      walks the file box's cursor (the picker's r8) with Up/Down, then A; the
+      scrollbar scrolls. Main menu, Pause, shop menu, Yes/No: an icon walks
+      the cursor (generic menu ctx; Pause's own byte) there, then A; empty
+      ground in play is B. Tap = buttons, byte-identical memory, every case
+      in both games. `thor/notes/2026-12-09-menu-touch.md`.
+- [ ] **Touch the lists inside the menus, and battle**, by synthesised
+      button presses rather than writing RAM — slower but far safer. The
+      cursors still to find are listed in the 12-09 note §5.
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn
