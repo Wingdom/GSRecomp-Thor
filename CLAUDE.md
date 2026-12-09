@@ -111,3 +111,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-08 · On the Thor, R keeps the field on top (Android latch was blank; the keep now renders it); Message from Jim removed; panel retry logs once per process; `2026-12-08-map-hold-device.md`.
 - 2026-12-09 · Tap a save (Continue/Copy/Erase/Save) and the icon menus (main, Pause, shop, Yes/No; ground = B), both games, tap = buttons; `2026-12-09-menu-touch.md`.
 - 2026-12-09 · Touch the lists in the menus: picks, Item/Psynergy lists, item commands, shop wares, QoL, settings; both games, tap = buttons; `2026-12-09-list-touch.md`.
+- 2026-12-09 · Touch the Djinn screen: Djinni (A), heads, L/R lines, TBS Set/Give; both games, tap = buttons; `2026-12-09-djinn-touch.md`.

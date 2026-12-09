@@ -106,10 +106,14 @@ struct DjinnSite {
     std::uint16_t party_off = 0;
     Slot rows;
     std::uint16_t rows_off = 0;
-    // TBS: A on a Djinni first asks Set or Give, under the first two columns,
-    // at the same frame call; then the row slot holds no row, and these do.
+    // A on a Djinni asks what to do with it, one option per column, at the
+    // same frame call. TBS (Set, Give): the row slot then holds no row, and
+    // these hold the option and their count. TLA (Set, Trade, Give per
+    // member): the column is the option, and `mode` is nonzero.
     bool has_choice = false;
     Slot choice, choices;
+    bool has_mode = false;
+    Slot mode;
 };
 inline constexpr int kDjinnCols = 8;   // the most party members
 inline constexpr int kDjinnAnyRow = 15;  // an entry's row when only the column counts
@@ -130,7 +134,7 @@ struct Note {
     Layout layout;
     int cols = 0;                        // Djinn: party members, and each one's Djinn
     std::int8_t col_rows[kDjinnCols] = {};
-    bool choice = false;                 // Djinn: the Set / Give choice (cols = choices)
+    bool choice = false;                 // Djinn: the choice after A (cols = options)
 };
 
 inline Note& note() {
@@ -240,7 +244,11 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         n.cols = bus->read8(party + s.party_off);
         if (n.cols <= 0 || n.cols > kDjinnCols || col >= std::uint32_t(n.cols)) return;
         for (int c = 0; c < n.cols; ++c) n.col_rows[c] = std::int8_t(bus->read8(rows + s.rows_off + c));
-        if (row >= std::uint32_t(kDjinnAnyRow)) {
+        std::uint32_t mode = 0;
+        if (s.has_mode && read_slot(bus, r, s.mode, &mode) && mode != 0) {
+            n.choice = true;
+            row = kDjinnAnyRow;
+        } else if (row >= std::uint32_t(kDjinnAnyRow)) {
             std::uint32_t choice = 0, choices = 0;
             if (!s.has_choice || !read_slot(bus, r, s.choice, &choice) ||
                 !read_slot(bus, r, s.choices, &choices) || choices == 0 || choices > 4 ||
@@ -362,10 +370,12 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
     DjinnTap t;
     if (v.kind != Kind::Djinn) return t;
     if (v.choice) {
-        // Set / Give: the hand stays on the Djinni, so the columns count
-        // from x 8; a tap from the labels (y 44) down picks one, with A.
+        // The choice after A: TBS's hand stays on the Djinni, so the
+        // columns count from x 8 (four members at most shown); a tap on a
+        // column, head to help box, picks its option, with A.
         const int c = (cx - 8) / kDjinnColW;
-        if (cx >= 8 && c < v.cols && cy >= 44 && cy < kDjinnRowsY1) t.entry = c * 16 + kDjinnAnyRow;
+        if (cx >= 8 && c < v.cols && cy >= kDjinnHeadY0 && cy < kDjinnRowsY1)
+            t.entry = c * 16 + kDjinnAnyRow;
         return t;
     }
     if (cy >= kDjinnLineY0 && cy < kDjinnLineY1) {
@@ -380,7 +390,8 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
     const int col = v.cursor / 16, row = v.cursor % 16;
     const int shown = (hx + kDjinnColW / 2) / kDjinnColW;      // the hand's column on screen
     const int c = col + (cx - 8 + kDjinnColW) / kDjinnColW - 1 - shown;
-    if (cx < 8 || c < 0 || c >= v.cols) return t;
+    // A member with no Djinn: the cursor does not go there (TLA, measured).
+    if (cx < 8 || c < 0 || c >= v.cols || v.col_rows[c] <= 0) return t;
     if (cy < kDjinnRowsY0) {
         t.entry = c * 16 + kDjinnAnyRow;
         t.end = End::None;
