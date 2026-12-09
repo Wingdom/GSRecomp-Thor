@@ -57,6 +57,7 @@
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "../../shared_game/name_entry.h"
+#include "../../shared_game/menu_lists.h"
 #include "host_config_ui.h"
 #include "seamless_mode.h"
 #include "save_files_tbs.h"
@@ -2093,6 +2094,32 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         // bottom screen (shared_game/name_entry.h).
         if ((g_cpu.R[14] & ~1u) == GS_ROM(0x08020DCAu))
             gsr::name_entry::note(g_cpu.R[6], g_cpu.R[7], g_cpu.R[8]);
+        // The menus' lists: their cursors, for the bottom screen's taps
+        // (shared_game/menu_lists.h; return addresses after each list
+        // routine's frame call, measured).
+        {
+            using gsr::menu_lists::ListSite;
+            using gsr::menu_lists::GridSite;
+            using gsr::menu_lists::kHeads;
+            using gsr::menu_lists::kItemCommands;
+            using gsr::menu_lists::kShopRow;
+            using gsr::menu_lists::kSettings;
+            using gsr::menu_lists::Slot;
+            static const GridSite kGrids[] = {
+                {GS_ROM(0x080A3762u), Slot{8, 0}, Slot{-1, 0x18}, 0, kHeads},        // Whose item?
+                {GS_ROM(0x080A624Au), Slot{10, 0}, Slot{-1, 0x18}, 0, kHeads},       // Whose Psynergy?
+                {GS_ROM(0x080A7BC4u), Slot{10, 0}, Slot{11, 0}, 0, kHeads},          // Status: whose?
+                {GS_ROM(0x080A4350u), Slot{10, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
+                {GS_ROM(0x080B0C58u), Slot{7, 0}, Slot{9, 0}, 0, kShopRow},    // a shop's wares
+                {GS_ROM(0x0801D772u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
+            };
+            static const ListSite kLists[] = {
+                {GS_ROM(0x080A5962u), Slot{8, 0}, 0x38, 0x30},            // Which item?
+                {GS_ROM(0x080A6ED6u), Slot{-1, 0x08}, 0x44, 0x3C},        // Which Psynergy?
+                {GS_ROM(0x080A91E0u), Slot{6, 0}, 0x20, 0x18},            // Status: Psynergy
+            };
+            gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists);
+        }
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();
         gsr::random_psynergy::tbs::scroll_frame();
