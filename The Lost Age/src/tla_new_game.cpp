@@ -1040,10 +1040,11 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x080FFDC0u), Slot{6, 0}, 0x24, 0x1C},           // Status: Psynergy
             };
             // The Djinn screen: column fp, row sp+34, party [sp+50]+215, Djinn per
-            // column sl+A0 (thor/notes/2026-12-09-djinn-touch.md).
+            // column sl+A0; after A, sp+54 is 1 and the column is the option
+            // (thor/notes/2026-12-09-djinn-touch.md).
             static const gsr::menu_lists::DjinnSite kDjinn[] = {
                 {TLA_ROM(0x081025C6u), Slot{11, 0}, Slot{-1, 0x34}, Slot{-1, 0x50}, 0x215,
-                 Slot{10, 0}, 0xA0},
+                 Slot{10, 0}, 0xA0, false, Slot{}, Slot{}, true, Slot{-1, 0x54}},
             };
             gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn);
         }
