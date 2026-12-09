@@ -31,6 +31,8 @@
 bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
                           std::uint32_t width, std::uint32_t height);
 bool tla_settings_page_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
+// The file box as a tap sees it (tla_save_files.cpp).
+bool tla_save_files_list(gsr::save_files::ListView* out);
 
 // New Game's questions on the bottom screen (pregame_panel.h NewGame), from
 // tla_new_game.cpp: the View while open, its painter with the bottom
@@ -232,7 +234,7 @@ inline bool pregame_shop_open(gba::GbaBus* bus, unsigned map) {
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
                                          &pregame_field_menu_open, &pregame_battle_active,
-                                         &pregame_shop_open};
+                                         &pregame_shop_open, &tla_save_files_list};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;

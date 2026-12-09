@@ -79,6 +79,9 @@ struct Picker {
     std::uint32_t mode = 0, newest = 0, tiles = 0;
     bool usable = true;  // the highlighted file can be picked on this screen
     std::array<bool, kFiles> red{};  // Challenge Mode files
+    // The cursor's row (r8) at the last frame wait, and the row the per-move
+    // blit last highlighted: a tap's walk reads them (list_view).
+    int row = -1, lit = -1;
 };
 inline bool g_swallow_a = false;  // A held since it was refused
 inline Picker g_picker;
@@ -526,7 +529,9 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         const std::uint32_t row = workspace(g) + g.table + (g_cpu.R[8] % kRows) * kSummary;
         for (std::size_t i = 0; i < kSummary; ++i) e[i] = bus()->read8(row + i);
         g_picker.usable = eligible(g_picker.mode, e, shown);
+        g_picker.lit = static_cast<int>(g_cpu.R[8] % kRows);
     } else if (pc == g.wait && lr == pk + g.wait_return) {
+        g_picker.row = static_cast<int>(g_cpu.R[8] % kRows);
         if (g_picker.redraw_in > 0 && --g_picker.redraw_in == 0) draw_rows(g);
     } else if (pc == g.text) {
         // A row's line, or any other text: see AutosaveLine.
@@ -537,6 +542,28 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         g_picker = {};
         g_autosave_line = {};
     }
+}
+
+// The box for a tap (save_files.h ListView): the same rectangle red_rows
+// and the scrollbar are drawn in.
+inline ListView list_view(const Game& g) {
+    ListView v;
+    if (!g_picker.open || !g_picker.window || !extension(g)) return v;
+    gba::GbaBus* b = bus();
+    const int x = b->read16(g_picker.window + 0xC), y = b->read16(g_picker.window + 0xE);
+    const int w = b->read16(g_picker.window + 8), h = b->read16(g_picker.window + 0xA);
+    if (w < 3 || h < 3) return v;
+    v.open = true;
+    v.x0 = x * 8 + 4;
+    v.x1 = (x + w) * 8 - 4;
+    v.y0 = y * 8 + 4;
+    v.bar_x = (x + w - 1) * 8;
+    v.bar_x1 = (x + w) * 8;
+    v.row = g_picker.row;
+    v.lit = g_picker.lit;
+    v.base = base(g);
+    v.settled = v.row >= 0 && v.row == v.lit && g_picker.redraw_in == 0;
+    return v;
 }
 
 // Conditional-branch override for the file box's skip tests: never skip.

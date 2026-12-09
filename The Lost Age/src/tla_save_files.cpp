@@ -219,3 +219,8 @@ bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
 sf::RedRows tla_save_files_red_rows() { return sf::red_rows(game()); }
 
 bool tla_save_files_visible() { return sf::g_picker.open; }
+
+bool tla_save_files_list(sf::ListView* out) {
+    *out = sf::list_view(game());
+    return out->open;
+}

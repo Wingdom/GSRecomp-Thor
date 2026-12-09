@@ -40,6 +40,8 @@ bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
                           std::uint32_t width, std::uint32_t height);
 gsr::save_files::RedRows tla_save_files_red_rows();
 bool tla_save_files_visible();
+// The file box as a tap sees it (pregame_panel.h's save-list taps).
+bool tla_save_files_list(gsr::save_files::ListView* out);
 // "No autosaved data" on an empty Autosave row (save_files_picker.h).
 bool tla_save_files_text(std::uint32_t text_id, std::string& out);
 
