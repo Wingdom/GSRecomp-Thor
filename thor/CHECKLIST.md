@@ -6,6 +6,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 ## Touch
 - [ ] **Touch the lists inside the menus** — character pick, Item grid, Psynergy, Djinn, Status, settings, shop buy/sell lists; each needs its cursor in RAM (`thor/notes/2026-12-09-menu-touch.md` §5)
 - [ ] **Touch in battle** — command row (BG1), pickers, targets; cursors not yet found
+- [ ] **Touch B on full-screen screens** — Djinn, Quality of Life and the like show no ground to tap, so only a button backs out (`thor/notes/2026-12-09-menu-touch.md` §6)
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch
@@ -13,6 +14,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
 - [ ] **Romhack parity** — every new address for all 11 revisions; upstream's generator is not in the repo
+- [ ] **Pause cursor offsets on non-USA revisions** — field context +0x8A70 (TLA) / +0x6D30 (TBS) measured on USA only
 
 ## Known bugs, shippable
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
