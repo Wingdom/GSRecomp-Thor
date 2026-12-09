@@ -247,10 +247,24 @@ inline bool tbs_pregame_shop_open(gba::GbaBus* bus, unsigned map) {
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
     return word(work) != 0u && f[0x172u] == 0u && f[0x176u] == 0u;
 }
+// The Pause menu's cursor: a byte of the field context, +0x6D30 (The Lost
+// Age +0x8A70), 0..2 as Down moves it; read only while the Pause byte +0x176
+// is set (thor/notes/2026-12-09-menu-touch.md). German moves the slot.
+inline int tbs_pregame_pause_cursor(gba::GbaBus* bus) {
+    if (bus == nullptr) return -1;
+    static const std::uint32_t slot = gs::ram(0x03001EBCu);
+    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return -1;
+    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if (ctx < 0x02000000u || ctx + 0x6D31u > 0x02040000u) return -1;
+    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
+    return f[0x176u] == 1u ? int(f[0x6D30u]) : -1;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
                                          &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
-                                         &tbs_pregame_shop_open, &tbs_pregame_save_list};
+                                         &tbs_pregame_shop_open, &tbs_pregame_save_list,
+                                         &tbs_pregame_pause_cursor};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;

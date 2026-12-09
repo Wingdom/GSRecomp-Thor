@@ -214,6 +214,9 @@ struct Game {
     // the cursor's row and the window over the nine files. False while no
     // file box is up. Null: no save-list taps.
     bool (*save_list)(gsr::save_files::ListView* out) = nullptr;
+    // The Pause menu's cursor (0 Save, 1 Quality of Life, 2 settings) while
+    // it is open, from the game's RAM; -1 otherwise. Null: no Pause taps.
+    int (*pause_cursor)(gba::GbaBus* bus) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -285,11 +288,16 @@ struct State {
     // time with the cursor re-read before each, then A. -1: no walk.
     int walk_target = -1, walk_steps = 0;
     std::uint64_t walk_since = 0;
+    Screen walk_screen = Screen::None;    // the screen the walk was tapped on
+    bool walk_strip = false;              // ... and the title menu's strip then
+    std::uint64_t last_b_frame = 0;       // KEYINPUT's B last seen held
+    bool b_seen = false;
     // The save list's walk to a tapped file (0..8, as the box numbers them):
     // Up/Down one file at a time, then A if a row was tapped (a tap on the
     // scrollbar only scrolls). -1: no walk.
     int list_target = -1, list_steps = 0;
     bool list_a = false;
+    Screen list_screen = Screen::None;
     std::uint64_t list_since = 0;
     // Name entry's walks: the keys tapped, oldest first, each {column, row}
     // in the routine's numbers; the front one is being walked to.
@@ -643,83 +651,146 @@ inline Screen classify(const std::uint8_t* io, const std::uint8_t* oam, unsigned
     return st.latched ? Screen::Menu : Screen::None;
 }
 
-// The title menu as the game has it this frame: the cursor and the option
-// count from the menu context in RAM, and each option's icon from the
-// latched OAM. The menu draws exactly one icon per option, left to right in
-// option order, with the highlighted one an affine sprite at double size
-// (measured, both games). False unless RAM and screen agree on all of it:
-// the count is the number of icons, and the one highlighted icon is the
-// cursor's. That also rejects a context pointer left over from another menu.
+// The game's icon menus as it has them this frame. The generic menu: the
+// title menu and its Yes/No questions, and in play the main menu, a shop's
+// menu and the Yes/No questions (all measured: the same context slot, cursor
+// +0x8C and count +0x8E). The Pause menu is not the generic menu (its slot is
+// null then): its cursor is the game's own byte (Game::pause_cursor) and its
+// three icons stand in a column. The highlighted icon is an affine sprite at
+// double size, the others plain 32x32 (measured, both games).
+//
+// On the title menu's strip (in_play false) every sprite on screen must be
+// an icon, as it always has been there. Elsewhere the field's sprites, the
+// keeper's portrait and the questions' text sprites are on screen too, so
+// the icons are
+// the priority-0 32x32 sprites in line with the highlighted one. False unless
+// RAM and screen agree on all of it: the count is the number of icons, and
+// the one highlighted icon is the cursor's. That also rejects a context
+// pointer left over from another menu.
 struct MenuRow {
     int n = 0, cursor = -1;
+    bool column = false;                      // icons top to bottom (Pause)
     int x[kMaxOptions]{}, y[kMaxOptions]{};   // icon centres, console pixels
     int half = 16;                            // half the icons' spacing
 };
-inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, MenuRow* out) {
-    if (g.menu_context_slot == nullptr || bus == nullptr) return false;
-    const std::uint32_t slot = g.menu_context_slot();
-    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
-    // Straight from the arrays: no bus side effects.
-    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
-    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
-    if (ctx < 0x02000000u || ctx + kMenuCount + 2u > 0x02040000u) return false;
-    const std::uint8_t* ew = bus->ewram_ptr() + (ctx - 0x02000000u);
-    const int cursor = ew[kMenuCursor] | (ew[kMenuCursor + 1] << 8);
-    const int n = ew[kMenuCount] | (ew[kMenuCount + 1] << 8);
-    if (n < 1 || n > kMaxOptions || cursor >= n) return false;
+inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, MenuRow* out,
+                      bool in_play = false, bool pause = false) {
+    if (bus == nullptr) return false;
+    int cursor = -1, n = -1;   // n -1: as many as the icons (Pause)
+    bool column = false;
+    std::uint32_t ctx = 0;
+    if (g.menu_context_slot != nullptr) {
+        const std::uint32_t slot = g.menu_context_slot();
+        if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
+        // Straight from the arrays: no bus side effects.
+        const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+        ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    }
+    if (ctx >= 0x02000000u && ctx + kMenuCount + 2u <= 0x02040000u) {
+        const std::uint8_t* ew = bus->ewram_ptr() + (ctx - 0x02000000u);
+        cursor = ew[kMenuCursor] | (ew[kMenuCursor + 1] << 8);
+        n = ew[kMenuCount] | (ew[kMenuCount + 1] << 8);
+        if (n < 1 || n > kMaxOptions || cursor >= n) return false;
+    } else if (pause && ctx == 0u && g.pause_cursor != nullptr) {
+        cursor = g.pause_cursor(bus);
+        if (cursor < 0 || cursor >= kMaxOptions) return false;
+        column = true;
+    } else {
+        return false;
+    }
 
     static constexpr int kWH[3][4][2] = {
         {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
         {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
         {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     struct Icon { int x, y; bool lit; };
-    Icon icon[kMaxOptions];
-    int k = 0;
+    std::array<Icon, 128> seen{};
+    int k = 0, lit_at = -1;
     for (int i = 0; i < 128; ++i) {
         const std::uint8_t* e = oam + i * 8;
-        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8);
+        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
         if (!(a0 & 0x100u) && (a0 & 0x200u)) continue;       // disabled
         const unsigned shape = (a0 >> 14) & 3u;
         if (shape == 3u) continue;
         const int y = int(a0 & 0xFFu), x = int(a1 & 0x1FFu);
         if (y >= kH || x >= kW) continue;                     // parked
         const bool twice = (a0 & 0x300u) == 0x300u;           // affine, double size
-        const int w = kWH[shape][(a1 >> 14) & 3u][0] * (twice ? 2 : 1);
-        const int h = kWH[shape][(a1 >> 14) & 3u][1] * (twice ? 2 : 1);
-        if (k == n) return false;                             // more sprites than options
-        icon[k++] = Icon{x + w / 2, y + h / 2, (a0 & 0x100u) != 0u};
+        const int w0 = kWH[shape][(a1 >> 14) & 3u][0], h0 = kWH[shape][(a1 >> 14) & 3u][1];
+        if (in_play && (((a2 >> 10) & 3u) != 0u || w0 != 32 || h0 != 32)) continue;
+        const int w = w0 * (twice ? 2 : 1), h = h0 * (twice ? 2 : 1);
+        const bool lit = (a0 & 0x100u) != 0u;
+        if (lit) {
+            if (lit_at >= 0) return false;                    // two highlights
+            lit_at = k;
+        }
+        seen[std::size_t(k++)] = Icon{x + w / 2, y + h / 2, lit};
     }
-    if (k != n) return false;
-    std::sort(icon, icon + n, [](const Icon& a, const Icon& b) { return a.x < b.x; });
+    if (lit_at < 0) return false;
+    Icon icon[kMaxOptions];
+    int m = 0;
+    const Icon lit_icon = seen[std::size_t(lit_at)];
+    for (int i = 0; i < k; ++i) {
+        // In play, only the icons in line with the highlighted one (8 px:
+        // the highlight bobs a pixel or two about its row).
+        if (in_play && std::abs(column ? seen[std::size_t(i)].x - lit_icon.x
+                                       : seen[std::size_t(i)].y - lit_icon.y) > 8)
+            continue;
+        if (m == kMaxOptions) return false;
+        icon[m++] = seen[std::size_t(i)];
+    }
+    if (!in_play && m != k) return false;
+    if (n < 0) n = m;
+    if (m != n || (in_play && n < 2)) return false;
+    std::sort(icon, icon + n, [&](const Icon& a, const Icon& b) {
+        return column ? a.y < b.y : a.x < b.x;
+    });
     int lit = -1;
     for (int i = 0; i < n; ++i)
-        if (icon[i].lit) {
-            if (lit >= 0) return false;
-            lit = i;
-        }
+        if (icon[i].lit) lit = i;
     if (lit != cursor) return false;
     MenuRow r;
     r.n = n;
     r.cursor = cursor;
+    r.column = column;
     for (int i = 0; i < n; ++i) {
         r.x[i] = icon[i].x;
         r.y[i] = icon[i].y;
-        if (i > 0) r.half = std::min(r.half, (icon[i].x - icon[i - 1].x) / 2);
+        if (i > 0)
+            r.half = std::min(r.half, column ? (icon[i].y - icon[i - 1].y) / 2
+                                             : (icon[i].x - icon[i - 1].x) / 2);
     }
     if (r.half < 4) return false;
     *out = r;
     return true;
 }
 
-// The option under console pixel (cx, cy): its icon's column, split halfway
-// to each neighbour, and 20 rows either side of the icon's centre (the
-// highlighted icon is drawn larger and bobs). -1 between or beside them,
-// which includes the label box.
+// The option under console pixel (cx, cy): its icon's column (a row, for a
+// menu standing in a column), split halfway to each neighbour, and 20 px
+// either side of the icon's centre across (the highlighted icon is drawn
+// larger and bobs). -1 between or beside them, which includes the label box.
 inline int hit_option(const MenuRow& r, int cx, int cy) {
-    for (int i = 0; i < r.n; ++i)
-        if (cx >= r.x[i] - r.half && cx < r.x[i] + r.half && std::abs(cy - r.y[i]) <= 20)
-            return i;
+    for (int i = 0; i < r.n; ++i) {
+        const int along = r.column ? cy - r.y[i] : cx - r.x[i];
+        const int across = r.column ? cx - r.x[i] : cy - r.y[i];
+        if (along >= -r.half && along < r.half && std::abs(across) <= 20) return i;
+    }
     return -1;
+}
+
+// Is the bottom screen's picture empty ground all round console pixel
+// (cx, cy) -- no window, icon or text within kGroundSlack pixels? That is a
+// tap outside every window. Read from the mirror the panel was last given.
+inline constexpr int kGroundSlack = 4;
+inline bool ground_around(int cx, int cy) {
+    const State& st = state();
+    for (int y = std::max(0, cy - kGroundSlack); y <= std::min(kH - 1, cy + kGroundSlack); ++y)
+        for (int x = std::max(0, cx - kGroundSlack); x <= std::min(kW - 1, cx + kGroundSlack); ++x) {
+            const std::uint8_t* p = st.mirror.data() + (std::size_t(y) * kW + x) * 3u;
+            if (p[0] != gsr::map_panel::kPreGroundR || p[1] != gsr::map_panel::kPreGroundG ||
+                p[2] != gsr::map_panel::kPreGroundB)
+                return false;
+        }
+    return true;
 }
 
 // Name entry. Is the hand sprite where the cursor says? RAM and screen must
@@ -872,6 +943,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if ((bus->io().raw()[0x130] & 0x01u) == 0u) {
         st.last_a_frame = ppu->frame_count();
         st.a_seen = true;
+    }
+    if ((bus->io().raw()[0x130] & 0x02u) == 0u) {
+        st.last_b_frame = ppu->frame_count();
+        st.b_seen = true;
     }
     // The intro, as a state. The title ends it; the title giving way with no
     // START in the last second means the attract loop (measured: the PRESS
@@ -1039,9 +1114,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           cx, cy);
             gsr::panel_touch::drop_taps();
         }
-    } else if (st.screen == Screen::Menu && allowed && !st.menu_strip && g.save_list != nullptr &&
-               g.save_list(&save_list)) {
-        // A save list (Continue, Copy, Erase): a tap on a file's row walks
+    } else if (allowed && ((st.screen == Screen::Menu && !st.menu_strip) || st.screen == Screen::FieldMenu) &&
+               g.save_list != nullptr && g.save_list(&save_list)) {
+        // A save list (Continue, Copy, Erase; Save in the Pause menu): a tap on a file's row walks
         // the box's cursor to it with Up/Down and presses A (below), so the
         // game decides what A does there (an empty file on Continue refuses
         // it, as for a button). A tap on the scrollbar's upper or lower half
@@ -1084,6 +1159,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           tap.x, tap.y, cx, cy, int(ready), file, int(scroll), save_list.row,
                           save_list.base);
             if (file >= 0) {
+                st.list_screen = st.screen;
                 st.list_target = file;
                 st.list_a = !scroll;
                 st.list_steps = 0;
@@ -1091,38 +1167,57 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             }
         }
         gsr::panel_touch::drop_taps();
-    } else if (st.screen == Screen::Menu && allowed && st.walk_target < 0) {
-        // The title menu: a tap on an option walks the game's cursor to it
-        // with Left/Right and presses A (below). Only on the main menu (the
-        // strip; the save lists and dialogs are the whole picture), once its
-        // box has settled and the panel shows that box, when RAM and the
-        // screen agree on the menu, and not just after an A. Otherwise the
-        // tap is dropped, like every tap on a screen with no action.
+    } else if (allowed && st.walk_target < 0 &&
+               (st.screen == Screen::Menu || st.screen == Screen::FieldMenu ||
+                st.screen == Screen::Shop)) {
+        // The game's generic menu (read_menu): the title menu, its Yes/No
+        // questions, the main menu and the Pause menu in play, a shop's
+        // menu. A tap on an option walks the game's cursor to it with
+        // Left/Right and presses A (below). Only once the panel shows the
+        // picture the tap is mapped into -- the title menu's settled strip,
+        // or the whole screen -- when RAM and the screen agree on the menu,
+        // and not just after an A or a B.
+        // In play (the menus and shops), a tap on the panel's empty ground,
+        // outside every window, is B: what backs out of the screen shown.
+        // Anything else is dropped, like every tap on a screen with no action.
         const auto& geo = gsr::map_panel::mirror_geometry();
+        const bool strip = st.screen == Screen::Menu && st.menu_strip;
+        const bool shown =
+            geo.valid &&
+            (strip ? st.strip_x1 > st.strip_x0 && geo.crop_x == st.strip_x0 &&
+                         geo.crop_y == st.strip_y0 && geo.crop_w == st.strip_x1 - st.strip_x0 &&
+                         geo.crop_h == st.strip_y1 - st.strip_y0
+                   : geo.crop_x == 0 && geo.crop_y == 0 && geo.crop_w == kW && geo.crop_h == kH);
+        const std::uint64_t now = ppu->frame_count();
+        const bool settled =
+            shown && gsr::panel_touch::idle() &&
+            !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
+            !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA));
         MenuRow row;
-        const bool ready =
-            st.menu_strip && st.strip_x1 > st.strip_x0 && geo.valid &&
-            geo.crop_x == st.strip_x0 && geo.crop_y == st.strip_y0 &&
-            geo.crop_w == st.strip_x1 - st.strip_x0 && geo.crop_h == st.strip_y1 - st.strip_y0 &&
-            gsr::panel_touch::idle() &&
-            !(st.a_seen && ppu->frame_count() - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
-            read_menu(g, bus, oam, &row);
+        const bool ready = settled && read_menu(g, bus, oam, &row, !strip, st.screen == Screen::FieldMenu);
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
             const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
             const int option = ready && on ? hit_option(row, cx, cy) : -1;
-            std::fprintf(stderr, "[touch] menu: tap at panel %d,%d (console %d,%d) at frame %llu "
-                         "-> %s%d (cursor %d of %d)\n", tap.x, tap.y, cx, cy,
-                         static_cast<unsigned long long>(ppu->frame_count()),
-                         !ready ? "dropped, not ready " : option < 0 ? "dropped, no option " :
-                         "option ", option, row.cursor, row.n);
-            GSR_PANEL_LOG("touch menu tap panel=%d,%d console=%d,%d ready=%d option=%d cursor=%d n=%d",
-                          tap.x, tap.y, cx, cy, int(ready), option, row.cursor, row.n);
+            const bool back = option < 0 && settled && on && st.screen != Screen::Menu &&
+                              ground_around(cx, cy);
+            std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
+                         "-> %s%d (cursor %d of %d)\n", screen_name(st.screen), tap.x, tap.y, cx, cy,
+                         static_cast<unsigned long long>(now),
+                         back ? "B " : !settled ? "dropped, not ready " :
+                         option < 0 ? "dropped, no option " : "option ", option, row.cursor, row.n);
+            GSR_PANEL_LOG("touch %s tap panel=%d,%d console=%d,%d ready=%d option=%d back=%d cursor=%d n=%d",
+                          screen_name(st.screen), tap.x, tap.y, cx, cy, int(ready), option,
+                          int(back), row.cursor, row.n);
             if (option >= 0) {
                 st.walk_target = option;
                 st.walk_steps = 0;
-                st.walk_since = ppu->frame_count();
+                st.walk_since = now;
+                st.walk_screen = st.screen;
+                st.walk_strip = strip;
+            } else if (back) {
+                gsr::panel_touch::press(gsr::panel_touch::kB);
             }
         }
         gsr::panel_touch::drop_taps();
@@ -1144,21 +1239,32 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         MenuRow row;
         const std::uint64_t now = ppu->frame_count();
         const char* abandon = nullptr;
-        if (st.screen != Screen::Menu || !allowed || !st.menu_strip)
-            abandon = "the main menu went away";
+        if (st.screen != st.walk_screen || !allowed ||
+            (st.screen == Screen::Menu && st.menu_strip != st.walk_strip))
+            abandon = "the menu went away";
         else if (now - st.walk_since > std::uint64_t(kWalkFrames))
             abandon = "timed out";
-        else if (gsr::panel_touch::idle() && read_menu(g, bus, oam, &row)) {
+        else if (gsr::panel_touch::idle() &&
+                 read_menu(g, bus, oam, &row, !st.walk_strip, st.walk_screen == Screen::FieldMenu)) {
             if (st.walk_target >= row.n) {
                 abandon = "the option is gone";
             } else if (row.cursor == st.walk_target) {
                 gsr::panel_touch::press(gsr::panel_touch::kA);
-                std::fprintf(stderr, "[touch] menu: A on option %d at frame %llu (%d moves)\n",
-                             st.walk_target, static_cast<unsigned long long>(now), st.walk_steps);
+                std::fprintf(stderr, "[touch] %s: A on option %d at frame %llu (%d moves)\n",
+                             screen_name(st.screen), st.walk_target, static_cast<unsigned long long>(now), st.walk_steps);
                 GSR_PANEL_LOG("touch menu A option=%d moves=%d", st.walk_target, st.walk_steps);
                 st.walk_target = -1;
             } else if (st.walk_steps >= row.n) {
                 abandon = "too many moves";
+            } else if (row.column) {
+                // A column (Pause): straight there, Up or Down, never round
+                // an end.
+                const bool down = st.walk_target > row.cursor;
+                gsr::panel_touch::press(down ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
+                ++st.walk_steps;
+                std::fprintf(stderr, "[touch] menu: %s at frame %llu (cursor %d -> option %d)\n",
+                             down ? "Down" : "Up", static_cast<unsigned long long>(now),
+                             row.cursor, st.walk_target);
             } else {
                 // The shorter way round; the cursor wraps at both ends.
                 const int right = (st.walk_target - row.cursor + row.n) % row.n;
@@ -1189,7 +1295,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         gsr::save_files::ListView v;
         const std::uint64_t now = ppu->frame_count();
         const char* abandon = nullptr;
-        if (st.screen != Screen::Menu || !allowed || g.save_list == nullptr || !g.save_list(&v))
+        if (st.screen != st.list_screen || !allowed || g.save_list == nullptr || !g.save_list(&v))
             abandon = "the save list went away";
         else if (now - st.list_since > std::uint64_t(kListFrames))
             abandon = "timed out";
