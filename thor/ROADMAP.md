@@ -487,9 +487,14 @@ panels cannot.
       the cursor (generic menu ctx; Pause's own byte) there, then A; empty
       ground in play is B. Tap = buttons, byte-identical memory, every case
       in both games. `thor/notes/2026-12-09-menu-touch.md`.
-- [ ] **Touch the lists inside the menus, and battle**, by synthesised
-      button presses rather than writing RAM — slower but far safer. The
-      cursors still to find are listed in the 12-09 note §5.
+- [x] **Touch the lists inside the menus** (2026-12-09). Party picks,
+      Item/Psynergy lists, item commands, shop wares, Quality of Life,
+      Pause > settings: each cursor read on its routine's frame call, a tap
+      walks it with the D-pad then A. Tap = buttons in both games.
+      `thor/notes/2026-12-09-list-touch.md`. Left: Djinn screen, target
+      picks, Sell (§7).
+- [ ] **Touch in battle**, by synthesised button presses rather than
+      writing RAM — slower but far safer. Cursors not yet found.
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn
