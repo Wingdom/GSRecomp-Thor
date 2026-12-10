@@ -799,6 +799,7 @@ void GbaIo::write8(uint32_t off, uint8_t v) {
             // 0x80 → STOP (deeper sleep): treated the same as HALT, waiting for the
             // next IRQ.
             halted_ = true;
+            ++halt_entries_;
             io_[off] = v;
             return;
         case IoReg::POSTFLG:
