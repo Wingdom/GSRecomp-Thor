@@ -2150,11 +2150,27 @@ static bool runtime_should_yield_decide(void) {
         static std::chrono::steady_clock::time_point last_halt =
             std::chrono::steady_clock::now();
         static unsigned long long calls = 0;
+        // A halt serviced by the run loop or the interpreter bridge never
+        // reaches this check with halted() set, so count HALTCNT writes too.
+        // The watchdog arms at the first halt: a game that never halts (The
+        // Lost Age polls a VBlank flag; 0 HALTCNT writes measured in boot,
+        // field, menu and battle) gives it nothing to measure, and it used to
+        // trip five seconds into every launch and then stay latched.
+        static uint64_t seen_halts = 0;
+        static bool armed = false;
         if (halted) {
+            armed = true;
             last_halt = std::chrono::steady_clock::now();
         } else if (!tripped && (++calls & 0xFFFFFull) == 0) {
+            const uint64_t halts = bus ? bus->io().halt_entries() : 0;
+            if (halts != seen_halts) {
+                seen_halts = halts;
+                armed = true;
+                last_halt = std::chrono::steady_clock::now();
+            }
             auto idle = std::chrono::steady_clock::now() - last_halt;
-            if (std::chrono::duration_cast<std::chrono::seconds>(idle).count() >= wd_secs) {
+            if (armed &&
+                std::chrono::duration_cast<std::chrono::seconds>(idle).count() >= wd_secs) {
                 gbarecomp::dump_hang_state(
                     "guest has not HALTed for several seconds — likely a busy-spin "
                     "freeze (MC-HP-002 class)");

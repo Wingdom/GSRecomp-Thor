@@ -136,6 +136,10 @@ public:
     // skips instruction execution until a pending IRQ clears it.
     bool halted() const { return halted_; }
     void clear_halt() { halted_ = false; }
+    // HALTCNT writes so far, whichever path then services the halt. The hang
+    // watchdog reads it: the run loop and the interpreter bridge consume a
+    // halt before the per-instruction check can see halted() set.
+    uint64_t halt_entries() const { return halt_entries_; }
 
     // IRQ controller surface. Bit positions per GBATEK § "GBA
     // Interrupt Control": VBlank=0, HBlank=1, VCount=2, Timer0..3 =
@@ -265,6 +269,7 @@ private:
     std::array<uint8_t, kIoSize> io_{};
 
     bool halted_ = false;
+    uint64_t halt_entries_ = 0;
     std::size_t unmapped_count_ = 0;
     std::size_t dma_runs_[4]  = {0, 0, 0, 0};
     std::size_t dma_words_[4] = {0, 0, 0, 0};
