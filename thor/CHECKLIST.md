@@ -5,8 +5,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Touch
 - [ ] **Drag to reorder** Djinn and party
-- [ ] **Thor check: tap-to-use in The Broken Seal** — desktop verified; TLA checked on the device (`thor/notes/2026-12-10-tap-to-use.md`)
-- [ ] **Thor check: shop Sell and Buy carrier by touch** — desktop verified; the device save is in the field, no shop at hand (`thor/notes/2026-12-09-more-lists-touch.md` §4)
 
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
