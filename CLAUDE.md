@@ -119,3 +119,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-10 · Thor check: battle taps and Status L / R, both games; empty pickers now take ground = B; `2026-12-10-battle-touch-more.md` §7.
 - 2026-12-10 · Battle pointer kept on top by the target pick, not BG0 coverage: no blink as it slides in, no hand/icon flash; both games; `2026-12-10-battle-pointer.md`.
 - 2026-12-10 · Range targets: side pointers (blended, affine) kept on top, centre only below; keep cap 8; `tla.twoenemy` from the Thor save; `2026-12-10-range-pointers.md`.
+- 2026-12-10 · Touch BACK below the frame (bottom right) on menus, shops and battle lists, both games; tap = B; canvas grows into the letterbox only then; `2026-12-10-touch-back.md`.

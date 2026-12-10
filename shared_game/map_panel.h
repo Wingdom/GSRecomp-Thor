@@ -374,8 +374,9 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 
 // What the bottom screen is showing. The map is summoned, not permanent:
 // Resting is where the panel sits, and the game's own map screen is the only
-// thing that swaps it. The snapshot keeps the SAME SIZE either way, so
-// nativeSize() never changes its answer and Java never re-makes its bitmap.
+// thing that swaps it. The snapshot keeps the SAME SIZE either way; the one
+// exception is the touch Back's taller canvas (back_canvas_height), which
+// Java follows by asking nativeSize() each tick.
 //
 // PreGame is the title screen's PRESS START and the title menu with its save
 // lists, mirrored from the console (shared_game/pregame_panel.h); it is shown
@@ -645,6 +646,12 @@ struct PreGameView {
     // but PRESS START (the menu, the save lists, New Game's questions and
     // name entry). Off: the whole-number scale of a full 240x160 picture.
     bool fit = false;
+    // A Back button below the frame (the menus, shops and battle screens
+    // in play where B does something; pregame_panel.h decides). The canvas
+    // then grows to the Thor screen's own aspect, back_canvas_height(), and
+    // the frame and the picture are drawn into its middle exactly as without
+    // it: on the screen they land where they always do. A tap on it is B.
+    bool back = false;
     std::uint32_t hash = 0;                 // of what is drawn; recompose on change
 };
 
@@ -658,6 +665,18 @@ struct PreGameView {
 // every row and the title menu never showed as a strip (caught on the Thor).
 inline constexpr std::uint16_t kPreGroundBgr555 = 2u | (2u << 5) | (3u << 10);
 inline constexpr std::uint8_t kPreGroundR = 16, kPreGroundG = 16, kPreGroundB = 24;
+
+// Back's canvas. The panel is narrower than the Thor's 1240x1080 screen in
+// aspect (TLA 1024x768, TBS 1200x800), so the screen fits it by width and
+// shows its own navy (ThorPanel's background, this colour) above and below:
+// a full-screen menu fills the gold frame and leaves no room inside it
+// (TBS: none at all). This canvas is the panel's width and as tall as that
+// width allows on the screen without the fit turning height-limited (TLA
+// 891, TBS 1045), so the screen's scale is unchanged, the frame sits in
+// its middle within a screen pixel of where it was, and the band below it
+// is where the letterbox was.
+inline constexpr std::uint8_t kLetterboxR = 8, kLetterboxG = 14, kLetterboxB = 32;
+inline int back_canvas_height(int pw, int ph) { return std::max(ph, pw * kScreenH / kScreenW); }
 
 // One map, and what the console is doing with it this frame.
 struct View {
@@ -848,6 +867,15 @@ struct MirrorGeometry {
     // Console pixel i of the crop starts edge(i) panel pixels in: the one
     // rule the composer draws with and touches are mapped back by.
     int edge(int i) const { return int(std::floor(i * scale + 1e-9)); }
+    // The Back button (PreGameView::back), panel pixels: as drawn, and the
+    // larger corner a tap on it counts in -- from a little left of it to the
+    // panel's right edge, from the picture's bottom edge down -- none of it
+    // the console's picture. back_w 0: no Back.
+    int back_x = 0, back_y = 0, back_w = 0, back_h = 0;
+    int back_hit_x = 0, back_hit_y = 0;
+    bool on_back(int px, int py) const {
+        return valid && back_w > 0 && px >= back_hit_x && py >= back_hit_y;
+    }
 };
 inline MirrorGeometry& mirror_geometry_state() { static MirrorGeometry g; return g; }
 inline const MirrorGeometry& mirror_geometry() { return mirror_geometry_state(); }
@@ -877,7 +905,15 @@ inline bool panel_to_console(int px, int py, int* cx, int* cy) {
 // as large as its crop allows, whole or not -- the panel reaches the Thor's
 // screen at 1.21x (TLA) and 1.03x (TBS), unfiltered, so a whole number here
 // was never a whole number there.
-inline void compose_pregame(const Paint& p, const PreGameView* v) {
+inline void compose_pregame(const Paint& whole, const PreGameView* v, int inner_h = 0) {
+    // With Back the canvas is taller than the frame (back_canvas_height):
+    // the frame and everything in it go in its middle, as a Paint of their
+    // own, and the bands are the screen's letterbox colour.
+    if (inner_h <= 0 || inner_h > whole.ph) inner_h = whole.ph;
+    const int top = (whole.ph - inner_h) / 2;
+    if (inner_h < whole.ph)
+        whole.fill(0, 0, whole.pw, whole.ph, kLetterboxR, kLetterboxG, kLetterboxB);
+    const Paint p{whole.rgb + std::size_t(top) * whole.pw * 3u, whole.pw, inner_h};
     // The frame never changes and the mirror does, sometimes every frame
     // (PRESS START's fade), so the frame is drawn once per panel size and
     // copied: measured 1.6 ms a compose drawing it each time on the desktop.
@@ -905,8 +941,26 @@ inline void compose_pregame(const Paint& p, const PreGameView* v) {
     const int w = g.edge(v->crop_w), h = g.edge(v->crop_h);
     g.x0 = (p.pw - w) / 2;
     g.y0 = (p.ph - h) / 2;
+    const int x0 = g.x0, y0 = g.y0;   // in the frame's Paint
+    g.y0 += top;                      // touches arrive in the canvas's
+    if (v->back && whole.ph - top - inner_h > 0) {
+        // Back, bottom right in the band below the frame, nearest the
+        // Thor's face buttons. Drawn as the party page's BACK
+        // (compose_items): the same box, rule and word, at the same unit.
+        const int band_y = top + inner_h, band_h = whole.ph - band_y;
+        g.back_w = 40 * unit;
+        g.back_h = std::max(1, std::min(14 * unit, band_h - 2 * unit));
+        g.back_x = whole.pw - 3 * unit - g.back_w;
+        g.back_y = band_y + (band_h - g.back_h) / 2;
+        g.back_hit_x = g.back_x - 8 * unit;
+        g.back_hit_y = g.y0 + h;
+        constexpr std::uint8_t kGoldR = 255, kGoldG = 214, kGoldB = 102;   // the frame's gold
+        whole.fill(g.back_x, g.back_y, g.back_w, g.back_h, 24, 27, 38);
+        whole.frame(g.back_x, g.back_y, g.back_w, g.back_h, std::max(1, unit / 2), kGoldR, kGoldG, kGoldB);
+        whole.text(g.back_x + (g.back_w - Paint::text_width("BACK", unit) + 3 * unit) / 2,
+                   g.back_y + (g.back_h - 7 * unit) / 2, "BACK", unit, kGoldR, kGoldG, kGoldB);
+    }
     mirror_geometry_state() = g;
-    const int x0 = g.x0, y0 = g.y0;
     // The crop may run past the console's picture (the menu strip's margin
     // does, where the game draws its menu against the right edge); the
     // frame's ground is already there, so only the overlap is drawn.
@@ -1380,7 +1434,10 @@ inline void publish(const View& v) {
     composed = v.content;
     if (v.content == Content::PreGame && v.pregame != nullptr) pregame_hash = v.pregame->hash;
 
-    const int panel_w = v.width * v.scale, panel_h = v.height * v.scale;
+    const int panel_w = v.width * v.scale;
+    const int frame_h = v.height * v.scale;
+    const bool back = v.content == Content::PreGame && v.pregame != nullptr && v.pregame->back;
+    const int panel_h = back ? back_canvas_height(panel_w, frame_h) : frame_h;
     std::vector<std::uint8_t> panel(std::size_t(panel_w) * panel_h * 3u, 0);
     auto put = [&](int px, int py, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
         if (px < 0 || py < 0 || px >= panel_w || py >= panel_h) return;
@@ -1393,7 +1450,7 @@ inline void publish(const View& v) {
     // Android side never re-makes its bitmap over a swap.
     if (v.content == Content::PreGame) {
         const auto t0 = std::chrono::steady_clock::now();
-        compose_pregame(Paint{panel.data(), panel_w, panel_h}, v.pregame);
+        compose_pregame(Paint{panel.data(), panel_w, panel_h}, v.pregame, frame_h);
         publish_snapshot(panel, panel_w, panel_h);
         pregame_compose_cost().record(std::chrono::duration<double, std::micro>(
             std::chrono::steady_clock::now() - t0).count());

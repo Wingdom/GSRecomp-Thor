@@ -512,6 +512,11 @@ panels cannot.
       lists, battle entry measured clean from new `*.battleentry` states
       (`2026-12-10-battle-touch-more.md`). Left: 3+ enemies, 4 members,
       range targets, event/boss battles (no savestates).
+- [x] **Touch B on full-screen screens** (2026-12-10). A BACK button below
+      the gold frame, bottom right, while a menu, shop or battle list is on
+      the bottom screen; the canvas grows into the Thor's letterbox only then
+      (TLA 1024×891, TBS 1200×1045), the picture unmoved. Tap = B, both
+      games, Thor checked. `thor/notes/2026-12-10-touch-back.md`.
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn

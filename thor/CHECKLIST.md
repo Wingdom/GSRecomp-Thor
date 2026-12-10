@@ -4,7 +4,6 @@ Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Touch
-- [ ] **Touch B on full-screen screens** — Djinn, Quality of Life and the like show no ground to tap, so only a button backs out (`thor/notes/2026-12-09-menu-touch.md` §6)
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch

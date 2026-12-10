@@ -34,9 +34,13 @@ final class ThorPanelBridge {
     // refuses an array that is too small, so a mismatch leaves the panel
     // waiting rather than showing a torn picture.
     //
-    // Cached once a real size arrives: the snapshot is a fixed size for the
-    // life of a game process, and an engine that has not composed its first
-    // frame yet answers 0.
+    // Once a real size has arrived it is asked again on every call: the
+    // engine is loaded by then, so the ask is cheap and cannot throw, and the
+    // size changes while a screen with the touch Back below its frame is up
+    // (map_panel.h back_canvas_height: TLA 1024x891, TBS 1200x1045). It used
+    // to be cached for good, which froze the panel on its last picture the
+    // first time the snapshot grew. An engine that has not composed its first
+    // frame yet answers 0, and the last size stands.
     private static int cached;   // (width << 16) | height, 0 until known
     private static long askedAgainAt;
 
@@ -47,7 +51,15 @@ final class ThorPanelBridge {
      * process with no engine every ask is a thrown UnsatisfiedLinkError.
      */
     static int size() {
-        if (cached != 0) return cached;
+        if (cached != 0) {
+            try {
+                final int packed = nativeSize();
+                if (packed > 0) cached = packed;
+            } catch (UnsatisfiedLinkError gone) {
+                // keep the last size
+            }
+            return cached;
+        }
         // Never latched, for the same reason fetch() does not latch: the panel
         // polls before the engine library is loaded, so the first calls throw
         // by design. Latching would pin the fallback size and The Broken

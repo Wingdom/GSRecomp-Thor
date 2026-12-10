@@ -355,6 +355,8 @@ struct State {
     int seen_x0 = -1, seen_x1 = -1, seen_y0 = kH, seen_y1 = 0, seen_frames = 0;
     // Cost, for the note and the device log.
     double mirror_us = 0, frames = 0;
+    bool back_said = false;               // Back below the frame, as last logged
+    std::uint64_t back_list_frame = 0;    // battle: the last frame a list wanted Back
 };
 inline State& state() { static State s; return s; }
 
@@ -944,6 +946,42 @@ inline bool current_list(const Game& g, const gba::GbaBus* bus, std::uint64_t no
     return gsr::menu_lists::view(bus, now, out, age);
 }
 
+// The Back button below the frame (map_panel.h PreGameView::back): the
+// full-screen screens (Djinn, Quality of Life, Status...) leave no ground to
+// tap for B, so B gets a button of its own. Shown while a menu or a shop in
+// play is on the bottom screen -- B backs out of every one of their screens
+// -- and in battle while one of its lists is up (command rows, pickers,
+// targets, Status), not over the messages and the action, where B does
+// nothing. Measured in thor/notes/2026-12-10-touch-back.md.
+inline constexpr int kFightRowCount = 3;
+// Battle: one list hands over to the next with 3-6 frames of neither
+// (command row -> target pick, measured); Back stays up through that many.
+inline constexpr std::uint64_t kBackLinger = 8;
+inline bool want_back(const Game& g, const gba::GbaBus* bus, std::uint64_t now, bool allowed) {
+    State& st = state();
+    bool want = false;
+    if (allowed && (st.screen == Screen::FieldMenu || st.screen == Screen::Shop)) {
+        want = true;
+    } else if (allowed && st.screen == Screen::Battle) {
+        // Fight / Run / Status, the battle's first row, is the battle icons'
+        // row with three: B only redraws it (measured, both games).
+        gsr::menu_lists::View lv;
+        namespace ml = gsr::menu_lists;
+        const bool list = current_list(g, bus, now, &lv) &&
+               !(lv.kind == ml::Kind::Grid && lv.layout.x0 == ml::kBattleIcons.x0 &&
+                 lv.layout.y0 == ml::kBattleIcons.y0 && lv.count == kFightRowCount);
+        if (list) st.back_list_frame = now;
+        want = list || (st.back_said && now - st.back_list_frame <= kBackLinger);
+    }
+    if (want != st.back_said) {
+        st.back_said = want;
+        std::fprintf(stderr, "[back] %s at frame %llu (%s)\n", want ? "shown" : "hidden",
+                     static_cast<unsigned long long>(now), screen_name(st.screen));
+        GSR_PANEL_LOG("back %s (%s)", want ? "shown" : "hidden", screen_name(st.screen));
+    }
+    return want;
+}
+
 // Once per presented frame, from each game's publish_from_bus(), BEFORE
 // anything in it can return early. Returns the pre-game view to show, or null
 // when there is nothing mirrored this frame.
@@ -1296,14 +1334,18 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
                 : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
                 : cy >= ml::kQolHelpY0 && cy < ml::kQolHelpY0 + 12 ? gsr::panel_touch::kR : 0u;
-            const bool back = cb == 'B' || (!confirm && entry < 0 && scroll == 0u && ground);
+            // The Back button below the frame (map_panel.h): B, when the
+            // ground would take one. Never on the picture, so never also an
+            // entry, a line or the ground.
+            const bool back_button = settled && geo.on_back(tap.x, tap.y);
+            const bool back = back_button || cb == 'B' || (!confirm && entry < 0 && scroll == 0u && ground);
             const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
             const char* kind = list_view.kind == ml::Kind::Pages ? "pages" : confirm ? "confirm" : djinn ? "djinn"
                                : target ? "target" : paged ? "picker" : pick ? "grid" : "list";
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "-> %s%d (cursor %d of %d)\n", kind, tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
-                         back ? "B " : scroll == gsr::panel_touch::kA ? "A " :
+                         back_button ? "B (Back) " : back ? "B " : scroll == gsr::panel_touch::kA ? "A " :
                          scroll == gsr::panel_touch::kRight ? "Right " :
                          scroll == gsr::panel_touch::kL ? "L " :
                          scroll == gsr::panel_touch::kR ? "R " : !settled ? "dropped, not ready " :
@@ -1363,12 +1405,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             int cx = -1, cy = -1;
             const bool on = gsr::map_panel::panel_to_console(tap.x, tap.y, &cx, &cy);
             const int option = ready && on ? hit_option(row, cx, cy) : -1;
-            const bool back = option < 0 && settled && on && st.screen != Screen::Menu &&
-                              ground_around(cx, cy);
+            const bool back_button = option < 0 && settled && geo.on_back(tap.x, tap.y);
+            const bool back = back_button || (option < 0 && settled && on && st.screen != Screen::Menu &&
+                                              ground_around(cx, cy));
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "-> %s%d (cursor %d of %d)\n", screen_name(st.screen), tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
-                         back ? "B " : !settled ? "dropped, not ready " :
+                         back_button ? "B (Back) " : back ? "B " : !settled ? "dropped, not ready " :
                          option < 0 ? "dropped, no option " : "option ", option, row.cursor, row.n);
             GSR_PANEL_LOG("touch %s tap panel=%d,%d console=%d,%d ready=%d option=%d back=%d cursor=%d n=%d",
                           screen_name(st.screen), tap.x, tap.y, cx, cy, int(ready), option,
@@ -1638,6 +1681,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.mirror = st.mirror.data();
         v.crop_x = 0; v.crop_y = 0; v.crop_w = kW; v.crop_h = kH;
         v.fit = true;
+        v.back = false;
         v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
         return &v;
     }
@@ -1770,6 +1814,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     v.mirror = st.mirror.data();
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
+    v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
     if (field_view) {
         // The whole console picture, fitted: the menu's windows reach the
         // corners (the party window top right, the icons bottom left) and the
@@ -1918,6 +1963,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_w), sizeof v.crop_w, h);
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_h), sizeof v.crop_h, h);
     h ^= v.fit ? 0x9E3779B9u : 0u;
+    h ^= v.back ? 0xB4C6B4C6u : 0u;
     h ^= v.mirror == nullptr ? 0x7F4A7C15u : 0u;
     v.hash = h;
     return &v;
