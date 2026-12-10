@@ -270,7 +270,7 @@ inline bool tbs_pregame_use_sites(gsr::member_use::Sites* out) {
     static const gsr::member_use::Sites s{GS_ROM(0x080A3762u), GS_ROM(0x080A624Au),
                                           GS_ROM(0x080A5962u), GS_ROM(0x080A6ED6u),
                                           GS_ROM(0x080A4350u), gs::ram(0x03001F2Cu), 0x178u, 0x21Au,
-                                          0x128u, false};
+                                          0x128u, false, GS_ROM(0x080A7BC4u)};
     *out = s;
     return true;
 }

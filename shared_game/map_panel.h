@@ -907,6 +907,86 @@ inline bool panel_to_console(int px, int py, int* cx, int* cy) {
     return true;
 }
 
+// Console pixel -> panel pixel, where compose_pregame() last put it.
+inline bool console_to_panel(int cx, int cy, int* px, int* py) {
+    const MirrorGeometry& g = mirror_geometry();
+    if (!g.valid) return false;
+    *px = g.x0 + g.edge(cx - g.crop_x);
+    *py = g.y0 + g.edge(cy - g.crop_y);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// A drag under way on the panel (panel_touch.h dragging()): what is dragged
+// is lifted out of the picture just composed, its place dimmed, and drawn
+// again under the finger with a gold rule; where it would land is outlined.
+// The screen that owns the drag sets this every frame it is under way
+// (party_items.h on the party panel's rows, pregame_panel.h on the Djinn
+// screen) and pregame::update() clears it first thing each frame. Off,
+// nothing is drawn and the panel is exactly what it always was.
+struct DragOverlay {
+    bool on = false;
+    Content content = Content::Resting;   // the picture it is drawn over
+    bool console = false;                 // rectangles in console pixels (the mirror), else panel
+    int src_x = 0, src_y = 0, src_w = 0, src_h = 0;   // what is lifted
+    int tgt_x = 0, tgt_y = 0, tgt_w = 0, tgt_h = 0;   // where it would land; tgt_w 0: nowhere
+    int grab_x = 0, grab_y = 0;           // panel pixels: where the finger went down
+    int at_x = 0, at_y = 0;               // ... and where it is now
+};
+inline DragOverlay& drag_overlay() { static DragOverlay d; return d; }
+// Changes whenever what draw_drag() would draw does; 0 when off.
+inline std::uint32_t drag_hash(const DragOverlay& d) {
+    if (!d.on) return 0u;
+    const int f[] = {int(d.content), int(d.console), d.src_x, d.src_y, d.src_w, d.src_h, d.tgt_x,
+                     d.tgt_y,        d.tgt_w,        d.tgt_h, d.grab_x, d.grab_y, d.at_x, d.at_y};
+    std::uint32_t h = 2166136261u;
+    for (int v : f) h = (h ^ std::uint32_t(v)) * 16777619u;
+    return h | 1u;
+}
+
+// Draws the overlay into a composed panel (RGB888, pw x ph), if it is on
+// and belongs to `content`.
+inline void draw_drag(std::vector<std::uint8_t>& rgb, int pw, int ph, Content content) {
+    const DragOverlay& d = drag_overlay();
+    if (!d.on || d.content != content) return;
+    const auto rect = [&](int x, int y, int w, int h, int* ox, int* oy, int* ow, int* oh) {
+        if (!d.console) { *ox = x; *oy = y; *ow = w; *oh = h; return w > 0 && h > 0; }
+        int x1 = 0, y1 = 0;
+        if (!console_to_panel(x, y, ox, oy) || !console_to_panel(x + w, y + h, &x1, &y1)) return false;
+        *ow = x1 - *ox;
+        *oh = y1 - *oy;
+        return *ow > 0 && *oh > 0;
+    };
+    int sx = 0, sy = 0, sw = 0, sh = 0;
+    if (!rect(d.src_x, d.src_y, d.src_w, d.src_h, &sx, &sy, &sw, &sh)) return;
+    const Paint p{rgb.data(), pw, ph};
+    const int unit = std::max(1, pw / 256), rule = std::max(1, unit / 2);
+    constexpr std::uint8_t kGoldR = 255, kGoldG = 214, kGoldB = 102;
+    // Lift: copy, then dim its place halfway to the navy ground.
+    std::vector<std::uint8_t> lifted(std::size_t(sw) * sh * 3u, 0);
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < sw; ++x) {
+            const int px = sx + x, py = sy + y;
+            if (px < 0 || py < 0 || px >= pw || py >= ph) continue;
+            std::uint8_t* c = rgb.data() + (std::size_t(py) * pw + px) * 3u;
+            std::copy(c, c + 3, lifted.data() + (std::size_t(y) * sw + x) * 3u);
+            c[0] = std::uint8_t((c[0] + kPreGroundR) / 2);
+            c[1] = std::uint8_t((c[1] + kPreGroundG) / 2);
+            c[2] = std::uint8_t((c[2] + kPreGroundB) / 2);
+        }
+    int tx = 0, ty = 0, tw = 0, th = 0;
+    if (d.tgt_w > 0 && rect(d.tgt_x, d.tgt_y, d.tgt_w, d.tgt_h, &tx, &ty, &tw, &th))
+        p.frame(tx - rule, ty - rule, tw + 2 * rule, th + 2 * rule, 2 * rule, kGoldR, kGoldG, kGoldB);
+    // Under the finger, held where it was grabbed.
+    const int ox = sx + d.at_x - d.grab_x, oy = sy + d.at_y - d.grab_y;
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < sw; ++x) {
+            const std::uint8_t* c = lifted.data() + (std::size_t(y) * sw + x) * 3u;
+            p.dot(ox + x, oy + y, c[0], c[1], c[2]);
+        }
+    p.frame(ox - 2 * rule, oy - 2 * rule, sw + 4 * rule, sh + 4 * rule, 2 * rule, kGoldR, kGoldG, kGoldB);
+}
+
 // The frame, and the mirrored part of the console's picture centred in it.
 //
 // Nearest-sampled like everything else here. PRESS START is magnified by
@@ -1440,7 +1520,14 @@ inline void publish(const View& v) {
     static std::uint32_t pregame_hash = 0;
     const bool pregame_changed = v.content == Content::PreGame &&
         v.pregame != nullptr && v.pregame->hash != pregame_hash;
-    if (!due && !swapped && !pregame_changed) return;
+    // A drag (DragOverlay) composes every frame it moves, and once more when
+    // it ends.
+    static std::uint32_t drag_seen = 0;
+    const std::uint32_t drag_now =
+        drag_overlay().content == v.content ? drag_hash(drag_overlay()) : 0u;
+    const bool drag_changed = drag_now != drag_seen;
+    drag_seen = drag_now;
+    if (!due && !swapped && !pregame_changed && !drag_changed) return;
     composed = v.content;
     if (v.content == Content::PreGame && v.pregame != nullptr) pregame_hash = v.pregame->hash;
 
@@ -1461,6 +1548,7 @@ inline void publish(const View& v) {
     if (v.content == Content::PreGame) {
         const auto t0 = std::chrono::steady_clock::now();
         compose_pregame(Paint{panel.data(), panel_w, panel_h}, v.pregame, frame_h);
+        draw_drag(panel, panel_w, panel_h, Content::PreGame);
         publish_snapshot(panel, panel_w, panel_h);
         pregame_compose_cost().record(std::chrono::duration<double, std::micro>(
             std::chrono::steady_clock::now() - t0).count());
@@ -1476,6 +1564,7 @@ inline void publish(const View& v) {
     }
     if (v.content == Content::Resting) {
         compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
+        draw_drag(panel, panel_w, panel_h, Content::Resting);
         publish_snapshot(panel, panel_w, panel_h);
         dump_panel(panel, panel_w, panel_h, v, calls);
         return;

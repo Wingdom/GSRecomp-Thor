@@ -19,7 +19,11 @@
 //      recognises taps: down then up within kTapMs and kTapSlop panel px.
 //      A tap waits at most kTapFreshMs to be taken; an untaken tap is
 //      dropped, so a touch on a screen with no touch action never fires
-//      later on one that has one.
+//      later on one that has one. A touch that moved further than kTapSlop
+//      is a DRAG instead: while the finger is down dragging() reports it
+//      (the panel draws what is dragged under the finger), and on release
+//      it becomes a Drop, taken and forgotten exactly as a tap is. A touch
+//      that never moved that far is a tap or nothing, as before drags.
 //   3. ACTIONS. The screen that owns the bottom panel decides what a tap
 //      means, because only it knows what it drew where: pregame_panel.h's
 //      title turns any tap into START, its title menu walks the cursor
@@ -87,6 +91,12 @@ struct Tap {
     int x = -1, y = -1;     // where the finger went DOWN, panel pixels
     long long ms = 0;       // when it lifted
 };
+// A drag released: where it went down and where it lifted (-1, -1 off the
+// picture), panel pixels.
+struct Drop {
+    int x0 = -1, y0 = -1, x = -1, y = -1;
+    long long ms = 0;
+};
 
 struct State {
     std::mutex lock;                 // guards `queue` only
@@ -95,7 +105,9 @@ struct State {
     bool down = false;
     Event first;                     // the down that started this touch
     bool moved_far = false;
+    int last_x = -1, last_y = -1;    // the finger now, last point on the picture
     std::vector<Tap> taps;
+    std::vector<Drop> drops;
     std::uint16_t pressed = 0;       // synthesised buttons
     std::uint64_t until_frame = 0;   // held while frame_count() < this
     unsigned long long taps_seen = 0, presses = 0;
@@ -106,6 +118,11 @@ inline State& state() { static State s; return s; }
 inline void push(int action, int x, int y) {
     State& s = state();
     std::lock_guard<std::mutex> held(s.lock);
+    // Moves between two frames: only the last one matters.
+    if (action == kMove && !s.queue.empty() && s.queue.back().action == kMove) {
+        s.queue.back() = Event{action, x, y, now_ms()};
+        return;
+    }
     if (s.queue.size() > 256) s.queue.erase(s.queue.begin());   // never grows unbounded
     s.queue.push_back(Event{action, x, y, now_ms()});
 }
@@ -177,6 +194,43 @@ inline void desktop_taps(std::uint64_t frame) {
         press(pad[next_pad].keys);
         ++next_pad;
     }
+    // GSR_PANEL_DRAG_AT=<frame>@<x0>:<y0>><x1>:<y1>[,...] pushes a drag:
+    // down at (x0, y0) on that frame, a move a frame for kDragFrames frames
+    // along the line, and up at (x1, y1) the frame after (panel pixels).
+    struct DragAt { std::uint64_t frame; int x0, y0, x1, y1; };
+    static const std::vector<DragAt> drags = [] {
+        std::vector<DragAt> v;
+        const char* e = std::getenv("GSR_PANEL_DRAG_AT");
+        for (const char* c = e; c && *c;) {
+            char* end = nullptr;
+            DragAt d{std::strtoull(c, &end, 10), 0, 0, 0, 0};
+            if (end == c || *end != '@') break;
+            d.x0 = int(std::strtol(end + 1, &end, 10));
+            if (*end != ':') break;
+            d.y0 = int(std::strtol(end + 1, &end, 10));
+            if (*end != '>') break;
+            d.x1 = int(std::strtol(end + 1, &end, 10));
+            if (*end != ':') break;
+            d.y1 = int(std::strtol(end + 1, &end, 10));
+            v.push_back(d);
+            c = *end == ',' ? end + 1 : end;
+        }
+        return v;
+    }();
+    constexpr int kDragFrames = 12;
+    for (const DragAt& d : drags) {
+        if (frame < d.frame || frame > d.frame + kDragFrames + 1) continue;
+        const int k = int(frame - d.frame);
+        if (k == 0) {
+            std::fprintf(stderr, "[touch] desktop drag at frame %llu, panel %d,%d -> %d,%d\n",
+                         static_cast<unsigned long long>(frame), d.x0, d.y0, d.x1, d.y1);
+            push(kDown, d.x0, d.y0);
+        } else if (k <= kDragFrames) {
+            push(kMove, d.x0 + (d.x1 - d.x0) * k / kDragFrames, d.y0 + (d.y1 - d.y0) * k / kDragFrames);
+        } else {
+            push(kUp, d.x1, d.y1);
+        }
+    }
     static std::size_t next = 0;
     while (next < at.size() && frame >= at[next].frame) {
         std::fprintf(stderr, "[touch] desktop tap at frame %llu, panel %d,%d\n",
@@ -206,11 +260,17 @@ inline void pump() {
             s.down = true;
             s.first = e;
             s.moved_far = false;
+            s.last_x = e.x;
+            s.last_y = e.y;
             break;
         case kMove:
             if (s.down && (std::abs(e.x - s.first.x) > kTapSlop ||
                            std::abs(e.y - s.first.y) > kTapSlop))
                 s.moved_far = true;
+            if (s.down && e.x >= 0 && e.y >= 0) {
+                s.last_x = e.x;
+                s.last_y = e.y;
+            }
             break;
         case kUp:
             if (s.down && !s.moved_far && e.ms - s.first.ms <= kTapMs &&
@@ -218,6 +278,10 @@ inline void pump() {
                 std::abs(e.y - s.first.y) <= kTapSlop) {
                 s.taps.push_back(Tap{s.first.x, s.first.y, e.ms});
                 ++s.taps_seen;
+            } else if (s.down && (s.moved_far || std::abs(e.x - s.first.x) > kTapSlop ||
+                                  std::abs(e.y - s.first.y) > kTapSlop) &&
+                       s.first.x >= 0 && s.first.y >= 0) {
+                s.drops.push_back(Drop{s.first.x, s.first.y, e.x, e.y, e.ms});
             }
             s.down = false;
             break;
@@ -230,6 +294,9 @@ inline void pump() {
     s.taps.erase(std::remove_if(s.taps.begin(), s.taps.end(),
                                 [&](const Tap& t) { return now - t.ms > kTapFreshMs; }),
                  s.taps.end());
+    s.drops.erase(std::remove_if(s.drops.begin(), s.drops.end(),
+                                 [&](const Drop& d) { return now - d.ms > kTapFreshMs; }),
+                  s.drops.end());
 }
 
 // 3. The oldest waiting tap, if any. Taking it removes it.
@@ -240,7 +307,32 @@ inline bool take_tap(Tap* out) {
     s.taps.erase(s.taps.begin());
     return true;
 }
-inline void drop_taps() { state().taps.clear(); }
+// Every screen drops what it does not take, drags included: a drag no screen
+// took is forgotten like a tap.
+inline void drop_taps() {
+    state().taps.clear();
+    state().drops.clear();
+}
+// The oldest waiting drop, if any. Taking it removes it.
+inline bool take_drop(Drop* out) {
+    State& s = state();
+    if (s.drops.empty()) return false;
+    if (out) *out = s.drops.front();
+    s.drops.erase(s.drops.begin());
+    return true;
+}
+// A drag under way: the finger is down and has moved further than a tap's
+// slop. (x0, y0) where it went down, (x, y) where it is now (its last point
+// on the picture). False otherwise.
+inline bool dragging(int* x0, int* y0, int* x, int* y) {
+    const State& s = state();
+    if (!s.down || !s.moved_far || s.first.x < 0 || s.first.y < 0) return false;
+    *x0 = s.first.x;
+    *y0 = s.first.y;
+    *x = s.last_x;
+    *y = s.last_y;
+    return true;
+}
 
 // Press the game's own buttons for `frames` guest frames, starting with the
 // next input pump. A press already held is extended, not doubled.

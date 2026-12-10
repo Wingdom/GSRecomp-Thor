@@ -110,6 +110,7 @@
 #include "menu_lists.h"
 #include "name_entry.h"
 #include "new_game_flow.h"
+#include "panel_drag.h"
 #include "panel_touch.h"
 #include "save_files.h"
 #include "runtime_bus_bridge.h"
@@ -306,6 +307,30 @@ inline constexpr int kUseMenuSettle = 4;
 // The field poll must have run this recently: the player has control.
 inline constexpr std::uint64_t kUsePollFresh = 2;
 
+// Drag (panel_drag.h). A party-panel row dropped on another: the main
+// menu, Status's "whose?" with the member moved by R / L, then B back to
+// the field. A Djinni dropped on another member's column: A on it, the
+// game's choice, A, and A on "Is this OK?"; B back to the Djinn screen if a
+// step goes wrong. Each step's screen must come within kUseStepFrames of
+// the last press, as tap-to-use's.
+enum class PartyPhase : std::uint8_t { Idle, Main, Who, Back };
+enum class DjinnPhase : std::uint8_t { Idle, Pick, Choose, Confirm, Back };
+inline const char* party_phase_name(PartyPhase p) {
+    return p == PartyPhase::Main ? "main menu" : p == PartyPhase::Who ? "whose status"
+         : p == PartyPhase::Back ? "backing out" : "idle";
+}
+inline const char* djinn_phase_name(DjinnPhase p) {
+    return p == DjinnPhase::Pick ? "pick" : p == DjinnPhase::Choose ? "choice"
+         : p == DjinnPhase::Confirm ? "is this OK" : p == DjinnPhase::Back ? "backing out" : "idle";
+}
+// The Broken Seal's choice after A: an option per member, Set on the
+// Djinni's own and Give on the other's (measured with two members; with
+// more, Give may ask for the receiver, a screen not measured: no drag).
+inline constexpr int kTbsDjinnMembers = 2;
+// The Djinn walk backs out at most this many B (choice and question each
+// take one).
+inline constexpr int kDjinnMaxBacks = 4;
+
 struct State {
     bool enabled = true;          // F1's switch
     bool field_menu_enabled = true;   // F1's main-menu switch
@@ -392,6 +417,17 @@ struct State {
     gsr::member_use::Request use;
     std::uint64_t use_since = 0, use_back_at = 0;
     int use_steps = 0, use_menu_frames = 0, use_backs = 0;
+    // Drag (panel_drag.h): the party move being walked and the Djinn drag.
+    PartyPhase party_phase = PartyPhase::Idle;
+    gsr::panel_drag::PartyMove party;
+    bool party_moved = false;             // backing out after the move, not from a failure
+    std::uint64_t party_since = 0, party_back_at = 0;
+    int party_steps = 0, party_menu_frames = 0, party_backs = 0;
+    DjinnPhase dj_phase = DjinnPhase::Idle;
+    int dj_col = -1, dj_row = -1, dj_to_col = -1, dj_to_row = -1;
+    std::uint32_t dj_site = 0;
+    std::uint64_t dj_since = 0, dj_back_at = 0;
+    int dj_steps = 0, dj_backs = 0;
 };
 inline State& state() { static State s; return s; }
 
@@ -1224,6 +1260,298 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     }
 }
 
+// Busy with any walk that presses buttons? A new one waits for none.
+inline bool any_walk(const State& st) {
+    return st.walk_target >= 0 || st.menu_target >= 0 || st.list_target >= 0 ||
+           st.use_phase != UsePhase::Idle || st.party_phase != PartyPhase::Idle ||
+           st.dj_phase != DjinnPhase::Idle || !gsr::panel_touch::idle();
+}
+
+// The party order as the game has it: the first `n` ids, or false.
+inline bool read_order(gba::GbaBus* bus, int n, std::array<int, 8>* out) {
+    const gsr::challenge::Game* cg = gsr::challenge::game;
+    if (cg == nullptr || cg->order == 0u || n <= 0 || n > 8) return false;
+    for (int i = 0; i < n; ++i) (*out)[std::size_t(i)] = bus->read8(cg->order + std::uint32_t(i));
+    return true;
+}
+
+// The party move (panel_drag.h): the party panel's request, checked here and
+// walked through the game's own menu one press at a time, each chosen from
+// what the game has NOW: Select; the main menu's Status, A; on "whose
+// status?" the hand to the member (Left/Right), then R (one place later) or
+// L (one place earlier), re-reading the order after each; B to the field.
+// The order must always read as the panel's with that one member moved;
+// anything else, or a screen that does not come, backs out with B.
+inline void party_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, const std::uint8_t* oam,
+                       unsigned map) {
+    State& st = state();
+    namespace pd = gsr::panel_drag;
+    namespace ml = gsr::menu_lists;
+    namespace pt = gsr::panel_touch;
+    const std::uint64_t now = ppu->frame_count();
+    pd::PartyMove& q = pd::party_move();
+    if (!q.pending && st.party_phase == PartyPhase::Idle) return;
+    gsr::member_use::Sites sites;
+    const bool have_sites = g.use_sites != nullptr && g.use_sites(&sites) && sites.status_who != 0u;
+
+    // The order with the member at `from` moved to `at`.
+    const auto moved = [](const pd::PartyMove& m, int at) {
+        std::array<int, 8> o{};
+        int k = 0;
+        for (int i = 0; i < m.members; ++i)
+            if (i != m.from) o[std::size_t(k++)] = m.heroes[std::size_t(i)];
+        for (int i = m.members - 1; i > at; --i) o[std::size_t(i)] = o[std::size_t(i - 1)];
+        o[std::size_t(at)] = m.heroes[std::size_t(m.from)];
+        return o;
+    };
+    const auto same = [](const std::array<int, 8>& a, const std::array<int, 8>& b, int n) {
+        for (int i = 0; i < n; ++i)
+            if (a[std::size_t(i)] != b[std::size_t(i)]) return false;
+        return true;
+    };
+
+    if (q.pending) {
+        q.pending = false;
+        const pd::PartyMove r = q;
+        std::array<int, 8> order{};
+        const char* why = nullptr;
+        if (st.party_phase != PartyPhase::Idle) why = "a walk is under way";
+        else if (!have_sites) why = "no Status site for this game";
+        else if (now < r.frame || now - r.frame > 3u) why = "stale";
+        else if (r.from < 0 || r.to < 0 || r.from >= r.members || r.to >= r.members || r.from == r.to)
+            why = "no such place";
+        else if (!player_has_control(g, bus, map, now)) why = "the player does not have control";
+        else if (any_walk(st)) why = "another walk is under way";
+        else if (!read_order(bus, r.members, &order) || !same(order, moved(r, r.from), r.members))
+            why = "the game's order is not the panel's";
+        std::fprintf(stderr, "[drag] party %d -> %d at frame %llu: %s%s\n", r.from, r.to,
+                     static_cast<unsigned long long>(now), why ? "ignored, " : "Select", why ? why : "");
+        GSR_PANEL_LOG("drag party %d->%d: %s", r.from, r.to, why ? why : "start");
+        if (why != nullptr) return;
+        st.party = r;
+        st.party_phase = PartyPhase::Main;
+        st.party_moved = false;
+        st.party_since = now;
+        st.party_steps = st.party_menu_frames = st.party_backs = 0;
+        pt::press(pt::kSelect);
+        return;
+    }
+    pt::drop_taps();   // taps and drags during the walk are dropped
+
+    if (st.party_phase == PartyPhase::Back) {
+        if (player_has_control(g, bus, map, now)) {
+            std::fprintf(stderr, "[drag] party: %s at frame %llu (%d B)\n",
+                         st.party_moved ? "moved, back in the field" : "backed out",
+                         static_cast<unsigned long long>(now), st.party_backs);
+            GSR_PANEL_LOG("drag party %s (%d B)", st.party_moved ? "done" : "backed out", st.party_backs);
+            st.party_phase = PartyPhase::Idle;
+        } else if (g.battle_active != nullptr && g.battle_active(bus)) {
+            st.party_phase = PartyPhase::Idle;   // never B into a battle
+        } else if (st.party_backs >= kUseMaxBacks) {
+            std::fprintf(stderr, "[drag] party: stopped backing out at frame %llu (%d B, no control yet)\n",
+                         static_cast<unsigned long long>(now), st.party_backs);
+            GSR_PANEL_LOG("drag party stopped backing out");
+            st.party_phase = PartyPhase::Idle;
+        } else if (pt::idle() && now >= st.party_back_at + kUseBackEvery) {
+            pt::press(pt::kB);
+            ++st.party_backs;
+            st.party_back_at = now;
+            std::fprintf(stderr, "[drag] party: B at frame %llu\n", static_cast<unsigned long long>(now));
+        }
+        return;
+    }
+
+    MenuRow row;
+    const bool menu = st.party_phase == PartyPhase::Main && read_menu(g, bus, oam, &row, true, false) && row.n == 4;
+    st.party_menu_frames = menu ? st.party_menu_frames + 1 : 0;
+    const auto step = [&](std::uint16_t key, const char* name, int at, int to) {
+        pt::press(key);
+        ++st.party_steps;
+        st.party_since = now;
+        std::fprintf(stderr, "[drag] party %s: %s at frame %llu (%d -> %d)\n", party_phase_name(st.party_phase),
+                     name, static_cast<unsigned long long>(now), at, to);
+    };
+    const char* abandon = nullptr;
+    ml::View v;
+    if (g.battle_active != nullptr && g.battle_active(bus)) {
+        st.party_phase = PartyPhase::Idle;
+        std::fprintf(stderr, "[drag] party: stopped, a battle\n");
+        return;
+    } else if (now - st.party_since > kUseStepFrames) {
+        abandon = "the screen did not come";
+    } else if (st.party_steps > kUseMaxSteps) {
+        abandon = "too many moves";
+    } else if (!pt::idle()) {
+        // the last press is still held or just released
+    } else if (st.party_phase == PartyPhase::Main) {
+        if (st.party_menu_frames >= kUseMenuSettle) {
+            if (row.cursor == pd::kMainStatus) {
+                pt::press(pt::kA);
+                std::fprintf(stderr, "[drag] party main menu: A at frame %llu\n", static_cast<unsigned long long>(now));
+                st.party_phase = PartyPhase::Who;
+                st.party_since = now;
+            } else {
+                const int right = (pd::kMainStatus - row.cursor + row.n) % row.n;
+                const bool go_right = right <= row.n - right;
+                step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, pd::kMainStatus);
+            }
+        }
+    } else if (st.party_phase == PartyPhase::Who) {
+        std::array<int, 8> order{};
+        if (current_list(g, bus, now, &v) && v.kind == ml::Kind::Grid && v.site == sites.status_who) {
+            // Where the member is now: the order must be the panel's with
+            // that member moved and nothing else.
+            int at = -1;
+            if (v.count < st.party.members || !read_order(bus, st.party.members, &order)) {
+                abandon = "the game's party is not the panel's";
+            } else {
+                for (int i = 0; i < st.party.members; ++i)
+                    if (order[std::size_t(i)] == st.party.heroes[std::size_t(st.party.from)]) at = i;
+                if (at < 0 || !same(order, moved(st.party, at), st.party.members))
+                    abandon = "the game's order is not the panel's";
+            }
+            if (abandon != nullptr) {
+            } else if (at == st.party.to) {
+                std::fprintf(stderr, "[drag] party: member %d now at %d at frame %llu (%d presses); B to the field\n",
+                             st.party.from, at, static_cast<unsigned long long>(now), st.party_steps);
+                GSR_PANEL_LOG("drag party moved %d->%d", st.party.from, at);
+                st.party_moved = true;
+                st.party_phase = PartyPhase::Back;
+                st.party_backs = 0;
+                st.party_back_at = 0;
+            } else if (v.cursor != at) {
+                step(at > v.cursor ? pt::kRight : pt::kLeft, at > v.cursor ? "Right" : "Left", v.cursor, at);
+            } else {
+                const bool later = st.party.to > at;
+                step(later ? pt::kR : pt::kL, later ? "R" : "L", at, at + (later ? 1 : -1));
+            }
+        }
+    }
+    if (abandon != nullptr) {
+        std::fprintf(stderr, "[drag] party walk abandoned at frame %llu (%s): %s\n",
+                     static_cast<unsigned long long>(now), party_phase_name(st.party_phase), abandon);
+        GSR_PANEL_LOG("drag party abandoned (%s): %s", party_phase_name(st.party_phase), abandon);
+        st.party_phase = player_has_control(g, bus, map, now) ? PartyPhase::Idle : PartyPhase::Back;
+        st.party_moved = false;
+        st.party_backs = 0;
+        st.party_back_at = 0;
+    }
+}
+
+// The Djinn drag's walk (panel_drag.h), started by a drop on the Djinn
+// screen (below, update()). Closed loop like the list walk: the cursor
+// re-read from the screen's frame call before every press.
+inline void djinn_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu) {
+    State& st = state();
+    namespace ml = gsr::menu_lists;
+    namespace pt = gsr::panel_touch;
+    if (st.dj_phase == DjinnPhase::Idle) return;
+    pt::drop_taps();
+    const std::uint64_t now = ppu->frame_count();
+    ml::View v;
+    const bool seen = current_list(g, bus, now, &v, kListGone);
+    const bool djinn = seen && v.kind == ml::Kind::Djinn && v.site == st.dj_site;
+    const bool fresh = djinn && current_list(g, bus, now, &v);   // its routine is running now
+    const bool confirm = !djinn && seen && v.kind == ml::Kind::Confirm && current_list(g, bus, now, &v);
+    if (st.screen != Screen::FieldMenu || (g.battle_active != nullptr && g.battle_active(bus))) {
+        std::fprintf(stderr, "[drag] djinn: stopped at frame %llu (%s), the menu went away\n",
+                     static_cast<unsigned long long>(now), djinn_phase_name(st.dj_phase));
+        GSR_PANEL_LOG("drag djinn stopped: the menu went away");
+        st.dj_phase = DjinnPhase::Idle;
+        return;
+    }
+    if (st.dj_phase == DjinnPhase::Back) {
+        if (fresh && !v.choice) {
+            std::fprintf(stderr, "[drag] djinn: backed out at frame %llu (%d B)\n",
+                         static_cast<unsigned long long>(now), st.dj_backs);
+            GSR_PANEL_LOG("drag djinn backed out (%d B)", st.dj_backs);
+            st.dj_phase = DjinnPhase::Idle;
+        } else if (st.dj_backs >= kDjinnMaxBacks) {
+            std::fprintf(stderr, "[drag] djinn: stopped backing out at frame %llu\n",
+                         static_cast<unsigned long long>(now));
+            st.dj_phase = DjinnPhase::Idle;
+        } else if (pt::idle() && now >= st.dj_back_at + kUseBackEvery) {
+            pt::press(pt::kB);
+            ++st.dj_backs;
+            st.dj_back_at = now;
+            std::fprintf(stderr, "[drag] djinn: B at frame %llu\n", static_cast<unsigned long long>(now));
+        }
+        return;
+    }
+    const auto step = [&](std::uint16_t key, const char* name) {
+        pt::press(key);
+        ++st.dj_steps;
+        st.dj_since = now;
+        std::fprintf(stderr, "[drag] djinn %s: %s at frame %llu (cursor %d)\n", djinn_phase_name(st.dj_phase),
+                     name, static_cast<unsigned long long>(now), v.cursor);
+    };
+    const auto next = [&](DjinnPhase p) {
+        pt::press(pt::kA);
+        std::fprintf(stderr, "[drag] djinn %s: A at frame %llu\n", djinn_phase_name(st.dj_phase),
+                     static_cast<unsigned long long>(now));
+        st.dj_phase = p;
+        st.dj_since = now;
+    };
+    const char* abandon = nullptr;
+    if (now - st.dj_since > kUseStepFrames) {
+        abandon = "the screen did not come";
+    } else if (st.dj_steps > kUseMaxSteps) {
+        abandon = "too many moves";
+    } else if (!pt::idle()) {
+        // the last press is still held or just released
+    } else if (st.dj_phase == DjinnPhase::Pick) {
+        if (fresh && !v.choice) {
+            const int col = v.cursor / 16, row = v.cursor % 16;
+            if (st.dj_col >= v.cols || st.dj_row >= v.col_rows[st.dj_col]) abandon = "the Djinni is not there";
+            else if (col != st.dj_col) step(st.dj_col > col ? pt::kRight : pt::kLeft, st.dj_col > col ? "Right" : "Left");
+            else if (row != st.dj_row) step(st.dj_row > row ? pt::kDownKey : pt::kUpKey, st.dj_row > row ? "Down" : "Up");
+            else next(DjinnPhase::Choose);
+        }
+    } else if (st.dj_phase == DjinnPhase::Choose) {
+        if (fresh && v.choice && v.choice_grid) {
+            // The Lost Age: the hand over the members; the game decides Give
+            // or Trade (with the Djinni under the hand) by its own rule.
+            const int col = v.cursor / 16;
+            if (st.dj_to_col >= v.cols) abandon = "no such member";
+            else if (col != st.dj_to_col)
+                step(st.dj_to_col > col ? pt::kRight : pt::kLeft, st.dj_to_col > col ? "Right" : "Left");
+            else if (st.dj_to_row >= 0 && st.dj_to_row < v.col_rows[col] && v.choice_row >= 0 &&
+                     v.choice_row != st.dj_to_row)
+                step(st.dj_to_row > v.choice_row ? pt::kDownKey : pt::kUpKey,
+                     st.dj_to_row > v.choice_row ? "Down" : "Up");
+            else next(DjinnPhase::Confirm);
+        } else if (fresh && v.choice) {
+            // The Broken Seal: one option per member, Set on its own and
+            // Give on the other's (measured with two).
+            const int option = v.cursor / 16;
+            if (st.dj_to_col >= v.cols) abandon = "no such option";
+            else if (option != st.dj_to_col)
+                step(st.dj_to_col > option ? pt::kRight : pt::kLeft, st.dj_to_col > option ? "Right" : "Left");
+            else next(DjinnPhase::Confirm);
+        }
+    } else if (st.dj_phase == DjinnPhase::Confirm) {
+        if (confirm) {
+            if (v.cols == 0) {
+                abandon = "the game asks to Set it";
+            } else {
+                pt::press(pt::kA);
+                std::fprintf(stderr, "[drag] djinn: A on \"Is this OK?\" at frame %llu; the game takes over\n",
+                             static_cast<unsigned long long>(now));
+                GSR_PANEL_LOG("drag djinn %d.%d -> %d confirmed", st.dj_col, st.dj_row, st.dj_to_col);
+                st.dj_phase = DjinnPhase::Idle;
+            }
+        }
+    }
+    if (abandon != nullptr) {
+        std::fprintf(stderr, "[drag] djinn walk abandoned at frame %llu (%s): %s\n",
+                     static_cast<unsigned long long>(now), djinn_phase_name(st.dj_phase), abandon);
+        GSR_PANEL_LOG("drag djinn abandoned (%s): %s", djinn_phase_name(st.dj_phase), abandon);
+        st.dj_phase = fresh && !v.choice ? DjinnPhase::Idle : DjinnPhase::Back;
+        st.dj_backs = 0;
+        st.dj_back_at = 0;
+    }
+}
+
 // Once per presented frame, from each game's publish_from_bus(), BEFORE
 // anything in it can return early. Returns the pre-game view to show, or null
 // when there is nothing mirrored this frame.
@@ -1238,6 +1566,12 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // The bottom screen's touches, turned into taps once a frame
     // (panel_touch.h). Before anything below can return early.
     gsr::panel_touch::pump();
+    // A drag's overlay is set again each frame by the screen that owns it.
+    gsr::map_panel::drag_overlay().on = false;
+    // A drag's walk is under way: every touch is dropped, as during the
+    // other walks (party_walk, djinn_walk).
+    if (st.party_phase != PartyPhase::Idle || st.dj_phase != DjinnPhase::Idle)
+        gsr::panel_touch::drop_taps();
     // The frame the top screen is showing, as the VBlank latch captured it:
     // its first row's registers and its OAM. The live bus can already be
     // part-way into the next frame by the time this runs.
@@ -1544,6 +1878,62 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
             (hand || (list_view.kind == ml::Kind::Grid && list_view.layout.x0 >= 0) || confirm || target || paged);
+        // A drag on the Djinn screen (panel_drag.h): a Djinni dropped on
+        // another member's column. While it is under way the Djinni's name
+        // follows the finger and the column it would go to is outlined.
+        // The Broken Seal: two members only (its Give with more is not
+        // measured).
+        if (djinn && settled && hand && !list_view.choice && st.screen == Screen::FieldMenu &&
+            (list_view.choice_grid || list_view.cols == kTbsDjinnMembers)) {
+            namespace pt = gsr::panel_touch;
+            const auto cell_at = [&](int px, int py, ml::DjinnCell* c) {
+                int cx = -1, cy = -1;
+                return gsr::map_panel::panel_to_console(px, py, &cx, &cy) &&
+                       ml::djinn_cell(list_view, hx, hy, cx, cy, c);
+            };
+            const auto column = [](const ml::DjinnCell& c, int* y, int* h) {
+                *y = c.row >= 0 ? c.y : ml::kDjinnHeadY0;
+                *h = c.row >= 0 ? c.h : ml::kDjinnRowsY1 - ml::kDjinnHeadY0;
+            };
+            int x0 = 0, y0 = 0, x = 0, y = 0;
+            ml::DjinnCell from, over;
+            if (pt::dragging(&x0, &y0, &x, &y) && cell_at(x0, y0, &from) && from.row >= 0) {
+                gsr::map_panel::DragOverlay& d = gsr::map_panel::drag_overlay();
+                d = gsr::map_panel::DragOverlay{};
+                d.on = true;
+                d.content = gsr::map_panel::Content::PreGame;
+                d.console = true;
+                d.src_x = from.x; d.src_y = from.y; d.src_w = from.w; d.src_h = from.h;
+                d.grab_x = x0; d.grab_y = y0; d.at_x = x; d.at_y = y;
+                if (cell_at(x, y, &over) && over.col != from.col) {
+                    d.tgt_x = over.x;
+                    d.tgt_w = over.w;
+                    column(over, &d.tgt_y, &d.tgt_h);
+                }
+            }
+            pt::Drop drop;
+            if (pt::take_drop(&drop)) {
+                const bool ok = !any_walk(st) && cell_at(drop.x0, drop.y0, &from) && from.row >= 0 &&
+                                cell_at(drop.x, drop.y, &over) && over.col != from.col;
+                std::fprintf(stderr, "[drag] djinn: drop panel %d,%d -> %d,%d at frame %llu: %s",
+                             drop.x0, drop.y0, drop.x, drop.y, static_cast<unsigned long long>(now),
+                             ok ? "" : "ignored\n");
+                if (ok)
+                    std::fprintf(stderr, "Djinni %d.%d onto member %d (row %d)\n", from.col, from.row,
+                                 over.col, over.row);
+                GSR_PANEL_LOG("drag djinn drop %d,%d->%d,%d ok=%d", drop.x0, drop.y0, drop.x, drop.y, int(ok));
+                if (ok) {
+                    st.dj_phase = DjinnPhase::Pick;
+                    st.dj_col = from.col;
+                    st.dj_row = from.row;
+                    st.dj_to_col = over.col;
+                    st.dj_to_row = over.row;
+                    st.dj_site = list_view.site;
+                    st.dj_since = now;
+                    st.dj_steps = st.dj_backs = 0;
+                }
+            }
+        }
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
@@ -1849,6 +2239,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
 
     // Tap-to-use: the party panel's request, and its walk (above).
     use_walk(g, bus, ppu, oam, map);
+    // Drag: the party panel's move, and the Djinn screen's (above).
+    party_walk(g, bus, ppu, oam, map);
+    djinn_walk(g, bus, ppu);
 
     // Name entry's walk, closed loop like the menu's: before each press the
     // cursor is noted again and must agree with the hand on screen; on the

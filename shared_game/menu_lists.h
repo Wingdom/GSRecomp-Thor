@@ -206,6 +206,11 @@ struct Note {
     int cols = 0;                        // Djinn: party members, and each one's Djinn
     std::int8_t col_rows[kDjinnCols] = {};
     bool choice = false;                 // Djinn: the choice after A (cols = options)
+    // Djinn, The Lost Age's choice (DjinnSite::has_mode): the hand moves over
+    // the whole screen, the column is the member and this the row (the
+    // other member's Djinni a Trade takes); -1 otherwise.
+    int choice_row = -1;
+    bool choice_grid = false;            // this screen's choice is that one (The Lost Age's)
     int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
@@ -351,18 +356,24 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         const auto ram = [](std::uint32_t a) { return (a >> 24) == 2u || (a >> 24) == 3u; };
         if (!ram(party) || !ram(rows)) return;
         Note n{Kind::Djinn, ppu->frame_count(), 0, 0, 0, 0, lr, Layout{}};
+        n.choice_grid = s.has_mode;
         n.cols = bus->read8(party + s.party_off);
         if (n.cols <= 0 || n.cols > kDjinnCols || col >= std::uint32_t(n.cols)) return;
         for (int c = 0; c < n.cols; ++c) n.col_rows[c] = std::int8_t(bus->read8(rows + s.rows_off + c));
         std::uint32_t mode = 0;
+        // The Broken Seal's choice: its option count is nonzero exactly
+        // while it is up (0 on the screen itself, measured). The row slot
+        // usually holds a pointer then, but 0 with Give on the second
+        // member's Djinni (measured), so the count decides.
+        std::uint32_t choice = 0, choices = 0;
+        const bool counted = s.has_choice && read_slot(bus, r, s.choice, &choice) &&
+                             read_slot(bus, r, s.choices, &choices) && choices != 0;
         if (s.has_mode && read_slot(bus, r, s.mode, &mode) && mode != 0) {
             n.choice = true;
+            n.choice_row = row < std::uint32_t(kDjinnAnyRow) ? int(row) : -1;
             row = kDjinnAnyRow;
-        } else if (row >= std::uint32_t(kDjinnAnyRow)) {
-            std::uint32_t choice = 0, choices = 0;
-            if (!s.has_choice || !read_slot(bus, r, s.choice, &choice) ||
-                !read_slot(bus, r, s.choices, &choices) || choices == 0 || choices > 4 ||
-                choice >= choices)
+        } else if (counted || row >= std::uint32_t(kDjinnAnyRow)) {
+            if (!counted || choices > 4 || choice >= choices)
                 return;
             n.cols = int(choices);
             n.choice = true;
@@ -447,6 +458,8 @@ struct View {
     int cols = 0;                        // Djinn: as in Note
     std::int8_t col_rows[kDjinnCols] = {};
     bool choice = false;
+    int choice_row = -1;                 // Djinn: as in Note
+    bool choice_grid = false;
     int rows = kRows;                    // Paged: rows a page
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
@@ -466,6 +479,8 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.layout = n.layout;
     v.cols = n.cols;
     v.choice = n.choice;
+    v.choice_row = n.choice_row;
+    v.choice_grid = n.choice_grid;
     v.sp = n.sp;
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
     if (n.kind == Kind::Djinn || n.kind == Kind::Confirm || n.kind == Kind::Pages) {
@@ -633,6 +648,42 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
     if (r < 0 || r >= v.col_rows[c] || r >= kDjinnAnyRow) return t;
     t.entry = c * 16 + r;
     return t;
+}
+
+// Where a drag on the Djinn screen went down or lifted (panel_drag.h): the
+// column (party member) under the point, counted from the hand's as
+// djinn_tap counts, and the Djinni's row there, or -1 on its head or below
+// its last Djinni. False off the columns (above the heads, the help box,
+// past the party). `cell`: the console rectangle of that name, x from 8 past
+// the column's left, 48 wide, 8 tall.
+struct DjinnCell {
+    int col = -1, row = -1;
+    int x = 0, y = 0, w = 0, h = 0;
+};
+inline bool djinn_cell(const View& v, int hx, int hy, int cx, int cy, DjinnCell* out) {
+    if (v.kind != Kind::Djinn || v.choice || cx < 8 || cy < kDjinnHeadY0 || cy >= kDjinnRowsY1)
+        return false;
+    const int col = v.cursor / 16, row = v.cursor % 16;
+    const int shown = (hx + kDjinnColW / 2) / kDjinnColW;
+    const int on = (cx - 8) / kDjinnColW;                  // the column on screen
+    const int c = col + on - shown;
+    if (c < 0 || c >= v.cols) return false;
+    DjinnCell d;
+    d.col = c;
+    d.x = 8 + on * kDjinnColW;
+    d.w = kDjinnColW - 8;
+    if (cy >= kDjinnRowsY0 && row < kDjinnAnyRow) {
+        // The hand's row's top, on the 8 px grid; rows from there.
+        const int top = ((hy + 1) & ~7) - 8 * row;
+        const int r = (cy - top) / 8;
+        if (cy >= top && r < v.col_rows[c] && r < kDjinnAnyRow) {
+            d.row = r;
+            d.y = top + 8 * r;
+            d.h = 8;
+        }
+    }
+    *out = d;
+    return true;
 }
 
 // A tap on "Is this OK?": the top box is A (its R line, for Trade and Give,

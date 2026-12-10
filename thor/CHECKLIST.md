@@ -3,9 +3,6 @@
 Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
-## Touch
-- [ ] **Drag to reorder** Djinn and party
-
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
 - [ ] **Romhack parity** — every new address for all 11 revisions; upstream's generator is not in the repo
@@ -17,7 +14,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
 - [ ] **TLA writes `hang_dump.log` on the Thor at every launch that loads a save** — "guest has not HALTed for several seconds", vblank 307, pc 0x03007DAE (IWRAM), lr 0x080171AB, r4 0x0E00C20F (save memory): likely the save read tripping the watchdog; the game plays on fine (seen 2026-12-10, `files/collection/games/The Lost Age/`)
-- [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) and tap-to-use's grid and workspace offsets (`2026-12-10-tap-to-use.md`) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
+- [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) and tap-to-use's grid and workspace offsets (`2026-12-10-tap-to-use.md`) and the drags' Status site (`2026-12-10-drag.md`) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · aiming utility Psynergy by touch (stays on buttons) · anything needing the disassembly ELF.
@@ -32,7 +29,7 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5)
 - [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7)
 - [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located
-- [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched (`thor/notes/2026-12-09-djinn-touch.md` §7)
+- [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched; the Djinn drag is off for TBS parties of 3+ until measured (`thor/notes/2026-12-09-djinn-touch.md` §7, `2026-12-10-drag.md` §5)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked
 - [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6)
 - [ ] **Battle touch, 3+ enemies** — a tap confirms only the enemy named; others need the D-pad (Thor, 3 enemies); 16 scripted encounters drew 1 enemy (`thor/notes/2026-12-10-battle-touch-more.md` §5)

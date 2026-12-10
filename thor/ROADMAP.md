@@ -519,7 +519,11 @@ panels cannot.
       games, Thor checked. `thor/notes/2026-12-10-touch-back.md`.
 - [x] **Tap an item or Psynergy to use it.** Done 2026-12-10: the member
       page drives the game's own menu by buttons (`notes/2026-12-10-tap-to-use.md`).
-- [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
+- [x] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
+      Done 2026-12-10, both games, on the games' own routes: a party row
+      onto another runs Status > "whose?" R / L; a Djinni onto another
+      member's column runs the Djinn screen's A, choice and "Is this OK?"
+      (the game picks Give or Trade). `notes/2026-12-10-drag.md`.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.

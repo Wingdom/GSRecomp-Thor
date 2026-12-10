@@ -66,6 +66,9 @@ struct Sites {
     // mask bit), a halfword or a byte.
     std::uint32_t equip_index = 0;
     bool equip_index_half = false;
+    // The main menu's Status > "whose status?" (a list site), where R and L
+    // move a member along the party order (panel_drag.h). 0: no party drag.
+    std::uint32_t status_who = 0;
 };
 
 // The main menu's options (ids 01 0F 02 07, measured both games).
