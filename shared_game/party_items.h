@@ -41,6 +41,7 @@
 #include "gba_bus.h"
 #include "gs_text_encode.h"
 #include "map_panel.h"
+#include "member_use.h"
 #include "panel_touch.h"
 #include "party_status.h"
 #include "radial_psynergy.h"
@@ -400,6 +401,34 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
                 continue;
             }
             if (!l.in_list(tap.x, tap.y)) { close(s, "a tap off the list"); continue; }
+            // Items and Psynergy: a row asks the game to use it, through its
+            // own menu (member_use.h; pregame_panel.h takes the request next
+            // frame and decides whether the game would allow it). The rows
+            // hit-tested are the ones last shown.
+            int use_row = -1, use_count = 0, use_id = -1;
+            if (s.tab == map_panel::MemberTab::Items && s.items.rows > 0) {
+                use_row = l.row_at(tap.x, tap.y, s.items.rows, map_panel::kItemsPerColumn, l.row_h);
+                use_count = s.items.rows;
+                if (use_row >= 0) use_id = s.items.row[std::size_t(use_row)].id;
+            } else if (s.tab == map_panel::MemberTab::Psynergy && s.items.psy.rows > 0) {
+                const int rows = s.items.psy.rows;
+                const int per_col = rows <= 2 * map_panel::kItemsPerColumn ? map_panel::kItemsPerColumn
+                                                                            : 2 * map_panel::kItemsPerColumn;
+                use_row = l.row_at(tap.x, tap.y, rows, per_col, l.list_h / per_col);
+                use_count = rows;
+                if (use_row >= 0) use_id = s.items.psy.row[std::size_t(use_row)].id;
+            }
+            if (use_row >= 0 && use_id >= 0) {
+                member_use::Request& q = member_use::request();
+                q = member_use::Request{true,
+                                        s.tab == map_panel::MemberTab::Items ? member_use::Kind::Item
+                                                                             : member_use::Kind::Psynergy,
+                                        at, s.hero, use_row, use_count, use_id, panel_touch::frame_now()};
+                std::fprintf(stderr, "[items] tap at panel %d,%d on %s row %d (id %d): use asked\n", tap.x,
+                             tap.y, map_panel::kMemberTabNames[int(s.tab)], use_row, use_id);
+                GSR_PANEL_LOG("items use asked tab=%d row=%d id=%d", int(s.tab), use_row, use_id);
+                continue;
+            }
             std::fprintf(stderr, "[items] tap at panel %d,%d on the list: nothing\n", tap.x, tap.y);
             continue;
         }

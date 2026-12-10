@@ -209,6 +209,7 @@ struct Note {
     int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
+    std::uint32_t sp = 0;                // Grid: sp at the frame call (the routine's locals)
 };
 
 inline Note& note() {
@@ -326,6 +327,7 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         }
         if (count == 0 || count > 16 || cursor >= count) return;
         note() = Note{Kind::Grid, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, s.layout};
+        note().sp = r[13];
         if (s.layout.x0 < 0) note().layout.cols = std::int16_t(count);
         return;
     }
@@ -448,6 +450,7 @@ struct View {
     int rows = kRows;                    // Paged: rows a page
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
+    std::uint32_t sp = 0;                // Grid: as in Note
 };
 
 // The list whose routine made a frame call at most `age` frames ago (2: it
@@ -463,6 +466,7 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.layout = n.layout;
     v.cols = n.cols;
     v.choice = n.choice;
+    v.sp = n.sp;
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
     if (n.kind == Kind::Djinn || n.kind == Kind::Confirm || n.kind == Kind::Pages) {
         v.cursor = n.cursor;

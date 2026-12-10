@@ -243,11 +243,23 @@ inline int pregame_pause_cursor(gba::GbaBus* bus) {
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
     return f[0x15Eu] == 1u ? int(f[0x8A70u]) : -1;
 }
+// Tap-to-use (shared_game/member_use.h): the menu lists its walk goes
+// through (tla_new_game.cpp's list sites), and the item command grid's item
+// word +0x16C and owner +0x216 in the menu workspace [0x030000DC], as its
+// builder 0x080FB410 reads them; the equip index is the record's +0x14A.
+inline bool pregame_use_sites(gsr::member_use::Sites* out) {
+    static const gsr::member_use::Sites s{TLA_ROM(0x080FA726u), TLA_ROM(0x080FD174u),
+                                          TLA_ROM(0x080FC886u), TLA_ROM(0x080FDCECu),
+                                          TLA_ROM(0x080FB2EAu), 0x030000DCu, 0x16Cu, 0x216u,
+                                          0x14Au, true};
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
                                          &pregame_field_menu_open, &pregame_battle_active,
                                          &pregame_shop_open, &tla_save_files_list,
-                                         &pregame_pause_cursor, &tla_qol_list};
+                                         &pregame_pause_cursor, &tla_qol_list, &pregame_use_sites};
 
 inline void publish_from_bus() {
     using gsr::map_panel::reg;

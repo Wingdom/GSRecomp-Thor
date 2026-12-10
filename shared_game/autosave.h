@@ -14,6 +14,7 @@
 #include <cstdint>
 #include "game_options.h"
 #include "gba_bus.h"
+#include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
 
 namespace gsr::autosave {
@@ -33,6 +34,10 @@ struct Game {
 
 inline const Game* game = nullptr;
 inline int last_room = -1;  // -1: no baseline yet
+// The last frame the poll ran with the field up: the player had control then
+// (member_use.h starts a tap's menu walk only within a frame or two of it).
+inline std::uint64_t poll_frame = 0;
+inline bool poll_seen = false;
 
 inline void install(const Game& g) { game = &g; }
 inline void reset() { last_room = -1; }
@@ -41,6 +46,10 @@ inline void on_entry(std::uint32_t pc) {
     if (!game || pc != game->poll) return;
     gba::GbaBus* b = gbarecomp::active_bus();
     if (!b || b->read32(game->field) == 0) return;
+    if (const gba::GbaPpu* ppu = gbarecomp::active_ppu()) {
+        poll_frame = ppu->frame_count();
+        poll_seen = true;
+    }
     const int room = b->read16(game->room);
     if (room == last_room) return;
     const bool baseline = last_room < 0;
