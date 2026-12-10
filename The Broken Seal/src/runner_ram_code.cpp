@@ -2112,6 +2112,17 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080A4350u), Slot{10, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
                 {GS_ROM(0x080B0C58u), Slot{7, 0}, Slot{9, 0}, 0, kShopRow},    // a shop's wares
                 {GS_ROM(0x0801D772u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
+                // The shop's party picks (count: a byte at +0x3A7 of the shop
+                // workspace) and Sell's item grid; cursor r7 in each.
+                {GS_ROM(0x080B1BBAu), Slot{7, 0}, Slot{6, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x3A7},                          // Sell: whose?
+                {GS_ROM(0x080B0EA8u), Slot{7, 0}, Slot{10, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x3A7},                          // Buy: who carries it?
+                {GS_ROM(0x080B1D80u), Slot{7, 0}, Slot{9, 0}, 0,
+                 gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Target picks.
+                {GS_ROM(0x080A3B22u), Slot{10, 0}, Slot{-1, 0x14}, 0, kHeads},     // Give: to whom?
+                {GS_ROM(0x080A651Au), Slot{8, 0}, Slot{11, 0}, 0, kHeads},         // Psynergy: on whom?
             };
             static const ListSite kLists[] = {
                 {GS_ROM(0x080A5962u), Slot{8, 0}, 0x38, 0x30},            // Which item?
@@ -2129,8 +2140,10 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             static const gsr::menu_lists::ConfirmSite kConfirms[] = {
                 {GS_ROM(0x080AE214u), Slot{-1, 0x04}},
             };
+            // Status pick > Select: "Current Djinn", no cursor.
+            static const gsr::menu_lists::PagesSite kPages[] = {{GS_ROM(0x080A79AEu)}};
             gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
-                                           kConfirms);
+                                           kConfirms, kPages);
         }
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

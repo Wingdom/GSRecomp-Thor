@@ -34,7 +34,7 @@
 
 namespace gsr::menu_lists {
 
-enum class Kind : std::uint8_t { None, Grid, List, Djinn, Confirm };
+enum class Kind : std::uint8_t { None, Grid, List, Djinn, Confirm, Pages };
 
 // A value at the frame call: a register (reg >= 0) or a word at sp + off.
 struct Slot {
@@ -61,6 +61,9 @@ struct GridSite {
     Slot cursor, count;
     std::int16_t fixed_count = 0;      // > 0: the count, not a slot
     Layout layout;
+    // >= 0: the count is the signed byte this far past the `count` slot's
+    // value (a pointer), not the value itself.
+    std::int16_t count_byte = -1;
 };
 
 // Party heads, four to a row at the top left ("Whose item?").
@@ -69,6 +72,12 @@ inline constexpr Layout kHeads{4, 0, 24, 32, 4, 1, 0};
 inline constexpr Layout kItemCommands{108, 29, 40, 8, 3, 2, 3};
 // A shop's wares: icons 32 px apart from x 8, y 104, price tags below.
 inline constexpr Layout kShopRow{4, 98, 32, 36, 7, 1, 0};
+// A shop's party heads (Sell: whose item; Buy: who carries it): 32x32
+// sprites 24 px apart from x 0, y 98.
+inline constexpr Layout kShopHeads{4, 98, 24, 32, 4, 1, 0};
+// A member's items to sell: 16 px icons, five to a row from (144, 104),
+// three rows.
+inline constexpr Layout kSellItems{144, 104, 16, 16, 5, 3, 0};
 // Quality of Life (quality_of_life_menu.h, painted from 16,24): six rows,
 // 12 px apart, text from y 38; its title line above, its help line at 120.
 inline constexpr Layout kQolRows{16, 36, 208, 12, 1, 6, 0};
@@ -135,6 +144,14 @@ struct ConfirmSite {
     Slot pair;
 };
 inline constexpr int kConfirmTopY1 = 34, kConfirmRY0 = 18, kConfirmRX0 = 112;
+
+// A screen with no cursor: Status pick > Select's "Current Djinn". Left /
+// Right turn its page (two in TLA, one in TBS); A, B and Select close it.
+// Its "SE: Return" box is top right (x 104 on, above y 34).
+struct PagesSite {
+    std::uint32_t lr = 0;
+};
+inline constexpr int kPagesReturnX0 = 104, kPagesReturnY1 = 34;
 
 struct Note {
     Kind kind = Kind::None;
@@ -214,10 +231,10 @@ inline void research_poke(gba::GbaBus* bus, std::uint64_t frame) {
 
 // From each game's frame-routine hook, every frame call. `lr` without its
 // Thumb bit.
-template <std::size_t NP, std::size_t NL, std::size_t ND, std::size_t NC>
+template <std::size_t NP, std::size_t NL, std::size_t ND, std::size_t NC, std::size_t NG>
 inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSite (&grids)[NP],
                           const ListSite (&lists)[NL], const DjinnSite (&djinn)[ND],
-                          const ConfirmSite (&confirms)[NC]) {
+                          const ConfirmSite (&confirms)[NC], const PagesSite (&pages)[NG]) {
     trace_frame_call(lr, r);
     gba::GbaBus* bus = gbarecomp::active_bus();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
@@ -228,6 +245,10 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         std::uint32_t cursor = 0, count = std::uint32_t(s.fixed_count);
         if (!read_slot(bus, r, s.cursor, &cursor)) return;
         if (s.fixed_count <= 0 && !read_slot(bus, r, s.count, &count)) return;
+        if (s.count_byte >= 0) {
+            if ((count >> 24) != 2u && (count >> 24) != 3u) return;
+            count = std::uint32_t(std::int8_t(bus->read8(count + std::uint32_t(s.count_byte))));
+        }
         if (count == 0 || count > 16 || cursor >= count) return;
         note() = Note{Kind::Grid, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, s.layout};
         return;
@@ -284,6 +305,11 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         note() = n;
         return;
     }
+    for (const PagesSite& s : pages) {
+        if (s.lr != lr) continue;
+        note() = Note{Kind::Pages, ppu->frame_count(), 0, 1, 0, 0, lr, Layout{}};
+        return;
+    }
 }
 
 struct View {
@@ -312,7 +338,7 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.cols = n.cols;
     v.choice = n.choice;
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
-    if (n.kind == Kind::Djinn || n.kind == Kind::Confirm) {
+    if (n.kind == Kind::Djinn || n.kind == Kind::Confirm || n.kind == Kind::Pages) {
         v.cursor = n.cursor;
     } else if (n.kind == Kind::Grid) {
         const int per_page = n.layout.cols * n.layout.rows;
@@ -424,8 +450,11 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
 }
 
 // A tap on "Is this OK?": the top box is A (its R line, for Trade and Give,
-// is R), anything below it B. 0 off the picture.
+// is R), anything below it B. On a Pages screen: "SE: Return" B, anything
+// else 'r' (Right, the next page). 0 off the picture.
 inline char confirm_tap(const View& v, int cx, int cy) {
+    if (v.kind == Kind::Pages && cx >= 0 && cy >= 0)
+        return cx >= kPagesReturnX0 && cy < kPagesReturnY1 ? 'B' : 'r';
     if (v.kind != Kind::Confirm || cx < 0 || cy < 0) return 0;
     if (cy >= kConfirmTopY1) return 'B';
     if (v.cols != 0 && cy >= kConfirmRY0 && cx >= kConfirmRX0) return 'R';
