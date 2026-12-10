@@ -1033,6 +1033,18 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x080FB2EAu), Slot{8, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
                 {TLA_ROM(0x08108D2Au), Slot{-1, 0x24}, Slot{8, 0}, 0, kShopRow},  // a shop's wares
                 {TLA_ROM(0x080403C4u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
+                // The shop's party picks, through its cursor helper 0x08108690
+                // (count: a byte at +0x504 of the shop workspace), and Sell's
+                // item grid.
+                {TLA_ROM(0x08109C70u), Slot{-1, 0x04}, Slot{6, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x504},                          // Sell: whose?
+                {TLA_ROM(0x08108F64u), Slot{-1, 0x24}, Slot{10, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x504},                          // Buy: who carries it?
+                {TLA_ROM(0x08109F46u), Slot{10, 0}, Slot{-1, 0x08}, 0,
+                 gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Target picks, through the cursor helper 0x08104C00.
+                {TLA_ROM(0x080FAAD8u), Slot{-1, 0x0C}, Slot{9, 0}, 0, kHeads},       // Give: to whom?
+                {TLA_ROM(0x080FD454u), Slot{-1, 0x00}, Slot{8, 0}, 0, kHeads},       // Psynergy: on whom?
             };
             static const ListSite kLists[] = {
                 {TLA_ROM(0x080FC886u), Slot{8, 0}, 0x38, 0x30},           // Which item?
@@ -1050,7 +1062,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
             static const gsr::menu_lists::ConfirmSite kConfirms[] = {
                 {TLA_ROM(0x0810448Eu), Slot{-1, 0x04}},
             };
-            gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms);
+            // Status pick > Select: "Current Djinn", no cursor, two pages.
+            static const gsr::menu_lists::PagesSite kPages[] = {{TLA_ROM(0x080FE7D2u)}};
+            gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms, kPages);
         }
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());

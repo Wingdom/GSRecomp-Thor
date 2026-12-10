@@ -1221,7 +1221,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         int hx = 0, hy = 0;
         namespace ml = gsr::menu_lists;
         const bool djinn = list_view.kind == ml::Kind::Djinn;
-        const bool confirm = list_view.kind == ml::Kind::Confirm;
+        const bool confirm = list_view.kind == ml::Kind::Confirm || list_view.kind == ml::Kind::Pages;
         const bool hand = ml::hand(oam, &hx, &hy, djinn ? ml::kDjinnHandTile : ml::kHandTile);
         const bool settled =
             shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
@@ -1247,7 +1247,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             const bool qol = list_view.site == kQolSite;
             const unsigned scroll =
                 dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' || cb == 'R' ? gsr::panel_touch::kR :
-                cb == 'A' ? gsr::panel_touch::kA :
+                cb == 'A' ? gsr::panel_touch::kA : cb == 'r' ? gsr::panel_touch::kRight :
                 entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
                 : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
@@ -1255,11 +1255,12 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             const bool back = cb == 'B' || (!confirm && entry < 0 && scroll == 0u && settled && on &&
                                             ground_around(cx, cy));
             const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
-            const char* kind = confirm ? "confirm" : djinn ? "djinn" : pick ? "grid" : "list";
+            const char* kind = list_view.kind == ml::Kind::Pages ? "pages" : confirm ? "confirm" : djinn ? "djinn" : pick ? "grid" : "list";
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "-> %s%d (cursor %d of %d)\n", kind, tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
                          back ? "B " : scroll == gsr::panel_touch::kA ? "A " :
+                         scroll == gsr::panel_touch::kRight ? "Right " :
                          scroll == gsr::panel_touch::kL ? "L " :
                          scroll == gsr::panel_touch::kR ? "R " : !settled ? "dropped, not ready " :
                          entry < 0 ? "dropped, no entry " : "entry ", entry, list_view.cursor,

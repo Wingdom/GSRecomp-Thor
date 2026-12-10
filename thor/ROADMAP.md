@@ -491,7 +491,12 @@ panels cannot.
       Item/Psynergy lists, item commands, shop wares, Quality of Life,
       Pause > settings: each cursor read on its routine's frame call, a tap
       walks it with the D-pad then A. Tap = buttons in both games.
-      `thor/notes/2026-12-09-list-touch.md`. Left: target picks, Sell (§7).
+      `thor/notes/2026-12-09-list-touch.md`.
+- [x] **Touch the remaining menu lists** (2026-12-09). Shop Sell (member,
+      item) and Buy's carrier, Give and Psynergy target picks, Current
+      Djinn (page / Return). Tap = buttons, both games.
+      `thor/notes/2026-12-09-more-lists-touch.md`. Left: Artifacts and
+      Repair picks (unreachable in the savestates).
 - [x] **Touch the Djinn screen** (2026-12-09). A Djinni: walk there, A; a
       head: its column; the L / R lines: L / R; TBS's Set / Give after A.
       Tap = buttons in both games. `thor/notes/2026-12-09-djinn-touch.md`.
