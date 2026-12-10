@@ -123,3 +123,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-10 · Tap an item or field Psynergy on the member page: the game's own menu is driven by buttons to Use / A, both games; rows the game refuses ignore taps; `2026-12-10-tap-to-use.md`.
 - 2026-12-10 · Drag a party row onto another (Status R/L) and a Djinni onto another member (A, choice, OK; game picks Give/Trade), both games, = buttons; `2026-12-10-drag.md`.
 - 2026-12-10 · TLA `hang_dump.log` at launch gone: TLA never HALTs, so the watchdog arms at the first HALTCNT write (TBS still armed); `2026-12-10-hang-watchdog.md`.
+- 2026-12-10 · No empty bottom frame as field menus open/close: party panel before, last menu picture after, both games; `2026-12-10-menu-empty-frames.md`.
