@@ -397,6 +397,21 @@ Those are handled ahead of the rebindable path on the raw keycode, so `keybinds.
 not affect them. Launch from a normal terminal, never from the Claude desktop terminal
 (§8). One play-through yields every scene a sweep wants.
 
+**On the Thor** (no keyboard, so no slots): tap ≡ at the right edge of the top screen,
+then **Save capture** (upstream's report feature, 8d65742). It writes a loadable state at
+the next safe boundary, plus the last two seconds of frames (57–68 MB a folder), to
+`files/collection/games/The Lost Age/logs/tla_rewind_NNNN/report.state` or
+`…/The Broken Seal/logs/gpu_rewind_NNNN/report.state`. Pull it and load it as any state:
+
+```sh
+adb shell "run-as io.github.shmargus.gsrecomp ls 'files/collection/games/The Lost Age/logs'"
+adb exec-out run-as io.github.shmargus.gsrecomp cat "files/collection/games/The Lost Age/logs/tla_rewind_0001/report.state" > work/states/tla.<scene>
+./TLARecomp --rom … --load-state work/states/tla.<scene>
+```
+
+Checked 2026-12-10 in both games: written on the Thor, loaded by the desktop build
+(`savestate_loaded`, TLA frame 8463, TBS 7046).
+
 **THE BASELINE TRAP.** For a no-suppression baseline pass `GBARECOMP_HIDE_BG=off`, never
 an empty value. A savestate restores a *latched framebuffer*, and `present_first()` serves
 that latch instead of re-rendering whenever one exists and the view has not changed — so a
