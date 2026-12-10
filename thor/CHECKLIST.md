@@ -4,7 +4,6 @@ Only open work. When an item is done, delete its line here and add one line
 under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Touch
-- [ ] **Touch in battle** — command row (BG1), pickers, targets; cursors not yet found
 - [ ] **Touch B on full-screen screens** — Djinn, Quality of Life and the like show no ground to tap, so only a button backs out (`thor/notes/2026-12-09-menu-touch.md` §6)
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
@@ -22,7 +21,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
 - [ ] **TLA battle pointer blinks off for 2 frames as it slides in** — it starts half over the enemy's name box; same for the picker hand and icon on the frame a list opens, before its box draws (`thor/notes/2026-12-08-battle-bottom.md` §6)
-- [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
+- [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · anything needing the disassembly ELF.
@@ -39,3 +38,5 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched (`thor/notes/2026-12-09-djinn-touch.md` §7)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
+- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members; with 3+ enemies a tap confirms only the named one (Thor, 3 enemies), others by D-pad (`thor/notes/2026-12-09-battle-touch.md` §6)
+- [ ] **Battle touch, multi-page Psynergy / Djinn / Summon lists** — only the Item picker's page marker was run; Summon pages are 4 rows (`thor/notes/2026-12-09-battle-touch.md` §6)

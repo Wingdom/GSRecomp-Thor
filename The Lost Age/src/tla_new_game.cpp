@@ -1070,7 +1070,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
             static const gsr::menu_lists::PagesSite kPages[] = {{TLA_ROM(0x080FE7D2u)}};
             gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
-            // (thor/notes/2026-12-10-battle-touch.md).
+            // (thor/notes/2026-12-09-battle-touch.md).
             static const gsr::menu_lists::PagedSite kPaged[] = {
                 {TLA_ROM(0x0804A814u), Slot{8, 0}, Slot{11, 0}, Slot{-1, 0x44}, 5},   // Psynergy
                 {TLA_ROM(0x080490BEu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},  // Djinn

@@ -2150,7 +2150,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
                                            kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
-            // (thor/notes/2026-12-10-battle-touch.md).
+            // (thor/notes/2026-12-09-battle-touch.md).
             static const gsr::menu_lists::PagedSite kPaged[] = {
                 {GS_ROM(0x08026028u), Slot{10, 0}, Slot{-1, 0x3C}, Slot{-1, 0x44}, 5},  // Psynergy
                 {GS_ROM(0x0802489Cu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},     // Djinn

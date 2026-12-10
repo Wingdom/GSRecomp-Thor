@@ -503,8 +503,12 @@ panels cannot.
 - [x] **Touch the Djinn confirmation** (2026-12-09). "Is this OK?": the
       question is A, its R line R, below it B. Both games, tap = buttons.
       `thor/notes/2026-12-09-djinn-confirm.md`.
-- [ ] **Touch in battle**, by synthesised button presses rather than
-      writing RAM — slower but far safer. Cursors not yet found.
+- [x] **Touch in battle** (2026-12-09), by synthesised button presses
+      rather than writing RAM. Icon rows (Fight, commands), the four
+      pickers (row, page marker), ally targets by HP box column, the
+      enemy's name as A, ground as B. Tap = buttons, both games.
+      `thor/notes/2026-12-09-battle-touch.md`. Left: 3+ enemies, 4 members,
+      multi-page Psynergy/Djinn/Summon lists (no savestates).
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn
