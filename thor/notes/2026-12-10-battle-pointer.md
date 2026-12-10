@@ -63,6 +63,15 @@ included): 485/485 identical.
 TLA encounter (Punch Ant): Attack target, crystal over the ant on top, copy
 over "Punch Ant" below; Item list open, no hand or icons on top; Herb, ally
 pointer over Felix on top, copy above his HP box. No crash.
+Bottom screen, both games (new APK): TBS Vermin, Attack: copy over
+"Vermin"; Psynergy list hand and icons below only; Cure on Isaac / Garet:
+copy above "HP 41/41" / "HP 45/45", pointer on top for both (Garet's sits
+next to his HP box). TLA Psynergy list (Quake, Earthquake, Cure): icons
+below only. TLA Earthquake on Punch Ant + a bird: the main pointer is right
+(top over the ant, copy over "Punch Ant"), but the bird's smaller pointer is
+missing on top and floats unlabelled below. Both rules ignore it, so it is
+another sprite type (affine or blended), not this change: checklist,
+Known bugs.
 
 ## 5. Open
 

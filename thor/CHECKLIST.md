@@ -20,6 +20,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
+- [ ] **Range target: the side pointer is missing on top** — TLA Earthquake on 2 enemies (Thor): the smaller pointer over the second enemy is gone on top and floats unlabelled below; not the main pointer's sprite type, likely affine; predates the 12-10 rule; desktop states have 1 enemy, pull the Thor save to reproduce (`thor/notes/2026-12-10-battle-pointer.md` §4)
 - [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
@@ -29,7 +30,7 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
 - [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked
-- [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
+- [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label (needs a state with 5+ targets)
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box
 - [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5)
 - [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7)
