@@ -1221,12 +1221,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         int hx = 0, hy = 0;
         namespace ml = gsr::menu_lists;
         const bool djinn = list_view.kind == ml::Kind::Djinn;
+        const bool confirm = list_view.kind == ml::Kind::Confirm;
         const bool hand = ml::hand(oam, &hx, &hy, djinn ? ml::kDjinnHandTile : ml::kHandTile);
         const bool settled =
             shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
-            (hand || list_view.kind == ml::Kind::Grid);
+            (hand || list_view.kind == ml::Kind::Grid || confirm);
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
@@ -1235,25 +1236,31 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // lines at the top (menu_lists.h djinn_tap).
             const ml::DjinnTap dt =
                 djinn && settled && on ? ml::djinn_tap(list_view, hx, hy, cx, cy) : ml::DjinnTap{};
-            const int entry = djinn ? dt.entry
+            // "Is this OK?" after Set / Trade / Give: the question is A, its R
+            // line R, anything below B (menu_lists.h confirm_tap).
+            const char cb = confirm && settled && on ? ml::confirm_tap(list_view, cx, cy) : 0;
+            const int entry = confirm ? -1 : djinn ? dt.entry
                               : settled && on ? ml::hit(list_view, hx, hy, cx, cy) : -1;
             // Quality of Life shows six rows at a time: a tap on its title
             // line is L (six up), on its help line R (six down), as its own
             // buttons page it.
             const bool qol = list_view.site == kQolSite;
             const unsigned scroll =
-                dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' ? gsr::panel_touch::kR :
+                dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' || cb == 'R' ? gsr::panel_touch::kR :
+                cb == 'A' ? gsr::panel_touch::kA :
                 entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
                 : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
                 : cy >= ml::kQolHelpY0 && cy < ml::kQolHelpY0 + 12 ? gsr::panel_touch::kR : 0u;
-            const bool back = entry < 0 && scroll == 0u && settled && on && ground_around(cx, cy);
+            const bool back = cb == 'B' || (!confirm && entry < 0 && scroll == 0u && settled && on &&
+                                            ground_around(cx, cy));
             const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
-            const char* kind = djinn ? "djinn" : pick ? "grid" : "list";
+            const char* kind = confirm ? "confirm" : djinn ? "djinn" : pick ? "grid" : "list";
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "-> %s%d (cursor %d of %d)\n", kind, tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
-                         back ? "B " : scroll == gsr::panel_touch::kL ? "L " :
+                         back ? "B " : scroll == gsr::panel_touch::kA ? "A " :
+                         scroll == gsr::panel_touch::kL ? "L " :
                          scroll == gsr::panel_touch::kR ? "R " : !settled ? "dropped, not ready " :
                          entry < 0 ? "dropped, no entry " : "entry ", entry, list_view.cursor,
                          list_view.count);

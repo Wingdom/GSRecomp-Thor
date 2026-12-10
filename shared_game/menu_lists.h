@@ -34,7 +34,7 @@
 
 namespace gsr::menu_lists {
 
-enum class Kind : std::uint8_t { None, Grid, List, Djinn };
+enum class Kind : std::uint8_t { None, Grid, List, Djinn, Confirm };
 
 // A value at the frame call: a register (reg >= 0) or a word at sp + off.
 struct Slot {
@@ -126,6 +126,16 @@ inline constexpr std::uint16_t kDjinnHandTile = 268;
 inline constexpr int kDjinnColW = 56, kDjinnHeadY0 = 28, kDjinnRowsY0 = 64, kDjinnRowsY1 = 120;
 inline constexpr int kDjinnLineY0 = 22, kDjinnLineY1 = 34, kDjinnRightX0 = 104;
 
+// The Djinn screen's "Is this OK?" after Set, Trade or Give: A or B, and R
+// (each member's Psynergy in turn) for Trade and Give. `pair` reads 0 for
+// Set, 2 for Trade / Give, 1 once R has turned their page. The question is in the top box
+// (to y 34); Trade and Give show "R: <name>'s Psy" on its third line.
+struct ConfirmSite {
+    std::uint32_t lr = 0;
+    Slot pair;
+};
+inline constexpr int kConfirmTopY1 = 34, kConfirmRY0 = 18, kConfirmRX0 = 112;
+
 struct Note {
     Kind kind = Kind::None;
     std::uint64_t frame = 0;
@@ -204,9 +214,10 @@ inline void research_poke(gba::GbaBus* bus, std::uint64_t frame) {
 
 // From each game's frame-routine hook, every frame call. `lr` without its
 // Thumb bit.
-template <std::size_t NP, std::size_t NL, std::size_t ND>
+template <std::size_t NP, std::size_t NL, std::size_t ND, std::size_t NC>
 inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSite (&grids)[NP],
-                          const ListSite (&lists)[NL], const DjinnSite (&djinn)[ND]) {
+                          const ListSite (&lists)[NL], const DjinnSite (&djinn)[ND],
+                          const ConfirmSite (&confirms)[NC]) {
     trace_frame_call(lr, r);
     gba::GbaBus* bus = gbarecomp::active_bus();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
@@ -264,6 +275,15 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         note() = n;
         return;
     }
+    for (const ConfirmSite& s : confirms) {
+        if (s.lr != lr) continue;
+        std::uint32_t pair = 0;
+        if (!read_slot(bus, r, s.pair, &pair) || pair > 2) return;
+        Note n{Kind::Confirm, ppu->frame_count(), 0, 1, 0, 0, lr, Layout{}};
+        n.cols = int(pair);
+        note() = n;
+        return;
+    }
 }
 
 struct View {
@@ -292,7 +312,7 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.cols = n.cols;
     v.choice = n.choice;
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
-    if (n.kind == Kind::Djinn) {
+    if (n.kind == Kind::Djinn || n.kind == Kind::Confirm) {
         v.cursor = n.cursor;
     } else if (n.kind == Kind::Grid) {
         const int per_page = n.layout.cols * n.layout.rows;
@@ -401,6 +421,15 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
     if (r < 0 || r >= v.col_rows[c] || r >= kDjinnAnyRow) return t;
     t.entry = c * 16 + r;
     return t;
+}
+
+// A tap on "Is this OK?": the top box is A (its R line, for Trade and Give,
+// is R), anything below it B. 0 off the picture.
+inline char confirm_tap(const View& v, int cx, int cy) {
+    if (v.kind != Kind::Confirm || cx < 0 || cy < 0) return 0;
+    if (cy >= kConfirmTopY1) return 'B';
+    if (v.cols != 0 && cy >= kConfirmRY0 && cx >= kConfirmRX0) return 'R';
+    return 'A';
 }
 
 }  // namespace gsr::menu_lists
