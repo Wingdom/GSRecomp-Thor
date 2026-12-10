@@ -396,6 +396,10 @@ struct State {
     bool next_flow = false, flow_applied = false, flow_said = false;
     Screen applied_screen = Screen::None; // what the current masks were for
     std::array<std::uint8_t, kW * kH * 3> mirror{};
+    // The last menu picture drawn in play, for the frames the menu's flag is
+    // up with nothing drawn (menu_held_ok: whether it is this menu's).
+    std::array<std::uint8_t, kW * kH * 3> menu_held{};
+    bool menu_held_ok = false;
     gsr::map_panel::PreGameView view;
     // Layout memory: PRESS START's box grows only while the title is up, and
     // the menu keeps its last layout across a frame with nothing on it.
@@ -2453,6 +2457,36 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
     v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
+    // The field menus' flag can be up with nothing drawn: measured in The
+    // Lost Age, ~9 frames before the main menu draws in, and 11 frames after
+    // Pause's window is gone (2026-12-08-start-menu-bottom.md). The bottom
+    // screen keeps its picture then instead of going empty: the menu's last
+    // one, or before any, the party panel (no view), whose taps wait.
+    const bool field_menu = st.screen == Screen::FieldMenu ||
+        (st.screen == Screen::None && st.applied_screen == Screen::FieldMenu);
+    if (!field_menu) {
+        st.menu_held_ok = false;
+    } else if (field_view) {
+        const std::uint8_t* m = st.mirror.data();
+        bool empty = true;
+        for (std::size_t i = 0; i < st.mirror.size() && empty; i += 3)
+            empty = m[i] == gsr::map_panel::kPreGroundR &&
+                    m[i + 1] == gsr::map_panel::kPreGroundG &&
+                    m[i + 2] == gsr::map_panel::kPreGroundB;
+        if (trace && empty)
+            std::fprintf(stderr, "[pregame] frame=%llu menu empty: %s\n",
+                         static_cast<unsigned long long>(ppu->frame_count()),
+                         st.menu_held_ok ? "held" : "party panel");
+        if (!empty) {
+            st.menu_held = st.mirror;
+            st.menu_held_ok = true;
+        } else if (st.menu_held_ok) {
+            st.mirror = st.menu_held;
+        } else {
+            gsr::panel_touch::drop_taps();
+            return nullptr;
+        }
+    }
     if (field_view) {
         // The whole console picture, fitted: the menu's windows reach the
         // corners (the party window top right, the icons bottom left) and the
