@@ -17,8 +17,8 @@
 // Both draw the game's hand (OAM tile 260, 16x16, priority 0) beside the
 // cursor: a List's rows are placed from it.
 //
-// GSR_FRAME_CALL_TRACE=1 (research): every frame call prints its return
-// address, sp, r4-r11 and the 16 words above sp, so a list's cursor can be
+// GSR_FRAME_CALL_TRACE=<n> (research): every frame call prints its return
+// address, sp, r4-r11 and the n (16..64) words above sp, so a list's cursor can be
 // found by moving it and diffing.
 
 #include <algorithm>
@@ -34,7 +34,7 @@
 
 namespace gsr::menu_lists {
 
-enum class Kind : std::uint8_t { None, Grid, List, Djinn, Confirm, Pages };
+enum class Kind : std::uint8_t { None, Grid, List, Djinn, Confirm, Pages, Paged, Target };
 
 // A value at the frame call: a register (reg >= 0) or a word at sp + off.
 struct Slot {
@@ -64,6 +64,9 @@ struct GridSite {
     // >= 0: the count is the signed byte this far past the `count` slot's
     // value (a pointer), not the value itself.
     std::int16_t count_byte = -1;
+    // The cursor and count slots hold pointers to the words (battle's icon
+    // rows).
+    bool deref = false;
 };
 
 // Party heads, four to a row at the top left ("Whose item?").
@@ -88,6 +91,12 @@ inline constexpr int kQolTitleY0 = 22, kQolHelpY0 = 118;
 inline constexpr std::int16_t kSettingsRowY[] = {46, 62, 78, 104, 130, 154};
 inline constexpr Layout kSettings{8, 46, 224, 0, 1, 5, 0, kSettingsRowY, false, 120, 176};
 
+// Battle's icon rows (Fight / Run / Status, and each member's commands):
+// 24 px icons on the bottom band, rows 136-159. Their left edge comes from
+// the highlight sprite (x0 -1 here; menu_lists::icon_row_x0), one icon per
+// entry (cols = the count, set when noted).
+inline constexpr Layout kBattleIcons{-1, 128, 24, 32, 1, 1, 0};
+
 // What reaching the tapped entry presses.
 enum class End : std::uint8_t { A, None, Left, Right };
 inline End end_for(const Layout& l, int cx) {
@@ -103,6 +112,34 @@ struct ListSite {
 
 inline constexpr int kRows = 5;        // every List site passes 5 to the paging helper
 inline constexpr std::uint16_t kHandTile = 260;
+
+// Battle's pickers (Psynergy, Djinn, Summon, Item): a page of `rows` rows,
+// 16 px apart; the row, the page's first entry and the count are a register
+// or a stack word each at the frame call. Up/Down step within the page,
+// Left/Right turn it. The hand is OAM tile 4 (16x16, priority 0), its top
+// 8 px below its row's (it bobs a pixel). A page marker ("1/2" and arrows)
+// sits on the box's top edge at the right when there is more than one page.
+struct PagedSite {
+    std::uint32_t lr = 0;
+    Slot row, first, count;
+    std::int8_t rows = 5;
+};
+inline constexpr std::uint16_t kBattleHandTile = 4;
+inline constexpr int kBattleHandDy = 8, kPageMarkX0 = 204;
+
+// Battle's target pick: the cursor and count are stack words, the targets a
+// list of halfword ids (0xFE: skipped; 0x80 and up: enemies). Left/Right
+// step through it, wrapping. Allies: entry i is the bottom screen's party
+// HP box column i (measured, both games); the box sits at the top right,
+// one 48 px column a member, rows 0-25. Enemies: only the targeted one's
+// name shows below, so a tap on it (anything but the HP box, the ground or
+// the band) is A.
+struct TargetSite {
+    std::uint32_t lr = 0;
+    Slot cursor, count, list;
+};
+inline constexpr int kTargets = 8;
+inline constexpr int kHpBoxY1 = 26, kHpColW = 48, kBattleBandY = 136;
 
 // The Djinn screen: a column per party member (heads at the top), that
 // member's Djinn in 8 px rows below. Left/Right move along the columns,
@@ -162,6 +199,9 @@ struct Note {
     int cols = 0;                        // Djinn: party members, and each one's Djinn
     std::int8_t col_rows[kDjinnCols] = {};
     bool choice = false;                 // Djinn: the choice after A (cols = options)
+    int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
+    bool allies = false;                 // Target: allies (else enemies)
+    unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
 };
 
 inline Note& note() {
@@ -185,8 +225,12 @@ inline bool read_slot(const gba::GbaBus* bus, const std::uint32_t* r, Slot s, st
 }
 
 inline void trace_frame_call(std::uint32_t lr, const std::uint32_t* r) {
-    static const bool on = std::getenv("GSR_FRAME_CALL_TRACE") != nullptr;
-    if (!on) return;
+    // The value is the stack words to print: 16 at least (=1 gives 16), 64 at most.
+    static const int words = [] {
+        const char* e = std::getenv("GSR_FRAME_CALL_TRACE");
+        return e == nullptr ? 0 : std::clamp(std::atoi(e), 16, 64);
+    }();
+    if (words == 0) return;
     gba::GbaBus* bus = gbarecomp::active_bus();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
     if (bus == nullptr || ppu == nullptr) return;
@@ -194,12 +238,30 @@ inline void trace_frame_call(std::uint32_t lr, const std::uint32_t* r) {
     std::fprintf(stderr, "[frame-call] f=%llu lr=%08X sp=%08X r4-11=%X,%X,%X,%X,%X,%X,%X,%X st=",
                  static_cast<unsigned long long>(ppu->frame_count()), lr, sp, r[4], r[5], r[6],
                  r[7], r[8], r[9], r[10], r[11]);
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < words; ++i) {
         std::uint32_t w = 0;
         iwram_word(bus, sp + 4u * std::uint32_t(i), &w);
         std::fprintf(stderr, "%s%X", i ? "," : "", w);
     }
     std::fprintf(stderr, "\n");
+}
+
+// GSR_ENTRY_TRACE=<lo>-<hi> (research, hex): every entry to a guest routine
+// in [lo, hi) prints its pc, return address and frame. From each game's
+// entry observer, before its ROM filter. Found the battle pickers' waits.
+inline void trace_entry(std::uint32_t pc, std::uint32_t lr) {
+    static const std::uint64_t range = [] {
+        const char* e = std::getenv("GSR_ENTRY_TRACE");
+        if (e == nullptr) return std::uint64_t(0);
+        char* end = nullptr;
+        const std::uint64_t lo = std::strtoul(e, &end, 16);
+        const std::uint64_t hi = *end == '-' ? std::strtoul(end + 1, nullptr, 16) : lo + 1;
+        return lo << 32 | hi;
+    }();
+    if (range == 0u || pc < std::uint32_t(range >> 32) || pc >= std::uint32_t(range)) return;
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    std::fprintf(stderr, "[entry] f=%llu pc=%08X lr=%08X\n",
+                 static_cast<unsigned long long>(ppu ? ppu->frame_count() : 0), pc, lr);
 }
 
 // GSR_RAM_POKE=<frame>@<hex addr>=<hex byte>[,...] (research): writes the
@@ -245,12 +307,19 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         std::uint32_t cursor = 0, count = std::uint32_t(s.fixed_count);
         if (!read_slot(bus, r, s.cursor, &cursor)) return;
         if (s.fixed_count <= 0 && !read_slot(bus, r, s.count, &count)) return;
+        if (s.deref) {
+            const auto ram = [](std::uint32_t a) { return (a >> 24) == 2u || (a >> 24) == 3u; };
+            if (!ram(cursor) || !ram(count)) return;
+            cursor = bus->read32(cursor);
+            count = bus->read32(count);
+        }
         if (s.count_byte >= 0) {
             if ((count >> 24) != 2u && (count >> 24) != 3u) return;
             count = std::uint32_t(std::int8_t(bus->read8(count + std::uint32_t(s.count_byte))));
         }
         if (count == 0 || count > 16 || cursor >= count) return;
         note() = Note{Kind::Grid, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, s.layout};
+        if (s.layout.x0 < 0) note().layout.cols = std::int16_t(count);
         return;
     }
     for (const ListSite& s : lists) {
@@ -312,6 +381,50 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
     }
 }
 
+// Battle's pickers and target pick, from the same frame-routine hook, every
+// frame call (after on_frame_call).
+template <std::size_t NP, std::size_t NT>
+inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
+                                 const PagedSite (&paged)[NP], const TargetSite (&targets)[NT]) {
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    if (bus == nullptr || ppu == nullptr) return;
+    for (const PagedSite& s : paged) {
+        if (s.lr != lr) continue;
+        std::uint32_t row = 0, first = 0, count = 0;
+        if (!read_slot(bus, r, s.row, &row) || !read_slot(bus, r, s.first, &first) ||
+            !read_slot(bus, r, s.count, &count))
+            return;
+        if (count == 0 || count > 256 || row >= std::uint32_t(s.rows) || first % std::uint32_t(s.rows) != 0u ||
+            first + row >= count)
+            return;
+        Note n{Kind::Paged, ppu->frame_count(), int(first + row), int(count), 0, 0, lr, Layout{}};
+        n.first = int(first);
+        n.rows = s.rows;
+        note() = n;
+        return;
+    }
+    for (const TargetSite& s : targets) {
+        if (s.lr != lr) continue;
+        std::uint32_t cursor = 0, count = 0, list = 0;
+        if (!read_slot(bus, r, s.cursor, &cursor) || !read_slot(bus, r, s.count, &count) ||
+            !read_slot(bus, r, s.list, &list))
+            return;
+        if ((list >> 24) != 2u && (list >> 24) != 3u) return;
+        if (count == 0 || count > std::uint32_t(kTargets) || cursor >= count) return;
+        Note n{Kind::Target, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, Layout{}};
+        bool enemy = false;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint16_t id = bus->read16(list + 2u * i);
+            if (id == 0xFEu) n.skip |= 1u << i;
+            else if (id >= 0x80u) enemy = true;
+        }
+        n.allies = !enemy;
+        note() = n;
+        return;
+    }
+}
+
 struct View {
     Kind kind = Kind::None;
     int cursor = -1, count = 0;
@@ -322,6 +435,9 @@ struct View {
     int cols = 0;                        // Djinn: as in Note
     std::int8_t col_rows[kDjinnCols] = {};
     bool choice = false;
+    int rows = kRows;                    // Paged: rows a page
+    bool allies = false;                 // Target: as in Note
+    unsigned skip = 0;
 };
 
 // The list whose routine made a frame call at most `age` frames ago (2: it
@@ -340,6 +456,15 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
     if (n.kind == Kind::Djinn || n.kind == Kind::Confirm || n.kind == Kind::Pages) {
         v.cursor = n.cursor;
+    } else if (n.kind == Kind::Target) {
+        v.cursor = n.cursor;
+        v.allies = n.allies;
+        v.skip = n.skip;
+    } else if (n.kind == Kind::Paged) {
+        v.cursor = n.cursor;
+        v.first = n.first;
+        v.rows = n.rows;
+        v.row = n.cursor - n.first;
     } else if (n.kind == Kind::Grid) {
         const int per_page = n.layout.cols * n.layout.rows;
         v.cursor = n.cursor;
@@ -358,7 +483,9 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
 }
 
 // The game's hand on screen: its top-left, from the shown frame's OAM.
-inline bool hand(const std::uint8_t* oam, int* x, int* y, std::uint16_t tile = kHandTile) {
+// `normal`: a plain sprite only (battle has a blended one on tile 4 too).
+inline bool hand(const std::uint8_t* oam, int* x, int* y, std::uint16_t tile = kHandTile,
+                 bool normal = false) {
     for (int i = 0; i < 128; ++i) {
         const std::uint8_t* e = oam + 8 * i;
         const std::uint16_t a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
@@ -366,6 +493,7 @@ inline bool hand(const std::uint8_t* oam, int* x, int* y, std::uint16_t tile = k
         if ((a0 & 0x0100u) != 0u) continue;                         // affine
         if ((a0 >> 14) != 0u || (a1 >> 14) != 1u) continue;        // 16x16
         if ((a2 & 0x03FFu) != tile || ((a2 >> 10) & 3u) != 0u) continue;
+        if (normal && ((a0 >> 10) & 3u) != 0u) continue;
         int hx = a1 & 0x1FF, hy = a0 & 0xFF;
         if (hx >= 256) hx -= 512;
         if (hy >= 160) hy -= 256;
@@ -396,12 +524,56 @@ inline int hit(const View& v, int hx, int hy, int cx, int cy) {
         const int t = v.first + row * l.cols + (cx - l.x0) / l.w;
         return t < v.count ? t : -1;
     }
-    if (v.kind != Kind::List || cx < hx || cx >= 236) return -1;
-    const int top = hy - 10;
+    if ((v.kind != Kind::List && v.kind != Kind::Paged) || cx < hx || cx >= 236) return -1;
+    const int rows = v.kind == Kind::Paged ? v.rows : kRows;
+    const int top = hy - (v.kind == Kind::Paged ? kBattleHandDy : 10);
     if (cy < top - 16 * v.row) return -1;
-    const int r = v.row + (cy - top + 16 * kRows) / 16 - kRows;
-    const int shown = std::min(kRows, v.count - v.first);
+    const int r = v.row + (cy - top + 16 * rows) / 16 - rows;
+    const int shown = std::min(rows, v.count - v.first);
     return r >= 0 && r < shown ? v.first + r : -1;
+}
+
+// A battle picker's page marker (top edge, right), when it has more than
+// one page: the next page, as Right turns it.
+inline bool page_tap(const View& v, int hy, int cx, int cy) {
+    if (v.kind != Kind::Paged || v.count <= v.rows) return false;
+    const int top0 = hy - kBattleHandDy - 16 * v.row;
+    return cx >= kPageMarkX0 && cx < 240 && cy >= top0 - 8 && cy < top0 + 3;
+}
+
+// Battle's icon rows: the left edge of icon 0, from the highlight (an affine
+// 32x32 priority-0 sprite over the band, 15 px left of its icon); -1 if
+// none shows.
+inline int icon_row_x0(const std::uint8_t* oam, int cursor) {
+    for (int i = 0; i < 128; ++i) {
+        const std::uint8_t* e = oam + 8 * i;
+        const std::uint16_t a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
+        if ((a0 & 0x0100u) == 0u || (a0 >> 14) != 0u || (a1 >> 14) != 2u) continue;   // affine 32x32
+        if (((a2 >> 10) & 3u) != 0u) continue;
+        const int y = a0 & 0xFF;
+        if (y < 104 || y > 128) continue;
+        int x = a1 & 0x1FF;
+        if (x >= 256) x -= 512;
+        return x + 15 - 24 * cursor;
+    }
+    return -1;
+}
+
+// A tap on a target pick: an ally's column in the party HP box (that
+// entry), or, picking an enemy, its name below (A, `a`); -1 and no A
+// otherwise. The caller has ruled out the ground.
+inline int target_tap(const View& v, int cx, int cy, bool* a) {
+    *a = false;
+    if (v.kind != Kind::Target || cx < 0 || cy < 0) return -1;
+    if (cy < kHpBoxY1) {
+        const int x0 = 240 - kHpColW * v.count;
+        if (!v.allies || cx < x0) return -1;
+        const int c = std::min((cx - x0) / kHpColW, v.count - 1);
+        return (v.skip >> c) & 1u ? -1 : c;
+    }
+    if (cy >= kBattleBandY) return -1;
+    *a = !v.allies;
+    return -1;
 }
 
 // A tap on the Djinn screen: the entry (column * 16 + row; row kDjinnAnyRow

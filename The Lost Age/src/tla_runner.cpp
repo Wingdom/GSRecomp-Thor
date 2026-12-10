@@ -31,6 +31,8 @@
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/panel_touch.h"
+#include "../../shared_game/menu_lists.h"
+#include "runtime_arm.h"
 #include "../../shared_game/battle_retarget.h"
 #include "host_config_ui.h"
 #include "../../shared_game/autosave.h"
@@ -46,6 +48,7 @@
 namespace {
 
 void on_function_entry(std::uint32_t pc) {
+    gsr::menu_lists::trace_entry(pc, g_cpu.R[14] & ~1u);   // GSR_ENTRY_TRACE research switch
     // Every observer below acts only at a TLA_ROM address, except these
     // three (a one-time load, RAM spark routines, a Seamless time limit).
     // Any other pc (ROM or RAM code) no TLA_ROM address can be skips the rest.

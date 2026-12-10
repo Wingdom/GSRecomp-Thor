@@ -1205,7 +1205,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             }
         }
         gsr::panel_touch::drop_taps();
-    } else if (allowed && (st.screen == Screen::FieldMenu || st.screen == Screen::Shop) &&
+    } else if (allowed &&
+               (st.screen == Screen::FieldMenu || st.screen == Screen::Shop || st.screen == Screen::Battle) &&
                current_list(g, bus, ppu->frame_count(), &list_view)) {
         // A list inside the menus (menu_lists.h): the party heads of "Whose
         // item?" and the like, and the paged lists of items and Psynergy. A
@@ -1222,12 +1223,21 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         namespace ml = gsr::menu_lists;
         const bool djinn = list_view.kind == ml::Kind::Djinn;
         const bool confirm = list_view.kind == ml::Kind::Confirm || list_view.kind == ml::Kind::Pages;
-        const bool hand = ml::hand(oam, &hx, &hy, djinn ? ml::kDjinnHandTile : ml::kHandTile);
+        // Battle (thor/notes/2026-12-10-battle-touch.md): the pickers' hand is
+        // tile 4; the icon rows are placed from their highlight; the target
+        // pick needs neither.
+        const bool paged = list_view.kind == ml::Kind::Paged;
+        const bool target = list_view.kind == ml::Kind::Target;
+        const bool hand = ml::hand(oam, &hx, &hy,
+                                   djinn ? ml::kDjinnHandTile : paged ? ml::kBattleHandTile : ml::kHandTile,
+                                   paged);
+        if (list_view.kind == ml::Kind::Grid && list_view.layout.x0 < 0)
+            list_view.layout.x0 = std::int16_t(ml::icon_row_x0(oam, list_view.cursor));
         const bool settled =
             shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
-            (hand || list_view.kind == ml::Kind::Grid || confirm);
+            (hand || (list_view.kind == ml::Kind::Grid && list_view.layout.x0 >= 0) || confirm || target);
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
@@ -1239,7 +1249,15 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // "Is this OK?" after Set / Trade / Give: the question is A, its R
             // line R, anything below B (menu_lists.h confirm_tap).
             const char cb = confirm && settled && on ? ml::confirm_tap(list_view, cx, cy) : 0;
-            const int entry = confirm ? -1 : djinn ? dt.entry
+            // Battle's target pick: an ally's HP box column, or an enemy's
+            // name (A). Not on the ground, which is B.
+            bool target_a = false;
+            const bool ground = settled && on && ground_around(cx, cy);
+            const int target_entry =
+                target && settled && on && !ground ? ml::target_tap(list_view, cx, cy, &target_a) : -1;
+            // A picker's page marker: the next page (Right).
+            const bool page = paged && settled && on && hand && ml::page_tap(list_view, hy, cx, cy);
+            const int entry = confirm || page ? -1 : djinn ? dt.entry : target ? target_entry
                               : settled && on ? ml::hit(list_view, hx, hy, cx, cy) : -1;
             // Quality of Life shows six rows at a time: a tap on its title
             // line is L (six up), on its help line R (six down), as its own
@@ -1247,15 +1265,15 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             const bool qol = list_view.site == kQolSite;
             const unsigned scroll =
                 dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' || cb == 'R' ? gsr::panel_touch::kR :
-                cb == 'A' ? gsr::panel_touch::kA : cb == 'r' ? gsr::panel_touch::kRight :
+                cb == 'A' || target_a ? gsr::panel_touch::kA : cb == 'r' || page ? gsr::panel_touch::kRight :
                 entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u
                 : cy >= ml::kQolTitleY0 && cy < ml::kQolRows.y0 ? gsr::panel_touch::kL
                 : cy >= ml::kQolHelpY0 && cy < ml::kQolHelpY0 + 12 ? gsr::panel_touch::kR : 0u;
-            const bool back = cb == 'B' || (!confirm && entry < 0 && scroll == 0u && settled && on &&
-                                            ground_around(cx, cy));
+            const bool back = cb == 'B' || (!confirm && entry < 0 && scroll == 0u && ground);
             const bool pick = list_view.kind == gsr::menu_lists::Kind::Grid;
-            const char* kind = list_view.kind == ml::Kind::Pages ? "pages" : confirm ? "confirm" : djinn ? "djinn" : pick ? "grid" : "list";
+            const char* kind = list_view.kind == ml::Kind::Pages ? "pages" : confirm ? "confirm" : djinn ? "djinn"
+                               : target ? "target" : paged ? "picker" : pick ? "grid" : "list";
             std::fprintf(stderr, "[touch] %s: tap at panel %d,%d (console %d,%d) at frame %llu "
                          "-> %s%d (cursor %d of %d)\n", kind, tap.x, tap.y, cx, cy,
                          static_cast<unsigned long long>(now),
@@ -1468,7 +1486,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
             const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
             const bool dj = v.kind == gsr::menu_lists::Kind::Djinn;
-            const int cols = grid ? v.layout.cols : dj ? 16 : 1;
+            // Battle's target pick steps Left/Right through its entries.
+            const int cols = grid ? v.layout.cols : dj ? 16 : v.kind == gsr::menu_lists::Kind::Target ? v.count : 1;
             // Djinn: the column first, then the row (unless only the column
             // counts); entries are column * 16 + row.
             const bool any_row = dj && st.menu_target % 16 == gsr::menu_lists::kDjinnAnyRow;

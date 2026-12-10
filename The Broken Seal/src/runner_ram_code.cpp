@@ -2020,6 +2020,7 @@ void golden_sun_effect_capture_entry(std::uint32_t entry_pc) {
 }  // namespace
 void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     gsr::vram_watch::on_entry(entry_pc);   // GSR_PC_WATCH research switch
+    gsr::menu_lists::trace_entry(entry_pc, g_cpu.R[14] & ~1u);   // GSR_ENTRY_TRACE
     // Every observer below acts only at a GS_ROM address, except the RAM
     // writer captures, two once-a-frame recorders (off unless their switch
     // is set) and the spark capture. Any other pc (ROM or RAM code) no
@@ -2123,6 +2124,10 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 // Target picks.
                 {GS_ROM(0x080A3B22u), Slot{10, 0}, Slot{-1, 0x14}, 0, kHeads},     // Give: to whom?
                 {GS_ROM(0x080A651Au), Slot{8, 0}, Slot{11, 0}, 0, kHeads},         // Psynergy: on whom?
+                // Battle's icon rows (Fight / Run / Status; each member's
+                // commands): cursor and count through pointers at sp+18 / sp+10.
+                {GS_ROM(0x0802260Au), Slot{-1, 0x18}, Slot{-1, 0x10}, 0,
+                 gsr::menu_lists::kBattleIcons, -1, true},
             };
             static const ListSite kLists[] = {
                 {GS_ROM(0x080A5962u), Slot{8, 0}, 0x38, 0x30},            // Which item?
@@ -2144,6 +2149,19 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             static const gsr::menu_lists::PagesSite kPages[] = {{GS_ROM(0x080A79AEu)}};
             gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
                                            kConfirms, kPages);
+            // Battle's pickers: row, page's first entry, count, rows a page
+            // (thor/notes/2026-12-10-battle-touch.md).
+            static const gsr::menu_lists::PagedSite kPaged[] = {
+                {GS_ROM(0x08026028u), Slot{10, 0}, Slot{-1, 0x3C}, Slot{-1, 0x44}, 5},  // Psynergy
+                {GS_ROM(0x0802489Cu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},     // Djinn
+                {GS_ROM(0x08025104u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},     // Summon
+                {GS_ROM(0x080258C6u), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},       // Item
+            };
+            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+1C].
+            static const gsr::menu_lists::TargetSite kTargets[] = {
+                {GS_ROM(0x08026E1Cu), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x1C}},
+            };
+            gsr::menu_lists::on_battle_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kPaged, kTargets);
         }
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

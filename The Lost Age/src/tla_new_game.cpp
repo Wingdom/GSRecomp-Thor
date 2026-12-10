@@ -1045,6 +1045,10 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 // Target picks, through the cursor helper 0x08104C00.
                 {TLA_ROM(0x080FAAD8u), Slot{-1, 0x0C}, Slot{9, 0}, 0, kHeads},       // Give: to whom?
                 {TLA_ROM(0x080FD454u), Slot{-1, 0x00}, Slot{8, 0}, 0, kHeads},       // Psynergy: on whom?
+                // Battle's icon rows (Fight / Run / Status; each member's
+                // commands): cursor and count through pointers at sp+18 / sp+10.
+                {TLA_ROM(0x08045FF6u), Slot{-1, 0x18}, Slot{-1, 0x10}, 0,
+                 gsr::menu_lists::kBattleIcons, -1, true},
             };
             static const ListSite kLists[] = {
                 {TLA_ROM(0x080FC886u), Slot{8, 0}, 0x38, 0x30},           // Which item?
@@ -1065,6 +1069,19 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
             // Status pick > Select: "Current Djinn", no cursor, two pages.
             static const gsr::menu_lists::PagesSite kPages[] = {{TLA_ROM(0x080FE7D2u)}};
             gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms, kPages);
+            // Battle's pickers: row, page's first entry, count, rows a page
+            // (thor/notes/2026-12-10-battle-touch.md).
+            static const gsr::menu_lists::PagedSite kPaged[] = {
+                {TLA_ROM(0x0804A814u), Slot{8, 0}, Slot{11, 0}, Slot{-1, 0x44}, 5},   // Psynergy
+                {TLA_ROM(0x080490BEu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},  // Djinn
+                {TLA_ROM(0x08049958u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},  // Summon
+                {TLA_ROM(0x0804A0DEu), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},    // Item
+            };
+            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+14].
+            static const gsr::menu_lists::TargetSite kTargets[] = {
+                {TLA_ROM(0x0804B646u), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x14}},
+            };
+            gsr::menu_lists::on_battle_frame_call(lr, g_cpu.R, kPaged, kTargets);
         }
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
