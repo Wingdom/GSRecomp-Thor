@@ -1067,7 +1067,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x0810448Eu), Slot{-1, 0x04}},
             };
             // Status pick > Select: "Current Djinn", no cursor, two pages.
-            static const gsr::menu_lists::PagesSite kPages[] = {{TLA_ROM(0x080FE7D2u)}};
+            // Battle's Status screen: L / R switch the member.
+            static const gsr::menu_lists::PagesSite kPages[] = {{TLA_ROM(0x080FE7D2u)},
+                                                                {TLA_ROM(0x080485FEu), true}};
             gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
             // (thor/notes/2026-12-09-battle-touch.md).

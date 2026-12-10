@@ -1264,7 +1264,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // buttons page it.
             const bool qol = list_view.site == kQolSite;
             const unsigned scroll =
-                dt.button == 'L' ? gsr::panel_touch::kL : dt.button == 'R' || cb == 'R' ? gsr::panel_touch::kR :
+                dt.button == 'L' || cb == 'L' ? gsr::panel_touch::kL : dt.button == 'R' || cb == 'R' ? gsr::panel_touch::kR :
                 cb == 'A' || target_a ? gsr::panel_touch::kA : cb == 'r' || page ? gsr::panel_touch::kRight :
                 entry >= 0 || !settled || !on || !qol || cx < ml::kQolRows.x0 ||
                         cx >= ml::kQolRows.x0 + ml::kQolRows.w ? 0u

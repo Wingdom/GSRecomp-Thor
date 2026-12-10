@@ -2146,7 +2146,9 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080AE214u), Slot{-1, 0x04}},
             };
             // Status pick > Select: "Current Djinn", no cursor.
-            static const gsr::menu_lists::PagesSite kPages[] = {{GS_ROM(0x080A79AEu)}};
+            // Battle's Status screen: L / R switch the member.
+            static const gsr::menu_lists::PagesSite kPages[] = {{GS_ROM(0x080A79AEu)},
+                                                                {GS_ROM(0x08023DFCu), true}};
             gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
                                            kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
