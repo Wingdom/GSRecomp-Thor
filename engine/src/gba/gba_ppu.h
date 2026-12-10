@@ -715,8 +715,9 @@ extern "C" unsigned g_panel_hide_bg_prio0;
 // number, matched against the frame being drawn (so an index that now holds
 // another sprite is not kept). Battle's target pointer, which points at a
 // battler (thor/notes/2026-12-08-battle-bottom.md). The bottom panel's
-// mirror is not affected.
-inline constexpr unsigned kPanelKeepObjMax = 4;
+// mirror is not affected. Eight: a range target's centre pointer and its
+// side pointers (thor/notes/2026-12-10-range-pointers.md).
+inline constexpr unsigned kPanelKeepObjMax = 8;
 extern "C" unsigned g_panel_keep_obj_n;
 extern "C" uint32_t g_panel_keep_obj[kPanelKeepObjMax];
 
