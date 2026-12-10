@@ -403,9 +403,11 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
         if (!read_slot(bus, r, s.row, &row) || !read_slot(bus, r, s.first, &first) ||
             !read_slot(bus, r, s.count, &count))
             return;
+        // An empty picker ("You have no Djinn.") may leave its count slot
+        // unwritten: a note of no rows, for the ground (B) only.
         if (count == 0 || count > 256 || row >= std::uint32_t(s.rows) || first % std::uint32_t(s.rows) != 0u ||
             first + row >= count)
-            return;
+            row = first = count = 0;
         Note n{Kind::Paged, ppu->frame_count(), int(first + row), int(count), 0, 0, lr, Layout{}};
         n.first = int(first);
         n.rows = s.rows;

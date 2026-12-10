@@ -1225,7 +1225,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         const bool confirm = list_view.kind == ml::Kind::Confirm || list_view.kind == ml::Kind::Pages;
         // Battle (thor/notes/2026-12-09-battle-touch.md): the pickers' hand is
         // tile 4; the icon rows are placed from their highlight; the target
-        // pick needs neither.
+        // pick needs neither. An empty picker ("You have no Djinn.") draws
+        // no hand: it is ready for the ground (B) only
+        // (thor/notes/2026-12-10-battle-touch-more.md).
         const bool paged = list_view.kind == ml::Kind::Paged;
         const bool target = list_view.kind == ml::Kind::Target;
         const bool hand = ml::hand(oam, &hx, &hy,
@@ -1237,7 +1239,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             shown && st.menu_target < 0 && st.walk_target < 0 && gsr::panel_touch::idle() &&
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
-            (hand || (list_view.kind == ml::Kind::Grid && list_view.layout.x0 >= 0) || confirm || target);
+            (hand || (list_view.kind == ml::Kind::Grid && list_view.layout.x0 >= 0) || confirm || target || paged);
         gsr::panel_touch::Tap tap;
         if (gsr::panel_touch::take_tap(&tap)) {
             int cx = -1, cy = -1;
@@ -1258,7 +1260,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // A picker's page marker: the next page (Right).
             const bool page = paged && settled && on && hand && ml::page_tap(list_view, hy, cx, cy);
             const int entry = confirm || page ? -1 : djinn ? dt.entry : target ? target_entry
-                              : settled && on ? ml::hit(list_view, hx, hy, cx, cy) : -1;
+                              : settled && on && (hand || !paged) ? ml::hit(list_view, hx, hy, cx, cy) : -1;
             // Quality of Life shows six rows at a time: a tap on its title
             // line is L (six up), on its help line R (six down), as its own
             // buttons page it.

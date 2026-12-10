@@ -74,9 +74,7 @@ Same rule as TLA's (`2026-12-08-battle-bottom.md` §5).
 - 3+ enemies: 16 scripted encounters (8 walk variants per game, early world
   map) all drew one enemy (target count 1 at the target pick).
 - 4-member party, range targets, bosses and event battles: no state.
-- Thor: unplugged this session; the APK is built (`Done:`), not installed.
-  To check: Status L / R by tap (TLA, TBS), TBS command, picker, ally and
-  enemy taps.
+- Ally taps in TBS on the Thor: not run (no ally-target Psynergy in the file).
 
 ## 6. Reproduce
 
@@ -86,3 +84,22 @@ trace without A (A on the world map opens the menu), find
 `[battle-speed] battle start frame=`, then rerun with A presses written into the
 same trace. `GSR_PANEL_PAD_AT` is ignored while a replay runs. The target count is
 word 15 of the `0x0804B646` / `0x08026E1C` frame-call stack.
+
+## 7. Thor check, and the empty picker
+
+Owner's files, random encounters, `input swipe` taps:
+- TBS (Vermin): enemy name = A; command icons Djinn (2 moves), Psynergy
+  (1); Flare row; ground = B on the target pick, icon row and picker; Status
+  icon, then R (Isaac → Garet) and L (back) by tap.
+- TLA (Wild Wolf, Giant Bats): Status icon, R (Felix → Jenna), L (back);
+  Defend icon (5 moves); enemy name = A.
+
+Found there: an empty picker ("You have no Djinn.", any member without
+Djinn) took no taps. It draws no hand, and on the Thor its count slot read
+something that failed the checks (the desktop states read 1). Now a picker
+whose slots fail the checks is noted with no rows, and a picker counts as
+ready without its hand: row and page taps still need the hand, the ground is
+B. Desktop: empty Djinn picker ground = B, tap = replay (TLA Jenna 0 /
+4173, TBS Garet 0 / 4771); row tap and the 16-entry Djinn paging unchanged.
+Thor: TLA Jenna's empty picker, ground → B (log `n=0`), back on her icons.
+Regression 485/485.

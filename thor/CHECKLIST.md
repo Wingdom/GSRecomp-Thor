@@ -9,7 +9,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch
 - [ ] **Thor check: shop Sell and Buy carrier by touch** — desktop verified; the device save is in the field, no shop at hand (`thor/notes/2026-12-09-more-lists-touch.md` §4)
-- [ ] **Thor check: battle Status L / R by tap, TBS battle taps** — desktop verified; Thor unplugged, APK built not installed (`thor/notes/2026-12-10-battle-touch-more.md` §5)
 
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
