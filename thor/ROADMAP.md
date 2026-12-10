@@ -507,8 +507,11 @@ panels cannot.
       rather than writing RAM. Icon rows (Fight, commands), the four
       pickers (row, page marker), ally targets by HP box column, the
       enemy's name as A, ground as B. Tap = buttons, both games.
-      `thor/notes/2026-12-09-battle-touch.md`. Left: 3+ enemies, 4 members,
-      multi-page Psynergy/Djinn/Summon lists (no savestates).
+      `thor/notes/2026-12-09-battle-touch.md`. 2026-12-10: Status screen
+      (help box left half L, else R), multi-page pickers checked with poked
+      lists, battle entry measured clean from new `*.battleentry` states
+      (`2026-12-10-battle-touch-more.md`). Left: 3+ enemies, 4 members,
+      range targets, event/boss battles (no savestates).
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn

@@ -115,3 +115,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-09 · Touch Sell, Buy carrier, Give/Psynergy targets, Current Djinn; both games, tap = buttons; `2026-12-09-more-lists-touch.md`.
 - 2026-12-09 · Djinn "Is this OK?" by touch: question A, R line R, below B; both games, tap = buttons; `2026-12-09-djinn-confirm.md`.
 - 2026-12-09 · Touch in battle, both games: command icons, pickers (rows, page marker), ally HP box columns, enemy name = A, ground = B; tap = buttons; `2026-12-09-battle-touch.md`.
+- 2026-12-10 · Battle Status screen by touch (L / R), multi-page battle pickers verified, battle entry measured clean, both games; `2026-12-10-battle-touch-more.md`.

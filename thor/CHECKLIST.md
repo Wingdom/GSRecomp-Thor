@@ -9,6 +9,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch
 - [ ] **Thor check: shop Sell and Buy carrier by touch** — desktop verified; the device save is in the field, no shop at hand (`thor/notes/2026-12-09-more-lists-touch.md` §4)
+- [ ] **Thor check: battle Status L / R by tap, TBS battle taps** — desktop verified; Thor unplugged, APK built not installed (`thor/notes/2026-12-10-battle-touch-more.md` §5)
 
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
@@ -29,7 +30,6 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
-- [ ] **Battle entry unmeasured** — no savestate before a battle; the first battle frame may show the interface on top for one frame (`thor/notes/2026-12-08-battle-bottom.md` §5)
 - [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
 - [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
@@ -38,5 +38,7 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched (`thor/notes/2026-12-09-djinn-touch.md` §7)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
-- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members; with 3+ enemies a tap confirms only the named one (Thor, 3 enemies), others by D-pad (`thor/notes/2026-12-09-battle-touch.md` §6)
-- [ ] **Battle touch, multi-page Psynergy / Djinn / Summon lists** — only the Item picker's page marker was run; Summon pages are 4 rows (`thor/notes/2026-12-09-battle-touch.md` §6)
+- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6)
+- [ ] **Battle touch, 3+ enemies** — a tap confirms only the enemy named; others need the D-pad (Thor, 3 enemies); 16 scripted encounters drew 1 enemy (`thor/notes/2026-12-10-battle-touch-more.md` §5)
+- [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop
+- [ ] **Battle entry, event and boss battles** — only random encounters measured (0 px leak, both games; `thor/notes/2026-12-10-battle-touch-more.md` §3)
