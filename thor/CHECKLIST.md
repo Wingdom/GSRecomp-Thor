@@ -6,7 +6,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 ## Touch
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
-- [ ] **Aim utility Psynergy** by touch
 - [ ] **Thor check: shop Sell and Buy carrier by touch** — desktop verified; the device save is in the field, no shop at hand (`thor/notes/2026-12-09-more-lists-touch.md` §4)
 
 ## Hard, maybe not worth it
@@ -23,7 +22,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
-Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · anything needing the disassembly ELF.
+Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · aiming utility Psynergy by touch (stays on buttons) · anything needing the disassembly ELF.
 
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.

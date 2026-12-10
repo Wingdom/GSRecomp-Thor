@@ -519,8 +519,9 @@ panels cannot.
       games, Thor checked. `thor/notes/2026-12-10-touch-back.md`.
 - [ ] **Tap an item or Psynergy to use it.**
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
-- [ ] **Psynergy targeting on the panel**, the most ambitious Dark Dawn
-      idiom: aim utility Psynergy by touching the bottom screen.
+- ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
+      idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
+      2026-12-10: aiming stays on the physical controls.
 
 ## Tier 5 — hard, possibly not worth it
 
