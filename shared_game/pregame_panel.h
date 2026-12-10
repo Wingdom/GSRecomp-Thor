@@ -1223,7 +1223,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         namespace ml = gsr::menu_lists;
         const bool djinn = list_view.kind == ml::Kind::Djinn;
         const bool confirm = list_view.kind == ml::Kind::Confirm || list_view.kind == ml::Kind::Pages;
-        // Battle (thor/notes/2026-12-10-battle-touch.md): the pickers' hand is
+        // Battle (thor/notes/2026-12-09-battle-touch.md): the pickers' hand is
         // tile 4; the icon rows are placed from their highlight; the target
         // pick needs neither.
         const bool paged = list_view.kind == ml::Kind::Paged;
