@@ -5,7 +5,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 
 ## Touch
 - [ ] **Touch the menus' remaining lists** — Give/Equip target pick, Status > Select Djinn list, shop Sell and other lists; cursors not found (`thor/notes/2026-12-09-list-touch.md` §7)
-- [ ] **Touch the Djinn confirmation** — "Is this OK?" after Set/Trade/Give (TLA lr 0810448E), A/B by tap (`thor/notes/2026-12-09-djinn-touch.md` §1)
 - [ ] **Touch in battle** — command row (BG1), pickers, targets; cursors not yet found
 - [ ] **Touch B on full-screen screens** — Djinn, Quality of Life and the like show no ground to tap, so only a button backs out (`thor/notes/2026-12-09-menu-touch.md` §6)
 - [ ] **Tap an item or Psynergy** to use it

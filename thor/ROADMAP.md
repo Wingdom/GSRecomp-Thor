@@ -495,6 +495,9 @@ panels cannot.
 - [x] **Touch the Djinn screen** (2026-12-09). A Djinni: walk there, A; a
       head: its column; the L / R lines: L / R; TBS's Set / Give after A.
       Tap = buttons in both games. `thor/notes/2026-12-09-djinn-touch.md`.
+- [x] **Touch the Djinn confirmation** (2026-12-09). "Is this OK?": the
+      question is A, its R line R, below it B. Both games, tap = buttons.
+      `thor/notes/2026-12-09-djinn-confirm.md`.
 - [ ] **Touch in battle**, by synthesised button presses rather than
       writing RAM — slower but far safer. Cursors not yet found.
 - [ ] **Tap an item or Psynergy to use it.**

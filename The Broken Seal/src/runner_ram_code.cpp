@@ -2125,7 +2125,12 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080ABCD2u), Slot{5, 0}, Slot{6, 0}, Slot{-1, 0x4C}, 0x219, Slot{9, 0},
                  0xA0, true, Slot{-1, 0x38}, Slot{-1, 0x34}},
             };
-            gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn);
+            // Its "Is this OK?": sp+4 is 0 for Set, 1-2 for Give.
+            static const gsr::menu_lists::ConfirmSite kConfirms[] = {
+                {GS_ROM(0x080AE214u), Slot{-1, 0x04}},
+            };
+            gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
+                                           kConfirms);
         }
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

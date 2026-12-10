@@ -1046,7 +1046,11 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x081025C6u), Slot{11, 0}, Slot{-1, 0x34}, Slot{-1, 0x50}, 0x215,
                  Slot{10, 0}, 0xA0, false, Slot{}, Slot{}, true, Slot{-1, 0x54}},
             };
-            gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn);
+            // Its "Is this OK?": sp+4 is 0 for Set, 1-2 for Trade / Give.
+            static const gsr::menu_lists::ConfirmSite kConfirms[] = {
+                {TLA_ROM(0x0810448Eu), Slot{-1, 0x04}},
+            };
+            gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms);
         }
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
