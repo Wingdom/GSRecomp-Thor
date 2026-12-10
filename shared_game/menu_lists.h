@@ -185,10 +185,17 @@ inline constexpr int kConfirmTopY1 = 34, kConfirmRY0 = 18, kConfirmRX0 = 112;
 // A screen with no cursor: Status pick > Select's "Current Djinn". Left /
 // Right turn its page (two in TLA, one in TBS); A, B and Select close it.
 // Its "SE: Return" box is top right (x 104 on, above y 34).
+//
+// Battle's Status screen (Fight row, third icon) is one too: L / R switch
+// the member, B closes it, and it fills the screen. `members`: its help box
+// ("Use the L & R Buttons...", from y 118) is L on its left half, and any
+// other tap is R (the next member).
 struct PagesSite {
     std::uint32_t lr = 0;
+    bool members = false;
 };
 inline constexpr int kPagesReturnX0 = 104, kPagesReturnY1 = 34;
+inline constexpr int kStatusHelpY0 = 118;
 
 struct Note {
     Kind kind = Kind::None;
@@ -377,6 +384,7 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
     for (const PagesSite& s : pages) {
         if (s.lr != lr) continue;
         note() = Note{Kind::Pages, ppu->frame_count(), 0, 1, 0, 0, lr, Layout{}};
+        note().cols = s.members ? 1 : 0;
         return;
     }
 }
@@ -623,8 +631,11 @@ inline DjinnTap djinn_tap(const View& v, int hx, int hy, int cx, int cy) {
 
 // A tap on "Is this OK?": the top box is A (its R line, for Trade and Give,
 // is R), anything below it B. On a Pages screen: "SE: Return" B, anything
-// else 'r' (Right, the next page). 0 off the picture.
+// else 'r' (Right, the next page); battle's Status (cols 1): the help box's
+// left half 'L', anything else 'R'. 0 off the picture.
 inline char confirm_tap(const View& v, int cx, int cy) {
+    if (v.kind == Kind::Pages && v.cols == 1 && cx >= 0 && cy >= 0)
+        return cy >= kStatusHelpY0 && cx < 120 ? 'L' : 'R';
     if (v.kind == Kind::Pages && cx >= 0 && cy >= 0)
         return cx >= kPagesReturnX0 && cy < kPagesReturnY1 ? 'B' : 'r';
     if (v.kind != Kind::Confirm || cx < 0 || cy < 0) return 0;
