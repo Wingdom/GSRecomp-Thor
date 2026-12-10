@@ -20,7 +20,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
 - [ ] **TLA bottom shows an empty frame ~0.2 s** after Pause closes (flag lingers 11 frames) and ~9 frames before the main menu draws (`thor/notes/2026-12-08-start-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
-- [ ] **TLA battle pointer blinks off for 2 frames as it slides in** — it starts half over the enemy's name box; same for the picker hand and icon on the frame a list opens, before its box draws (`thor/notes/2026-12-08-battle-bottom.md` §6)
 - [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
 
 ## Not doing
@@ -29,14 +28,14 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
-- [ ] **Battle pointer, 3+ enemies** — a pointer may land on another enemy's name box and vanish from the top (`thor/notes/2026-12-08-battle-bottom.md` §6)
+- [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked
 - [ ] **Battle pointer, range Psynergy / Djinn / summons** — more than 4 pointers at once: the rest vanish on top; below, every copy stacks on one label
-- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right can cover the top HP/PP box: gone on top, stuck inside the box below
+- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box
 - [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5)
 - [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7)
 - [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched (`thor/notes/2026-12-09-djinn-touch.md` §7)
-- [ ] **Battle pointer, 4-member party** — front-row ally pointers may cover over half an HP box (the Garet case, worse)
+- [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked
 - [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6)
 - [ ] **Battle touch, 3+ enemies** — a tap confirms only the enemy named; others need the D-pad (Thor, 3 enemies); 16 scripted encounters drew 1 enemy (`thor/notes/2026-12-10-battle-touch-more.md` §5)
 - [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop

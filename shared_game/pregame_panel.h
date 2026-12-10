@@ -475,11 +475,18 @@ inline void bg0_cells(const std::uint8_t* io, const std::uint8_t* vram, Cells* o
             (*out)[cy][cx] = opaque;
         }
 }
-// The target pointers on the latched frame, at most kPanelKeepObjMax.
+// The target pointers on the latched frame, at most kPanelKeepObjMax: only
+// while the game is in its target pick (`target`, from the frame-call note),
+// and then every priority-0, mode-0 sprite above the band, whatever it
+// covers. A rule by BG0 coverage hid the pointer as it slid out of the
+// command box (half over it) and showed a list's hand and icon on top on
+// the frame the list opened, before its box drew
+// (thor/notes/2026-12-10-battle-pointer.md).
 inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
-                                std::array<Obj, gba::kPanelKeepObjMax>* out) {
+                                std::array<Obj, gba::kPanelKeepObjMax>* out, bool target) {
     static const bool trace = std::getenv("GSR_PREGAME_TRACE") != nullptr;
     unsigned n = 0;
+    if (!target) return 0;
     for (int i = 0; i < 128 && n < gba::kPanelKeepObjMax; ++i) {
         Obj o;
         if (!obj_at(oam, i, &o)) continue;
@@ -490,7 +497,7 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
         for (int y = std::max(0, o.y); y < std::min(kH, o.y + o.h); ++y)
             for (int x = std::max(0, o.x); x < std::min(kW, o.x + o.w); ++x)
                 covered += cells[y / 8][x / 8] ? 1 : 0;
-        const bool keep = covered * 2 < o.w * o.h;
+        const bool keep = true;
         if (trace)
             std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d bg0=%d/%d %s\n", i,
                          o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, covered, o.w * o.h,
@@ -1652,11 +1659,17 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // the mirror -- is drawn over its label.
     std::array<Obj, gba::kPanelKeepObjMax> pointers{};
     unsigned n_pointers = 0;
+    bool ml_target = false;
     if (st.screen == Screen::Battle || gba::g_panel_keep_obj_n != 0u) {
         Cells cells;
         bg0_cells(io, ppu->latched_native_vram(), &cells);
-        if (st.screen == Screen::Battle && want_obj != 0u)
-            n_pointers = battle_pointers(oam, cells, &pointers);
+        ml_target = false;
+        if (st.screen == Screen::Battle && want_obj != 0u) {
+            gsr::menu_lists::View tv;
+            ml_target = gsr::menu_lists::view(bus, ppu->frame_count(), &tv) &&
+                        tv.kind == gsr::menu_lists::Kind::Target;
+            n_pointers = battle_pointers(oam, cells, &pointers, ml_target);
+        }
         for (unsigned k = 0; k < gba::g_panel_keep_obj_n && k < gba::kPanelKeepObjMax; ++k) {
             Obj o;
             const int idx = int(gba::g_panel_keep_obj[k] >> 16);
@@ -1701,6 +1714,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     st.next_keep_n = n_pointers;
     for (unsigned k = 0; k < n_pointers; ++k)
         st.next_keep[k] = (std::uint32_t(pointers[k].idx) << 16) | (pointers[k].attr2 & 0x3FFu);
+    // The pointer skips a frame now and then (as it starts, 26568 in the
+    // note): masks land a frame late, so the keep holds through such a gap
+    // while the target pick lasts, or the next frame would hide it.
+    if (ml_target && n_pointers == 0u) {
+        st.next_keep_n = std::min<unsigned>(gba::g_panel_keep_obj_n, gba::kPanelKeepObjMax);
+        for (unsigned k = 0; k < st.next_keep_n; ++k) st.next_keep[k] = gba::g_panel_keep_obj[k];
+    }
     // Held sprites (gba_ppu.h g_panel_hold_objects). The game's full-screen
     // menus take the field's sprites away -- the hero leaves OAM and his
     // tiles become menu graphics -- and the field stays on the top screen,
