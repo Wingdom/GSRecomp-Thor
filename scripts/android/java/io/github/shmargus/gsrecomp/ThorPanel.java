@@ -337,7 +337,10 @@ public final class ThorPanel extends Application
                 final int w = size >>> 16, h = size & 0xFFFF;
                 if (pixels == null || pixels.length != w * h) pixels = new int[w * h];
                 final int generation = ThorPanelBridge.fetch(pixels);
-                if (generation > 0) {
+                // The size can change between the ask and the copy (the
+                // touch Back's taller canvas comes and goes): then the pixels
+                // are not w x h, and the next tick takes them.
+                if (generation > 0 && ThorPanelBridge.size() == size) {
                     lastGeneration = generation;
                     // Re-made if the size changes: the engine reports it (the
                     // two games' panels differ), and the first answer can
