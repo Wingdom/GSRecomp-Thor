@@ -125,4 +125,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-10 · TLA `hang_dump.log` at launch gone: TLA never HALTs, so the watchdog arms at the first HALTCNT write (TBS still armed); `2026-12-10-hang-watchdog.md`.
 - 2026-12-10 · No empty bottom frame as field menus open/close: party panel before, last menu picture after, both games; `2026-12-10-menu-empty-frames.md`.
 - 2026-12-10 · Savestates on the Thor: ≡ → Save capture (upstream report state), pulled by adb and loaded on desktop, both games; README §5; trip sheet `thor/TRIP.md`.
-- 2026-12-10 · APK from fdf2dd8 on the Thor; smoke test: both load a save + START menu; TLA R map + battle; no TLA hang dump.
+- 2026-12-10 · APK from fdf2dd8 on the Thor; smoke test both games: save load, START menu, R map, battle; no TLA hang dump.

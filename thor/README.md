@@ -412,6 +412,12 @@ adb exec-out run-as io.github.shmargus.gsrecomp cat "files/collection/games/The 
 Checked 2026-12-10 in both games: written on the Thor, loaded by the desktop build
 (`savestate_loaded`, TLA frame 8463, TBS 7046).
 
+The other way works too: push a desktop state to the Thor as a slot,
+`/storage/emulated/0/Golden Sun Recompiled/Saves/<game>.state9`, and load it with
+`adb shell input keyboard keyevent 140` (F10 = slot 9). **Loading one rewrites
+`Saves/<game>.sav4-9`** (measured 2026-12-10: 1206 bytes of the owner's TBS file).
+Back up `Saves/` first, restore it after, and delete the slot file.
+
 **THE BASELINE TRAP.** For a no-suppression baseline pass `GBARECOMP_HIDE_BG=off`, never
 an empty value. A savestate restores a *latched framebuffer*, and `present_first()` serves
 that latch instead of re-rendering whenever one exists and the view has not changed — so a
