@@ -487,11 +487,28 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
     static const bool trace = std::getenv("GSR_PREGAME_TRACE") != nullptr;
     unsigned n = 0;
     if (!target) return 0;
+    // A range target's side pointers are smaller: affine and blended (mode
+    // 1) sprites, so they are read here with their affine box too
+    // (thor/notes/2026-12-10-range-pointers.md). Only mode-0 plain ones are
+    // drawn below, over a label; the side ones stay on top only.
+    static constexpr int kWH[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
+                                         {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
+                                         {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     for (int i = 0; i < 128 && n < gba::kPanelKeepObjMax; ++i) {
-        Obj o;
-        if (!obj_at(oam, i, &o)) continue;
         const std::uint8_t* e = oam + i * 8;
-        if (((o.attr2 >> 10) & 3u) != 0u || ((e[1] >> 2) & 3u) != 0u) continue;   // prio 0, mode 0
+        const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
+        const bool affine = (a0 & 0x0100u) != 0u, dbl = affine && (a0 & 0x0200u) != 0u;
+        if (!affine && (a0 & 0x0200u) != 0u) continue;                       // disabled
+        const unsigned shape = (a0 >> 14) & 3u, size = (a1 >> 14) & 3u, mode = (a0 >> 10) & 3u;
+        if (shape == 3u || mode > 1u || ((a2 >> 10) & 3u) != 0u) continue;   // prio 0, mode 0 / 1
+        Obj o;
+        o.idx = i;
+        o.w = kWH[shape][size][0] << (dbl ? 1 : 0);
+        o.h = kWH[shape][size][1] << (dbl ? 1 : 0);
+        o.x = int(a1 & 511u); if (o.x >= 240) o.x -= 512;
+        o.y = int(a0 & 255u); if (o.y >= 160) o.y -= 256;
+        o.attr2 = std::uint16_t(a2);
+        if (o.x + o.w <= 0 || o.x >= kW || o.y + o.h <= 0 || o.y >= kH) continue;
         if (o.y + o.h > kBattleBand) continue;
         int covered = 0;
         for (int y = std::max(0, o.y); y < std::min(kH, o.y + o.h); ++y)
@@ -499,8 +516,8 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
                 covered += cells[y / 8][x / 8] ? 1 : 0;
         const bool keep = true;
         if (trace)
-            std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d bg0=%d/%d %s\n", i,
-                         o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, covered, o.w * o.h,
+            std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d mode=%u aff=%d bg0=%d/%d %s\n", i,
+                         o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, mode, int(affine), covered, o.w * o.h,
                          keep ? "keep" : "-");
         if (keep) (*out)[n++] = o;
     }
@@ -1673,7 +1690,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         for (unsigned k = 0; k < gba::g_panel_keep_obj_n && k < gba::kPanelKeepObjMax; ++k) {
             Obj o;
             const int idx = int(gba::g_panel_keep_obj[k] >> 16);
-            if (idx < 128 && obj_at(oam, idx, &o) &&
+            if (idx < 128 && obj_at(oam, idx, &o) && ((oam[idx * 8 + 1] >> 2) & 3u) == 0u &&
                 (o.attr2 & 0x3FFu) == (gba::g_panel_keep_obj[k] & 0x3FFu)) {
                 int px = 0, py = 0;
                 pointer_place(o, cells, &px, &py);
