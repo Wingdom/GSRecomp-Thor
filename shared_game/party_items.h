@@ -31,6 +31,7 @@
 // with names and no icons, never a guessed table.
 // thor/notes/2026-12-07-party-items.md has the measurements.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -42,6 +43,7 @@
 #include "gs_text_encode.h"
 #include "map_panel.h"
 #include "member_use.h"
+#include "panel_drag.h"
 #include "panel_touch.h"
 #include "party_status.h"
 #include "radial_psynergy.h"
@@ -388,6 +390,54 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
 
     // Hit-tested against what the panel last showed, at its own size.
     const int pw = map_panel::panel_width(), ph = map_panel::panel_height();
+    // A member's row dragged onto another's (panel_drag.h): the game's own
+    // reorder, walked by pregame_panel.h. The row it went down on must be
+    // under the finger then; the row it lands on is the one at its height.
+    // While under way the row follows the finger.
+    if (s.hero < 0 && pw > 0 && ph > 0) {
+        const int members = std::min(resting->members, map_panel::kPartySlots);
+        const int gap = 2 * std::max(1, pw / 256);
+        const auto row_at = [&](int x, int y, bool any_x) {
+            for (int i = 0; i < members; ++i) {
+                const map_panel::RestingRow r = map_panel::resting_row(pw, ph, i);
+                if (y >= r.y && y < r.y + r.h + gap && (any_x || (x >= r.x && x < r.x + r.w))) return i;
+            }
+            return -1;
+        };
+        int x0 = 0, y0 = 0, x = 0, y = 0;
+        const int from = panel_touch::dragging(&x0, &y0, &x, &y) ? row_at(x0, y0, false) : -1;
+        if (from >= 0) {
+            const map_panel::RestingRow r = map_panel::resting_row(pw, ph, from);
+            map_panel::DragOverlay& d = map_panel::drag_overlay();
+            d = map_panel::DragOverlay{};
+            d.on = true;
+            d.content = map_panel::Content::Resting;
+            d.src_x = r.x; d.src_y = r.y; d.src_w = r.w; d.src_h = r.h;
+            d.grab_x = x0; d.grab_y = y0; d.at_x = x; d.at_y = y;
+            const int to = row_at(x, y, true);
+            if (to >= 0 && to != from) {
+                const map_panel::RestingRow t = map_panel::resting_row(pw, ph, to);
+                d.tgt_x = t.x; d.tgt_y = t.y; d.tgt_w = t.w; d.tgt_h = t.h;
+            }
+        }
+        panel_touch::Drop drop;
+        while (panel_touch::take_drop(&drop)) {
+            const int a = row_at(drop.x0, drop.y0, false);
+            const int b = drop.x >= 0 && drop.y >= 0 ? row_at(drop.x, drop.y, true) : -1;
+            std::fprintf(stderr, "[items] drag panel %d,%d -> %d,%d: row %d onto row %d%s\n", drop.x0, drop.y0,
+                         drop.x, drop.y, a, b, a >= 0 && b >= 0 && a != b ? ", move asked" : ", nothing");
+            GSR_PANEL_LOG("items drag row %d onto %d", a, b);
+            if (a < 0 || b < 0 || a == b) continue;
+            panel_drag::PartyMove& m = panel_drag::party_move();
+            m = panel_drag::PartyMove{};
+            m.pending = true;
+            m.from = a;
+            m.to = b;
+            m.members = members;
+            for (int i = 0; i < members; ++i) m.heroes[std::size_t(i)] = resting->party[std::size_t(i)].hero;
+            m.frame = panel_touch::frame_now();
+        }
+    }
     panel_touch::Tap tap;
     while (pw > 0 && ph > 0 && panel_touch::take_tap(&tap)) {
         if (s.hero >= 0) {

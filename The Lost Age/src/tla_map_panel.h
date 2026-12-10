@@ -251,7 +251,7 @@ inline bool pregame_use_sites(gsr::member_use::Sites* out) {
     static const gsr::member_use::Sites s{TLA_ROM(0x080FA726u), TLA_ROM(0x080FD174u),
                                           TLA_ROM(0x080FC886u), TLA_ROM(0x080FDCECu),
                                           TLA_ROM(0x080FB2EAu), 0x030000DCu, 0x16Cu, 0x216u,
-                                          0x14Au, true};
+                                          0x14Au, true, TLA_ROM(0x080FEA16u)};
     *out = s;
     return true;
 }
