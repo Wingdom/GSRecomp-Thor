@@ -104,7 +104,9 @@
 #include "env_flag.h"
 #include "gba_ppu.h"
 #include "game_options.h"
+#include "autosave.h"
 #include "map_panel.h"
+#include "member_use.h"
 #include "menu_lists.h"
 #include "name_entry.h"
 #include "new_game_flow.h"
@@ -221,6 +223,9 @@ struct Game {
     // The Quality of Life menu (quality_of_life_menu.h) while it shows: its
     // cursor, row count and first row shown. Null: no taps there.
     bool (*qol_list)(int* cursor, int* count, int* first) = nullptr;
+    // The party panel's tap-to-use (member_use.h): the list sites its walk
+    // goes through. Null or false: the member page's rows stay view-only.
+    bool (*use_sites)(gsr::member_use::Sites* out) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -276,6 +281,30 @@ inline constexpr int kStripMarginX = 8, kStripMarginY = 4;
 // menu draws in over a few frames, and fixing the box on the first of them
 // (tried) fixed it round a fragment.
 inline constexpr int kStripSettle = 8;
+
+// Tap-to-use's walk through the game's menu (member_use.h), one step each.
+enum class UsePhase : std::uint8_t { Idle, Main, Who, Which, Commands, Back };
+inline const char* use_phase_name(UsePhase p) {
+    switch (p) {
+    case UsePhase::Main: return "main menu";
+    case UsePhase::Who: return "whose";
+    case UsePhase::Which: return "which";
+    case UsePhase::Commands: return "commands";
+    case UsePhase::Back: return "backing out";
+    default: return "idle";
+    }
+}
+// Each step's screen must come within this many frames of the last step
+// (the main menu draws ~15 frames after Select, a list ~10 after A); else
+// the walk backs out. Backing out: a B at most this often, this many, until
+// the player has control again.
+inline constexpr std::uint64_t kUseStepFrames = 90, kUseBackEvery = 24;
+inline constexpr int kUseMaxBacks = 8, kUseMaxSteps = 24;
+// The main menu must have read the same this many frames before a press
+// (it draws in over a few).
+inline constexpr int kUseMenuSettle = 4;
+// The field poll must have run this recently: the player has control.
+inline constexpr std::uint64_t kUsePollFresh = 2;
 
 struct State {
     bool enabled = true;          // F1's switch
@@ -357,6 +386,12 @@ struct State {
     double mirror_us = 0, frames = 0;
     bool back_said = false;               // Back below the frame, as last logged
     std::uint64_t back_list_frame = 0;    // battle: the last frame a list wanted Back
+    // Tap-to-use (member_use.h): the request being walked, its step, and
+    // since when; the main menu's frames in a row; the B presses backing out.
+    UsePhase use_phase = UsePhase::Idle;
+    gsr::member_use::Request use;
+    std::uint64_t use_since = 0, use_back_at = 0;
+    int use_steps = 0, use_menu_frames = 0, use_backs = 0;
 };
 inline State& state() { static State s; return s; }
 
@@ -982,6 +1017,213 @@ inline bool want_back(const Game& g, const gba::GbaBus* bus, std::uint64_t now, 
     return want;
 }
 
+// Does the player have control on the field? The game's field button poll
+// ran within the last kUsePollFresh frames (autosave.h notes it: it runs only
+// then, never during a menu, a shop's talk, dialogue or battle; measured),
+// with the poll in its ordinary mode (radial_psynergy's `special` byte), the
+// Psynergy ring shut, and no menu, shop or battle up by RAM.
+inline bool player_has_control(const Game& g, gba::GbaBus* bus, unsigned map, std::uint64_t now) {
+    namespace as = gsr::autosave;
+    if (!as::poll_seen || now < as::poll_frame || now - as::poll_frame > kUsePollFresh) return false;
+    const gsr::radial_psynergy::Game* rg = gsr::radial_psynergy::game;
+    if (rg == nullptr) return false;
+    const std::uint32_t field = bus->read32(rg->field);
+    if (field == 0u || (rg->special != 0u && bus->read8(field + rg->special) != 0u)) return false;
+    {
+        std::lock_guard<std::mutex> held(gsr::radial_psynergy::lock);
+        if (gsr::radial_psynergy::open) return false;
+    }
+    if (g.field_menu_open != nullptr && g.field_menu_open(bus, map)) return false;
+    if (g.shop_open != nullptr && g.shop_open(bus, map)) return false;
+    if (g.battle_active != nullptr && g.battle_active(bus)) return false;
+    return true;
+}
+
+// Tap-to-use (member_use.h): the party panel's request, checked here and
+// walked through the game's own menu one press at a time, each chosen from
+// the cursor the game has NOW (as the menu taps' walks): Select; the main
+// menu's Item or Psynergy, A; the member's head, A; the row (Left/Right for
+// its page, Up/Down for the row), A; for an item, Use, A. Then the game's
+// screens take over. A step whose screen does not come in time, or whose
+// list is not the one the tab showed, backs out with B until the player
+// has control again, and stops.
+inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, const std::uint8_t* oam,
+                     unsigned map) {
+    State& st = state();
+    namespace mu = gsr::member_use;
+    namespace ml = gsr::menu_lists;
+    namespace pt = gsr::panel_touch;
+    const std::uint64_t now = ppu->frame_count();
+    mu::Request& q = mu::request();
+    // Nothing asked and nothing under way: the sites are not even read (their
+    // addresses are mapped for USA only, as every list site's).
+    if (!q.pending && st.use_phase == UsePhase::Idle) return;
+    mu::Sites sites;
+    const bool have_sites = g.use_sites != nullptr && g.use_sites(&sites);
+    const bool item = st.use.kind == mu::Kind::Item;
+    const char* kind_name = item ? "item" : "Psynergy";
+
+    if (q.pending) {
+        q.pending = false;
+        const mu::Request r = q;
+        const bool ritem = r.kind == mu::Kind::Item;
+        const char* why = nullptr;
+        std::uint16_t word = 0;
+        if (st.use_phase != UsePhase::Idle) why = "a walk is under way";
+        else if (!have_sites) why = "no menu sites for this game";
+        else if (now < r.frame || now - r.frame > 3u) why = "stale";
+        else if (!player_has_control(g, bus, map, now)) why = "the player does not have control";
+        else if (st.walk_target >= 0 || st.menu_target >= 0 || st.list_target >= 0 || !pt::idle())
+            why = "another walk is under way";
+        else if (ritem && ((word = mu::item_slot_word(*bus, unsigned(r.hero), r.row)) & 0x1FFu) != unsigned(r.id))
+            why = "the item is not there";
+        else if (ritem && !mu::item_usable(*bus, sites, unsigned(r.hero), word))
+            why = "the game has no Use for it";
+        else if (!ritem && !mu::psy_usable(*bus, unsigned(r.hero), unsigned(r.id)))
+            why = "not enough PP";
+        std::fprintf(stderr, "[use] %s row %d (id %d, member %d) at frame %llu: %s%s\n",
+                     ritem ? "item" : "Psynergy", r.row, r.id, r.member, static_cast<unsigned long long>(now),
+                     why ? "ignored, " : "Select", why ? why : "");
+        GSR_PANEL_LOG("use %s row=%d id=%d member=%d: %s", ritem ? "item" : "psy", r.row, r.id, r.member,
+                      why ? why : "start");
+        if (why != nullptr) return;
+        st.use = r;
+        st.use_phase = UsePhase::Main;
+        st.use_since = now;
+        st.use_steps = st.use_menu_frames = st.use_backs = 0;
+        pt::press(pt::kSelect);
+        return;
+    }
+    if (st.use_phase == UsePhase::Idle) return;
+    pt::drop_taps();   // taps during the walk are dropped, as during every walk
+
+    if (st.use_phase == UsePhase::Back) {
+        if (player_has_control(g, bus, map, now)) {
+            std::fprintf(stderr, "[use] backed out at frame %llu (%d B)\n", static_cast<unsigned long long>(now),
+                         st.use_backs);
+            GSR_PANEL_LOG("use backed out (%d B)", st.use_backs);
+            st.use_phase = UsePhase::Idle;
+        } else if (g.battle_active != nullptr && g.battle_active(bus)) {
+            st.use_phase = UsePhase::Idle;   // never B into a battle
+        } else if (st.use_backs >= kUseMaxBacks) {
+            std::fprintf(stderr, "[use] stopped backing out at frame %llu (%d B, no control yet)\n",
+                         static_cast<unsigned long long>(now), st.use_backs);
+            GSR_PANEL_LOG("use stopped backing out");
+            st.use_phase = UsePhase::Idle;
+        } else if (pt::idle() && now >= st.use_back_at + kUseBackEvery) {
+            pt::press(pt::kB);
+            ++st.use_backs;
+            st.use_back_at = now;
+            std::fprintf(stderr, "[use] backing out: B at frame %llu\n", static_cast<unsigned long long>(now));
+        }
+        return;
+    }
+
+    // The main menu, counted every frame: it must read the same a few
+    // frames running before a press.
+    MenuRow row;
+    const bool menu = st.use_phase == UsePhase::Main && read_menu(g, bus, oam, &row, true, false) && row.n == 4;
+    st.use_menu_frames = menu ? st.use_menu_frames + 1 : 0;
+
+    const auto step = [&](std::uint16_t key, const char* name, int at, int to) {
+        pt::press(key);
+        ++st.use_steps;
+        std::fprintf(stderr, "[use] %s: %s at frame %llu (%d -> %d)\n", use_phase_name(st.use_phase), name,
+                     static_cast<unsigned long long>(now), at, to);
+    };
+    const auto next = [&](UsePhase p) {
+        pt::press(pt::kA);
+        std::fprintf(stderr, "[use] %s: A at frame %llu\n", use_phase_name(st.use_phase),
+                     static_cast<unsigned long long>(now));
+        st.use_phase = p;
+        st.use_since = now;
+    };
+    const char* abandon = nullptr;
+    ml::View v;
+    if (g.battle_active != nullptr && g.battle_active(bus)) {
+        st.use_phase = UsePhase::Idle;
+        std::fprintf(stderr, "[use] stopped: a battle\n");
+        return;
+    } else if (now - st.use_since > kUseStepFrames) {
+        abandon = "the screen did not come";
+    } else if (st.use_steps > kUseMaxSteps) {
+        abandon = "too many moves";
+    } else if (!pt::idle()) {
+        // the last press is still held or just released
+    } else if (st.use_phase == UsePhase::Main) {
+        const int target = item ? mu::kMainItem : mu::kMainPsynergy;
+        if (st.use_menu_frames >= kUseMenuSettle) {
+            if (row.cursor == target) {
+                next(UsePhase::Who);
+            } else {
+                const int right = (target - row.cursor + row.n) % row.n;
+                const bool go_right = right <= row.n - right;
+                step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, target);
+            }
+        }
+    } else if (st.use_phase == UsePhase::Who) {
+        const std::uint32_t who = item ? sites.who_item : sites.who_psy;
+        const std::uint32_t which = item ? sites.which_item : sites.which_psy;
+        if (current_list(g, bus, now, &v) && v.kind == ml::Kind::Grid && v.site == who) {
+            if (st.use.member >= v.count) abandon = "no such member";
+            else if (v.cursor == st.use.member) next(UsePhase::Which);
+            else step(st.use.member > v.cursor ? pt::kRight : pt::kLeft,
+                      st.use.member > v.cursor ? "Right" : "Left", v.cursor, st.use.member);
+        } else if (current_list(g, bus, now, &v) && v.site == which && st.use.member == 0) {
+            st.use_phase = UsePhase::Which;   // a party of one: no "Whose?"
+            st.use_since = now;
+        }
+    } else if (st.use_phase == UsePhase::Which) {
+        const std::uint32_t which = item ? sites.which_item : sites.which_psy;
+        if (current_list(g, bus, now, &v) && v.kind == ml::Kind::List && v.site == which) {
+            const int page = st.use.row / ml::kRows, r = st.use.row % ml::kRows, at = v.first / ml::kRows;
+            if (v.count != st.use.count) {
+                abandon = "the game's list is not the tab's";
+            } else if (at != page) {
+                step(page > at ? pt::kRight : pt::kLeft, page > at ? "Right" : "Left", v.cursor, st.use.row);
+            } else if (v.row != r) {
+                step(r > v.row ? pt::kDownKey : pt::kUpKey, r > v.row ? "Down" : "Up", v.cursor, st.use.row);
+            } else if (item) {
+                next(UsePhase::Commands);
+            } else {
+                next(UsePhase::Idle);
+                std::fprintf(stderr, "[use] Psynergy row %d chosen; the game takes over\n", st.use.row);
+                GSR_PANEL_LOG("use psy row=%d chosen", st.use.row);
+            }
+        }
+    } else if (st.use_phase == UsePhase::Commands) {
+        if (current_list(g, bus, now, &v) && v.kind == ml::Kind::Grid && v.site == sites.commands) {
+            // The game's own item and owner, and its Use switch (member_use.h).
+            std::uint32_t ctx = 0, flags = 0;
+            const bool read = ml::iwram_word(bus, sites.context_slot, &ctx) &&
+                              ((ctx >> 24) == 2u || (ctx >> 24) == 3u) &&
+                              ml::iwram_word(bus, v.sp + mu::kCommandBytes, &flags);
+            const unsigned word = read ? bus->read16(ctx + sites.item_word) : 0u;
+            const unsigned owner = read ? bus->read8(ctx + sites.item_owner) : 0xFFu;
+            if (!read || (word & 0x1FFu) != unsigned(st.use.id) || int(owner) != st.use.hero) {
+                abandon = "the game picked another item";
+            } else if ((flags & 0xFFu) != 1u) {
+                abandon = "the game's Use is off";
+            } else if (v.cursor == mu::kUse) {
+                next(UsePhase::Idle);
+                std::fprintf(stderr, "[use] Use on item row %d; the game takes over\n", st.use.row);
+                GSR_PANEL_LOG("use item row=%d Use", st.use.row);
+            } else {
+                const bool up = v.cursor >= v.layout.cols;
+                step(up ? pt::kUpKey : pt::kLeft, up ? "Up" : "Left", v.cursor, mu::kUse);
+            }
+        }
+    }
+    if (abandon != nullptr) {
+        std::fprintf(stderr, "[use] %s walk abandoned at frame %llu (%s): %s\n", kind_name,
+                     static_cast<unsigned long long>(now), use_phase_name(st.use_phase), abandon);
+        GSR_PANEL_LOG("use walk abandoned (%s): %s", use_phase_name(st.use_phase), abandon);
+        st.use_phase = player_has_control(g, bus, map, now) ? UsePhase::Idle : UsePhase::Back;
+        st.use_backs = 0;
+        st.use_back_at = 0;
+    }
+}
+
 // Once per presented frame, from each game's publish_from_bus(), BEFORE
 // anything in it can return early. Returns the pre-game view to show, or null
 // when there is nothing mirrored this frame.
@@ -1604,6 +1846,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             st.menu_target = -1;
         }
     }
+
+    // Tap-to-use: the party panel's request, and its walk (above).
+    use_walk(g, bus, ppu, oam, map);
 
     // Name entry's walk, closed loop like the menu's: before each press the
     // cursor is noted again and must agree with the hand on screen; on the

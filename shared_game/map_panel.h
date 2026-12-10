@@ -569,6 +569,16 @@ struct ItemsLayout {
     bool on_back(int x, int y) const {
         return x >= back_x && y >= back_y && x < back_x + back_w && y < back_y + back_h;
     }
+    // The row of `rows` under (x, y), `per_col` to a column of `rh` px, as
+    // compose_items / compose_psynergy fill them (each cell col_w wide, its
+    // last 2 units the gap below); -1 between or past them.
+    int row_at(int x, int y, int rows, int per_col, int rh) const {
+        if (!in_list(x, y) || per_col <= 0 || rh <= 0) return -1;
+        const int c = (x - list_x) / (col_w + gap), r = (y - list_y) / rh;
+        if ((x - list_x) % (col_w + gap) >= col_w || (y - list_y) % rh >= rh - 2 * unit || r >= per_col) return -1;
+        const int i = c * per_col + r;
+        return i < rows ? i : -1;
+    }
 };
 inline ItemsLayout items_layout(int pw, int ph) {
     ItemsLayout l;

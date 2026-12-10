@@ -517,7 +517,8 @@ panels cannot.
       the bottom screen; the canvas grows into the Thor's letterbox only then
       (TLA 1024×891, TBS 1200×1045), the picture unmoved. Tap = B, both
       games, Thor checked. `thor/notes/2026-12-10-touch-back.md`.
-- [ ] **Tap an item or Psynergy to use it.**
+- [x] **Tap an item or Psynergy to use it.** Done 2026-12-10: the member
+      page drives the game's own menu by buttons (`notes/2026-12-10-tap-to-use.md`).
 - [ ] **Drag to reorder Djinn and party**, Dark Dawn's own interaction.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped

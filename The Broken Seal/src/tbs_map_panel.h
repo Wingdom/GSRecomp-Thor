@@ -261,11 +261,25 @@ inline int tbs_pregame_pause_cursor(gba::GbaBus* bus) {
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
     return f[0x176u] == 1u ? int(f[0x6D30u]) : -1;
 }
+// Tap-to-use (shared_game/member_use.h): the menu lists its walk goes
+// through (runner_ram_code.cpp's list sites), and the item command grid's
+// item word +0x178 and owner +0x21A in the menu workspace [0x03001F2C], as
+// its builder 0x080A448C reads them; the equip index is the record's byte
+// +0x128.
+inline bool tbs_pregame_use_sites(gsr::member_use::Sites* out) {
+    static const gsr::member_use::Sites s{GS_ROM(0x080A3762u), GS_ROM(0x080A624Au),
+                                          GS_ROM(0x080A5962u), GS_ROM(0x080A6ED6u),
+                                          GS_ROM(0x080A4350u), gs::ram(0x03001F2Cu), 0x178u, 0x21Au,
+                                          0x128u, false};
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
                                          &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
                                          &tbs_pregame_shop_open, &tbs_pregame_save_list,
-                                         &tbs_pregame_pause_cursor, &tbs_pregame_qol_list};
+                                         &tbs_pregame_pause_cursor, &tbs_pregame_qol_list,
+                                         &tbs_pregame_use_sites};
 
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
