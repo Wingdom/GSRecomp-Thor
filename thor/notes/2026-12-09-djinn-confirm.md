@@ -51,7 +51,7 @@ outputs identical.
 
 ## 4. Open
 
-- Thor: not run; the device was unplugged. Still to check: in TLA, Echo →
-  Set → tap the question, then Echo → Set again (restores it); and a tap
-  below → B.
+- Thor (b063d8b9, f601b5f): checked on the owner's TLA file. Echo → Set → tap
+  below cancelled (B). Set → tap the question set Echo. The same again put it
+  back on standby.
 - USA addresses only, as for the rest of the menus.

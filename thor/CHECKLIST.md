@@ -9,7 +9,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Tap an item or Psynergy** to use it
 - [ ] **Drag to reorder** Djinn and party
 - [ ] **Aim utility Psynergy** by touch
-- [ ] **Thor check: Djinn "Is this OK?", shop Sell / carrier, target picks, Current Djinn by touch** — desktop verified, device was unplugged (`thor/notes/2026-12-09-djinn-confirm.md` §4, `2026-12-09-more-lists-touch.md` §3)
+- [ ] **Thor check: shop Sell and Buy carrier by touch** — desktop verified; the device save is in the field, no shop at hand (`thor/notes/2026-12-09-more-lists-touch.md` §4)
 
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect

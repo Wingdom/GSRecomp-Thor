@@ -68,5 +68,11 @@ identical.
   broken item, so they can't be reached to measure.
 - TLA pick helper caller 0x080FECBA (lr 0x080FEC88, cursor sp+0, count r10,
   in the Status code) was not reached from any screen tried.
-- Thor: not run; the device was unplugged.
+- Thor (b063d8b9, f601b5f), owner's TLA file, all by tap:
+  - Give: Felix's Padded Gloves to Jenna; then "Equip?" was answered No by B.
+  - Cure → Jenna ("Your HP is maxed out!").
+  - Current Djinn: a tap turned the page; Return closed the screen.
+  The app was then closed, with nothing saved. Shop Sell and the Buy carrier
+  were not run: the save is in the field. Select on the device is Right Shift
+  (keyevent 60), not 109.
 - USA addresses only.
