@@ -152,10 +152,11 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
             said = true;
             std::fprintf(stderr,
                 "[map-hold] first held frame: held_frame=%d held_on_card=%d "
-                "direct=%d kept=%d kept_mean=%d whole=%u\n",
+                "direct=%d kept=%d kept_mean=%d whole=%u edge=%u\n",
                 int(held_frame), int(held_on_card), int(direct),
                 int(gsr::map_panel::have_top_keep(int(width), int(height))),
-                gsr::map_panel::top_keep_mean(), gsr::map_panel::top_keep().whole);
+                gsr::map_panel::top_keep_mean(), gsr::map_panel::top_keep().whole,
+                gsr::map_panel::top_keep().edge);
         }
     }
     const bool card_drawn = frame.gpu_drawn;  // red save files done on the card
