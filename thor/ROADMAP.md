@@ -528,6 +528,11 @@ panels cannot.
       bug). During a target pick the whole band (rows 136–159, where the
       chosen command's icon bobs) is A, allies and enemies; it was dropped.
       Tap = replayed A (0 bytes), both games share the code.
+- [x] **Every enemy's name below, tap one to target it** (2026-12-17, trip
+      bug). With two or more enemies the label window shows all the
+      candidates' names (record +0), the picked one in gold; a tap walks
+      Left/Right to that name and presses A (TLA two Giant Bats: tap =
+      Right + A by pad, 0 bytes). One enemy keeps the game's own name.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.

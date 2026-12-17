@@ -75,4 +75,23 @@ bool bar(Bar* out) {
     return true;
 }
 
+bool enemy_name(std::uint16_t unit, char* out, std::size_t n) {
+    if (n == 0) return false;
+    out[0] = '\0';
+    if (!g_installed || unit < kFirstEnemy || unit > kLastEnemy) return false;
+    const std::uint32_t base = bus_read_u32(g_game.enemy_base_slot);
+    if ((base >> 24) != 2u && (base >> 24) != 3u) return false;
+    const std::uint32_t record = base + (unit - kFirstEnemy) * kUnitStride;
+    constexpr std::size_t kNameBytes = 15;
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < kNameBytes && k + 1 < n; ++i) {
+        const std::uint8_t c = bus_read_u8(record + std::uint32_t(i));
+        if (c == 0) break;
+        if (c < 0x20 || c > 0x7E) return out[0] = '\0', false;
+        out[k++] = char(c);
+    }
+    out[k] = '\0';
+    return k > 0;
+}
+
 }  // namespace gsr::enemy_hp_bar

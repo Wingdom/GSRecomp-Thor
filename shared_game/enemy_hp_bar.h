@@ -96,6 +96,12 @@ struct Bar {
 };
 bool bar(Bar* out);
 
+// An enemy unit's name (0x80..0x85), the record's +0 bytes ("Creeper1"),
+// printable ASCII only, at most n - 1 characters; false if none is installed
+// or the record has no name. For the panel's row of enemy names (map_panel.h
+// PreGameView::names), switch or not.
+bool enemy_name(std::uint16_t unit, char* out, std::size_t n);
+
 // Black outline, white frame and a red fill over a dark track, in the
 // window palette (16 colours; red always the default red), with the HP
 // number from draw_number(text, bar_left, y), which centres it at

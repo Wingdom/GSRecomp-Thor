@@ -30,6 +30,5 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched; the Djinn drag is off for TBS parties of 3+ until measured (`thor/notes/2026-12-09-djinn-touch.md` §7, `2026-12-10-drag.md` §5)
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked
 - [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6)
-- [ ] **Battle touch, 3+ enemies** — a tap confirms only the enemy named; others need the D-pad (Thor, 3 enemies); 16 scripted encounters drew 1 enemy (`thor/notes/2026-12-10-battle-touch-more.md` §5)
 - [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop
 - [ ] **Battle entry, event and boss battles** — only random encounters measured (0 px leak, both games; `thor/notes/2026-12-10-battle-touch-more.md` §3)

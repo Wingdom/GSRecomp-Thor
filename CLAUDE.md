@@ -127,3 +127,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-10 · Savestates on the Thor: ≡ → Save capture (upstream report state), pulled by adb and loaded on desktop, both games; README §5; trip sheet `thor/TRIP.md`.
 - 2026-12-10 · APK from fdf2dd8 on the Thor; smoke test both games: save load, START menu, R map, battle; no TLA hang dump.
 - 2026-12-17 · Trip bug: in a battle target pick the command band (the bobbing icon) is A, allies and enemies, both games; tap = A (0 bytes).
+- 2026-12-17 · Trip bug: 2+ enemies show every name in the battle label window; tap a name = walk + A (0 bytes), both games.
