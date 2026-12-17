@@ -341,6 +341,14 @@ buys Reloaded and the nine other revisions for free.
       leave it out. Trip files: World Map R = map, Vale and Sol Sanctum R =
       nothing, hint 3760 / 0 / 0 gold px.
 
+- [x] **R map on the Thor: top screen whole** (2026-12-17, trip bug). With
+      no latch (Android) the kept field was drawn by render() from
+      end-of-frame registers; the world map changes them mid-frame, so its
+      lower half was noise. It is now drawn from the VBlank capture's
+      per-row registers. Desktop, forced to that path (GSR_KEEP_RENDER=1):
+      TBS file 9, 32 544 -> 4 288 px from the latch (cloud tint, top half);
+      TLA state1, 0 px.
+
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
 The engine switches exist and are reachable on the device in both games.
