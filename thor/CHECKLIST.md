@@ -9,6 +9,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Pause cursor offsets on non-USA revisions** — field context +0x8A70 (TLA) / +0x6D30 (TBS) measured on USA only
 
 ## Known bugs, shippable
+- [ ] **Main menu opens with its window on top for one frame, Thor only** — Sol Sanctum 3 of 3, World Map 0 of 1, desktop clean; needs a device frame trace (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)

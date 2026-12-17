@@ -165,6 +165,7 @@ inline const char* screen_name(Screen s) {
 // What each screen moves, as layer bits (bit n = BG n) and OBJ priority bits.
 inline constexpr unsigned kTitleBg = 0x0u, kTitleObj = 0x1u;   // PRESS START
 inline constexpr unsigned kMenuBg = 0x1u, kMenuObj = 0x1u;     // BG0 + priority 0
+inline constexpr int kMenuTail = 2;  // field menu: frames kept after its flag drops
 inline constexpr unsigned kBattleBgPrio0 = 0x2u;                // + BG1's priority-0 rows
 
 // New Game's questions (new_game_flow.h). They are the recomp's, not the
@@ -405,6 +406,8 @@ struct State {
     // up with nothing drawn (menu_held_ok: whether it is this menu's).
     std::array<std::uint8_t, kW * kH * 3> menu_held{};
     bool menu_held_ok = false;
+    // Frames the field menu stays recognised after its flag drops (kMenuTail).
+    int menu_tail = 0;
     gsr::map_panel::PreGameView view;
     // Layout memory: PRESS START's box grows only while the title is up, and
     // the menu keeps its last layout across a frame with nothing on it.
@@ -1597,8 +1600,20 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // With F1's switch off it is never recognised, so the party panel and its
     // taps behave exactly as they did before it existed.
     if (st.screen == Screen::None && st.field_menu_enabled && g.field_menu_open != nullptr &&
-        g.field_menu_open(bus, map))
+        g.field_menu_open(bus, map)) {
         st.screen = Screen::FieldMenu;
+        st.menu_tail = kMenuTail;
+    } else if (st.screen == Screen::None && st.menu_tail > 0) {
+        // The flag drops before the party window has left the graphics
+        // card's picture (TBS tbs.state3: 2 frames, 4064 px each, card path
+        // only; trip note 2026-12-17). The menu stays recognised that long,
+        // so the card keeps standing down; nothing below is tappable then.
+        --st.menu_tail;
+        st.screen = Screen::FieldMenu;
+        gsr::panel_touch::drop_taps();
+    } else {
+        st.menu_tail = 0;
+    }
     // A shop, under the menus' switch: the same move (BG0 + priority 0).
     if (st.screen == Screen::None && st.field_menu_enabled && g.shop_open != nullptr &&
         g.shop_open(bus, map))
