@@ -55,6 +55,7 @@ Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `m
 ## Measurement (desktop build)
 - Match launcher conditions: `source work/tmp/launcher-env.sh` (sets `GSR_GPU_FIELD_ONLY=1` etc.). The bare binary is not what a player sees.
 - Baseline trap: no-suppression baseline is `GBARECOMP_HIDE_BG=off`, never empty — empty serves a cached latch frame and invalidates the run. Soundness tell: mode-2 scenes read 0.0% on BG0/BG1.
+- `HIDE_BG=off` also keeps the graphics card stood down, so it hides top-screen glitches the Thor shows. Check those on the card path, as the device runs (`thor/notes/2026-12-17-trip-bugs.md` §2).
 - Capture past the first present after a savestate restore; that frame straddles the restore.
 - Frame numbers are absolute PPU frames, not offsets from the savestate.
 - OAM census: unused sprites are parked at (192,192); count only entries inside 240×160.
