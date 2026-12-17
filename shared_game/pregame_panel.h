@@ -239,6 +239,9 @@ inline constexpr int kMaxOptions = 8;
 // After any A (the pad's, a replay's or a tap's), taps on the menu wait this
 // many frames: the game takes up to 3 frames to clear the icons after an A,
 // and a tap then must not become a second A.
+// A page swipe's least sideways travel, panel px (about a third of a
+// 1200 px panel's width is a deliberate flick; a tap's slop is 48).
+inline constexpr int kSwipePx = 160;
 inline constexpr int kMenuAfterA = 30;
 // A walk to a tapped option that has not reached it in this many frames is
 // abandoned without an A (each step is 8 frames; the longest walk is 3).
@@ -1884,6 +1887,28 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             !(st.a_seen && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
             !(st.b_seen && now - st.last_b_frame <= std::uint64_t(kMenuAfterA)) &&
             (hand || (list_view.kind == ml::Kind::Grid && list_view.layout.x0 >= 0) || confirm || target || paged);
+        // A swipe across a list of more than one page (the menus' items and
+        // Psynergy, battle's pickers; Left/Right turn their page): right to
+        // left is the next page (Right), left to right the page before
+        // (Left), as a page is turned on a phone. Mostly sideways, and at
+        // least kSwipePx; anything else is dropped as before.
+        if ((paged || list_view.kind == ml::Kind::List) && settled && hand &&
+            list_view.count > (paged ? list_view.rows : ml::kRows)) {
+            gsr::panel_touch::Drop d;
+            while (gsr::panel_touch::take_drop(&d)) {
+                const int dx = d.x - d.x0, dy = d.y - d.y0;
+                const bool swipe = std::abs(dx) >= kSwipePx && std::abs(dx) > 2 * std::abs(dy);
+                std::fprintf(stderr, "[touch] %s: swipe %d,%d -> %d,%d at frame %llu -> %s (entry %d of %d)\n",
+                             paged ? "picker" : "list", d.x0, d.y0, d.x, d.y,
+                             static_cast<unsigned long long>(now),
+                             !swipe ? "dropped" : dx < 0 ? "Right" : "Left", list_view.cursor, list_view.count);
+                GSR_PANEL_LOG("touch swipe dx=%d dy=%d ok=%d", dx, dy, int(swipe));
+                if (swipe) {
+                    gsr::panel_touch::press(dx < 0 ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft);
+                    break;
+                }
+            }
+        }
         // A drag on the Djinn screen (panel_drag.h): a Djinni dropped on
         // another member's column. While it is under way the Djinni's name
         // follows the finger and the column it would go to is outlined.
