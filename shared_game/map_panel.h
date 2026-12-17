@@ -662,6 +662,17 @@ struct PreGameView {
     // the frame and the picture are drawn into its middle exactly as without
     // it: on the screen they land where they always do. A tap on it is B.
     bool back = false;
+    // Battle, picking an enemy: every candidate's name over the game's label
+    // window (one name: the targeted one), in equal slots left to right,
+    // console x 8-231, y 104-119 (menu_lists.h enemy_names_slot); the
+    // picked one in gold. count 0: nothing drawn. bg is the window's colour.
+    static constexpr int kNameSlots = 8, kNameBytes = 16;
+    struct Names {
+        int count = 0, current = -1;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        std::uint8_t bg[3] = {};
+        char text[kNameSlots][kNameBytes] = {};
+    } names;
     std::uint32_t hash = 0;                 // of what is drawn; recompose on change
 };
 
@@ -1071,6 +1082,25 @@ inline void compose_pregame(const Paint& whole, const PreGameView* v, int inner_
                 p.fill(x0 + g.edge(x), y0 + g.edge(y), g.edge(end) - g.edge(x),
                        g.edge(y + 1) - g.edge(y), c[0], c[1], c[2]);
             x = end;
+        }
+    }
+    // Every enemy's name, at the panel's resolution, where the game draws
+    // the targeted one: the window's ground first, then one slot a name.
+    const PreGameView::Names& nm = v->names;
+    if (nm.count > 0 && nm.x1 > nm.x0 && nm.y1 > nm.y0) {
+        const int px0 = x0 + g.edge(nm.x0 - v->crop_x), px1 = x0 + g.edge(nm.x1 - v->crop_x);
+        const int py0 = y0 + g.edge(nm.y0 - v->crop_y), py1 = y0 + g.edge(nm.y1 - v->crop_y);
+        p.fill(px0, py0, px1 - px0, py1 - py0, nm.bg[0], nm.bg[1], nm.bg[2]);
+        const int size = std::max(1, unit * 3 / 4);   // 3 at the Thor's TBS panel
+        const int slot = (px1 - px0) / nm.count;
+        for (int i = 0; i < nm.count && i < PreGameView::kNameSlots; ++i) {
+            char t[PreGameView::kNameBytes];
+            std::snprintf(t, sizeof t, "%.*s", std::max(0, std::min(PreGameView::kNameBytes - 1,
+                                                                    (slot - 2 * size) / (8 * size))),
+                          nm.text[i]);
+            const bool on = i == nm.current;
+            p.text(px0 + i * slot + (slot - Paint::text_width(t, size) + size) / 2,
+                   (py0 + py1 - 7 * size) / 2, t, size, on ? 255 : 236, on ? 214 : 238, on ? 102 : 245);
         }
     }
 }

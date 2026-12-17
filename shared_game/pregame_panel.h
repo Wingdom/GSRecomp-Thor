@@ -96,11 +96,13 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 #include "battle_view.h"
+#include "enemy_hp_bar.h"
 #include "env_flag.h"
 #include "gba_ppu.h"
 #include "game_options.h"
@@ -1954,7 +1956,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // the ground, which is B; the band is never ground in a pick.
             bool target_a = false;
             const bool band = target && cy >= ml::kBattleBandY;
-            const bool ground = settled && on && !band && ground_around(cx, cy);
+            const bool names = target && st.view.names.count > 0 &&
+                               ml::enemy_names_slot(list_view.count, cx, cy) >= 0;
+            const bool ground = settled && on && !band && !names && ground_around(cx, cy);
             const int target_entry =
                 target && settled && on && !ground ? ml::target_tap(list_view, cx, cy, &target_a) : -1;
             // A picker's page marker: the next page (Right).
@@ -2459,6 +2463,33 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
     v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
+    // Battle, picking an enemy: every candidate's name in the label window
+    // (map_panel.h PreGameView::names), so any of them can be tapped.
+    v.names = {};
+    if (st.screen == Screen::Battle && allowed) {
+        namespace ml = gsr::menu_lists;
+        ml::View tv;
+        // One enemy keeps the game's own name, in its own font.
+        if (current_list(g, bus, ppu->frame_count(), &tv) && tv.kind == ml::Kind::Target && !tv.allies &&
+            tv.count >= 2 && tv.count <= gsr::map_panel::PreGameView::kNameSlots) {
+            auto& nm = v.names;
+            bool ok = true;
+            for (int i = 0; i < tv.count && ok; ++i)
+                ok = gsr::enemy_hp_bar::enemy_name(tv.ids[i], nm.text[i], sizeof nm.text[i]);
+            if (ok) {
+                nm.count = tv.count;
+                nm.current = tv.cursor;
+                nm.x0 = ml::kNamesX0;
+                nm.x1 = ml::kNamesX1;
+                nm.y0 = ml::kNamesY0;
+                nm.y1 = ml::kNamesY1;
+                const std::uint8_t* bg = st.mirror.data() + (std::size_t(ml::kNamesY0 + 1) * kW + 12) * 3u;
+                std::copy(bg, bg + 3, nm.bg);
+            } else {
+                nm = {};
+            }
+        }
+    }
     // The field menus' flag can be up with nothing drawn: measured in The
     // Lost Age, ~9 frames before the main menu draws in, and 11 frames after
     // Pause's window is gone (2026-12-08-start-menu-bottom.md). The bottom
@@ -2638,6 +2669,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     h = fnv(reinterpret_cast<const std::uint8_t*>(&v.crop_h), sizeof v.crop_h, h);
     h ^= v.fit ? 0x9E3779B9u : 0u;
     h ^= v.back ? 0xB4C6B4C6u : 0u;
+    if (v.names.count > 0)   // fields only, not the struct's tail padding
+        h = fnv(reinterpret_cast<const std::uint8_t*>(&v.names),
+                offsetof(gsr::map_panel::PreGameView::Names, text) + sizeof v.names.text, h);
     h ^= v.mirror == nullptr ? 0x7F4A7C15u : 0u;
     v.hash = h;
     return &v;

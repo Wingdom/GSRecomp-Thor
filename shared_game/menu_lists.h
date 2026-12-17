@@ -214,6 +214,7 @@ struct Note {
     int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
+    std::uint16_t ids[kTargets] = {};    // Target: the candidates' unit ids (0x80+ enemies)
     std::uint32_t sp = 0;                // Grid: sp at the frame call (the routine's locals)
 };
 
@@ -439,6 +440,7 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
         bool enemy = false;
         for (std::uint32_t i = 0; i < count; ++i) {
             const std::uint16_t id = bus->read16(list + 2u * i);
+            n.ids[i] = id;
             if (id == 0xFEu) n.skip |= 1u << i;
             else if (id >= 0x80u) enemy = true;
         }
@@ -463,6 +465,7 @@ struct View {
     int rows = kRows;                    // Paged: rows a page
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
+    std::uint16_t ids[kTargets] = {};
     std::uint32_t sp = 0;                // Grid: as in Note
 };
 
@@ -489,6 +492,7 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
         v.cursor = n.cursor;
         v.allies = n.allies;
         v.skip = n.skip;
+        std::copy(std::begin(n.ids), std::end(n.ids), std::begin(v.ids));
     } else if (n.kind == Kind::Paged) {
         v.cursor = n.cursor;
         v.first = n.first;
@@ -588,8 +592,25 @@ inline int icon_row_x0(const std::uint8_t* oam, int cursor) {
     return -1;
 }
 
+// The game's target label window, inside its border: 0x080162D4(0, 12, 30, 4)
+// (TBS) / 0x08039260 (TLA) open it at tile (0, 12), so x 8-231, y 104-119
+// (enemy_hp_bar.h). While an enemy is picked the panel draws every
+// candidate's name there (two or more; one keeps the game's), `count` equal
+// slots left to right in candidate
+// order (the game's own order: Right steps to the next, measured with two
+// Creepers at x 73 and 121). The slot under (cx, cy), or -1; the window's
+// border rows count, for a fingertip's slack.
+inline constexpr int kNamesX0 = 8, kNamesX1 = 232, kNamesY0 = 104, kNamesY1 = 120, kNamesSlack = 8;
+inline int enemy_names_slot(int count, int cx, int cy) {
+    if (count <= 0 || cx < kNamesX0 || cx >= kNamesX1 || cy < kNamesY0 - kNamesSlack ||
+        cy >= kNamesY1 + kNamesSlack)
+        return -1;
+    return std::min(count - 1, (cx - kNamesX0) * count / (kNamesX1 - kNamesX0));
+}
+
 // A tap on a target pick: an ally's column in the party HP box (that
-// entry), or, picking an enemy, its name below (A, `a`); anywhere on the
+// entry), or, picking an enemy, another enemy's name below (that entry) or
+// the one already picked (A, `a`); anywhere on the
 // command band, where the chosen command's icon bobs, is A too (allies and
 // enemies: it confirms the target the pointer is on). -1 and no A otherwise.
 // The caller has ruled out the ground, which never covers the band here.
@@ -605,6 +626,12 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
     if (cy >= kBattleBandY) {
         *a = true;
         return -1;
+    }
+    // Picking an enemy, the label window shows every candidate's name, one
+    // slot each (enemy_names_slot): a tap on one walks to it, then A.
+    if (!v.allies && v.count >= 2) {
+        const int c = enemy_names_slot(v.count, cx, cy);
+        if (c >= 0 && c != v.cursor) return (v.skip >> c) & 1u ? -1 : c;
     }
     *a = !v.allies;
     return -1;
