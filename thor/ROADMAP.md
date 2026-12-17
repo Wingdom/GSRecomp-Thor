@@ -359,11 +359,15 @@ buys Reloaded and the nine other revisions for free.
       (every launcher session) did. The menu now stays recognised 2 frames
       past its flag (`kMenuTail`). tbs.state3 card path: 4 064 px on 2 frames
       -> 2 px; Thor, Sol Sanctum and World Map: 0 of 3 closes.
-- [ ] **Menu open: party window on top for one frame, Thor only** (trip
-      bug). Sol Sanctum (file 7): 3 of 3 opens, window text without its
-      frame, 10-12k px at 960x540; World Map 0 of 1. Desktop card path is
-      clean (tbs.state3); the file 7 desktop state reads the flag up from
-      load. Needs a per-frame present/capture trace on the device.
+- [x] **Menu open: no party window on the top screen** (2026-12-17, trip
+      bug). The flag and the window's map are written before the same
+      VBlank; the masks were decided only at a present, and on the Thor a
+      VBlank can pass with none, so the card drew the window's text. The
+      menu now opens at the VBlank (`pregame_panel.h` at_capture): masks up
+      at once, the card keeps its previous capture for that one frame. Desktop
+      card path 0 px (tbs.state3, file 9, tla.state1); Thor 0 of 3 opens in
+      Sol Sanctum and on the World Map. TBS's "13 px" first-frame leak was
+      water, not window. `2026-12-17-menu-open.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
