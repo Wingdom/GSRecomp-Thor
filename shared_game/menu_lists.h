@@ -589,8 +589,10 @@ inline int icon_row_x0(const std::uint8_t* oam, int cursor) {
 }
 
 // A tap on a target pick: an ally's column in the party HP box (that
-// entry), or, picking an enemy, its name below (A, `a`); -1 and no A
-// otherwise. The caller has ruled out the ground.
+// entry), or, picking an enemy, its name below (A, `a`); anywhere on the
+// command band, where the chosen command's icon bobs, is A too (allies and
+// enemies: it confirms the target the pointer is on). -1 and no A otherwise.
+// The caller has ruled out the ground, which never covers the band here.
 inline int target_tap(const View& v, int cx, int cy, bool* a) {
     *a = false;
     if (v.kind != Kind::Target || cx < 0 || cy < 0) return -1;
@@ -600,7 +602,10 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
         const int c = std::min((cx - x0) / kHpColW, v.count - 1);
         return (v.skip >> c) & 1u ? -1 : c;
     }
-    if (cy >= kBattleBandY) return -1;
+    if (cy >= kBattleBandY) {
+        *a = true;
+        return -1;
+    }
     *a = !v.allies;
     return -1;
 }

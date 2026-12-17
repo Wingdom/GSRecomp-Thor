@@ -524,6 +524,10 @@ panels cannot.
       onto another runs Status > "whose?" R / L; a Djinni onto another
       member's column runs the Djinn screen's A, choice and "Is this OK?"
       (the game picks Give or Trade). `notes/2026-12-10-drag.md`.
+- [x] **Confirm a battle target from the command band** (2026-12-17, trip
+      bug). During a target pick the whole band (rows 136–159, where the
+      chosen command's icon bobs) is A, allies and enemies; it was dropped.
+      Tap = replayed A (0 bytes), both games share the code.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.
