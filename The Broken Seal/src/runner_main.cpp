@@ -8053,10 +8053,11 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
             said = true;
             std::fprintf(stderr,
                 "[map-hold] first held frame: held=%d held_on_card=%d "
-                "direct=%d kept=%d kept_mean=%d whole=%u\n",
+                "direct=%d kept=%d kept_mean=%d whole=%u edge=%u\n",
                 int(held), int(held_on_card), int(direct),
                 int(gsr::map_panel::have_top_keep(int(width), int(height))),
-                gsr::map_panel::top_keep_mean(), gsr::map_panel::top_keep().whole);
+                gsr::map_panel::top_keep_mean(), gsr::map_panel::top_keep().whole,
+                gsr::map_panel::top_keep().edge);
         }
     }
     const bool battle = frame.battle_2x;

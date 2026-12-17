@@ -133,3 +133,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-17 · Trip bug: party panel's "R: MAP" only on the world map, where R opens one; towns and dungeons leave it out, both games.
 - 2026-12-17 · Trip bug: R map on the Thor, top no longer cut in half: kept field drawn from the VBlank capture's per-row registers; `GSR_KEEP_RENDER=1` tests it on desktop.
 - 2026-12-17 · Trip bug: closing a field menu no longer shows the party window on top for 2 frames (card path); menu kept 2 frames past its flag, both games; `2026-12-17-trip-bugs.md`.
+- 2026-12-17 · Trip bug: R map top whole on the Thor (3 of 3): keeps from R's close-in refused, desktop card path keeps like the device; `2026-12-17-trip-bugs.md` §4.

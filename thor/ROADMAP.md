@@ -347,7 +347,11 @@ buys Reloaded and the nine other revisions for free.
       lower half was noise. It is now drawn from the VBlank capture's
       per-row registers. Desktop, forced to that path (GSR_KEEP_RENDER=1):
       TBS file 9, 32 544 -> 4 288 px from the latch (cloud tint, top half);
-      TLA state1, 0 px.
+      TLA state1, 0 px. **Not the cause on the Thor:** a keep taken during
+      R's close-in (black rows from both edges) held a band. Keeps with a
+      black top or bottom row are refused now, and the desktop card path
+      keeps from the captured rows too. Thor: 3 of 3 whole
+      (`thor/notes/2026-12-17-trip-bugs.md` §4).
 
 - [x] **Menu close: no party window on the top screen** (2026-12-17, trip
       bug). The field menu's flag drops two frames before the party window

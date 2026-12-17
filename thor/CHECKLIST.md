@@ -6,9 +6,11 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 ## Hard, maybe not worth it
 - [ ] **Relocate a menu wholesale** — second render target plus input redirect
 - [ ] **Romhack parity** — every new address for all 11 revisions; upstream's generator is not in the repo
+- [ ] **Tap an item straight to the target pick** (owner, trip) — skip tap-to-use's menu walk by calling the game's Use routine or a ROM patch; part of Romhack parity (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Pause cursor offsets on non-USA revisions** — field context +0x8A70 (TLA) / +0x6D30 (TBS) measured on USA only
 
 ## Known bugs, shippable
+- [ ] **Audio half a second late with Bluetooth buds** — speaker path 130 ms (track 82 ms, 0 underruns); rerun `dumpsys media.audio_flinger` with the buds on (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Main menu opens with its window on top for one frame, Thor only** — Sol Sanctum 3 of 3, World Map 0 of 1, desktop clean; needs a device frame trace (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
 - [ ] **TBS main menu leaks 13 px on its first frame** (rows 0–3 of the party window, one frame) — needs the flag a frame earlier, a store hook (`thor/notes/2026-12-08-main-menu-bottom.md` §5)
@@ -20,6 +22,7 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
+- [ ] **TBS Djinn tutorial (Flint, World Map ~1:37): top screen "looks horrible"** (owner, trip) — no save there; save a state at the tutorial (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Tap-to-use: key items used at an event, Antidote-like items, cutscenes** — event items are by buttons only (the game's room search is not computed); the flags-0x80 rule and cutscene gating are read from code, unmeasured (`thor/notes/2026-12-10-tap-to-use.md` §5)
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
 - [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked

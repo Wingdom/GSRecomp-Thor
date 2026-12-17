@@ -430,6 +430,13 @@ This cost a full 30-capture sweep before it was caught. The tell: mode-2 scenes 
 84%+ change on BG0 and BG1, layers that do not exist in mode 2. The corrected run reads
 0.0% there, which is how you know a sweep is sound.
 
+**The other side of it.** `off` also keeps the graphics card stood down for the whole run,
+so every frame is the console's. The player sees the card's frames, which differ on the
+frames around a mask change. A check of what the top screen *shows* (menu flashes, the R
+map's held picture) therefore runs with `HIDE=""` (launcher conditions) and reads the
+frames themselves. Two trip bugs read 0 px under `off` and thousands under `""`
+(`thor/notes/2026-12-17-trip-bugs.md` §2).
+
 ---
 
 ## 6. What has been measured

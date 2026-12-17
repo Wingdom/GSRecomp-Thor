@@ -244,6 +244,7 @@ struct TopKeep {
     // Why copies were refused, for hold_ready()'s one line.
     unsigned due = 0, no_latch = 0, bad_size = 0, blank = 0, kept = 0;
     unsigned whole = 0;         // drawn by render(), rows not recorded
+    unsigned edge = 0;          // refused: an edge row black (R's close-in)
 };
 inline TopKeep& top_keep() { static TopKeep k; return k; }
 
@@ -284,7 +285,10 @@ inline void remember_top_from_console() {
     static std::vector<std::uint8_t> drawn;
     // GSR_KEEP_RENDER=1 (research): take this path on the desktop too.
     static const bool force_render = gbarecomp::env_flag("GSR_KEEP_RENDER");
-    if (fb == nullptr || blank(fb) || force_render) {
+    // Also while the card draws on the desktop: the console stops rastering
+    // then, so the latch keeps whatever it last drew (a savestate's, a
+    // close-in's) -- measured: the held top 71 of 160 rows black, TBS file 9.
+    if (fb == nullptr || blank(fb) || !ppu->native_raster_enabled() || force_render) {
         gba::GbaBus* bus = gbarecomp::active_bus();
         if (bus == nullptr) { ++k.no_latch; return; }
         drawn.resize(bytes);
@@ -318,6 +322,19 @@ inline void remember_top_from_console() {
     // refused here rather than guarded against downstream. The previous keep
     // stays, and until there is one the hold simply does not engage.
     if (blank(fb)) { ++k.blank; return; }
+    // **Nor a frame of the map's close-in.** R first closes the field in from
+    // the top and bottom edges (black rows 27, 53 ... 160 over 6 frames, TBS
+    // file 9) and only then shows the map, still on the world map, so a copy
+    // due then kept a band: the Thor's top showed rows 54-106 of 160
+    // (kept_mean 48; trip note 2026-12-17). The world map never draws a whole
+    // black edge row, so one refuses the copy and the last whole field stays.
+    const auto black_row = [w, fb](int y) {
+        const std::uint8_t* row = fb + std::size_t(y) * std::size_t(w) * 3u;
+        for (int i = 0; i < w * 3; ++i)
+            if (row[i] != 0) return false;
+        return true;
+    };
+    if (black_row(0) || black_row(h - 1)) { ++k.edge; return; }
     ++k.kept;
     k.rgb.assign(fb, fb + bytes);
     k.width = w;
@@ -343,11 +360,11 @@ inline bool hold_ready(int width, int height) {
         said = true;
         const TopKeep& k = top_keep();
         std::fprintf(stderr, "[map-hold] no picture: present %dx%d keep %dx%d due=%u "
-                     "no_latch=%u bad_size=%u blank=%u kept=%u\n", width, height, k.width,
-                     k.height, k.due, k.no_latch, k.bad_size, k.blank, k.kept);
+                     "no_latch=%u bad_size=%u blank=%u edge=%u kept=%u\n", width, height, k.width,
+                     k.height, k.due, k.no_latch, k.bad_size, k.blank, k.edge, k.kept);
         GSR_PANEL_LOG("map-hold no picture: present %dx%d keep %dx%d due=%u no_latch=%u "
-                      "bad_size=%u blank=%u kept=%u", width, height, k.width, k.height, k.due,
-                      k.no_latch, k.bad_size, k.blank, k.kept);
+                      "bad_size=%u blank=%u edge=%u kept=%u", width, height, k.width, k.height, k.due,
+                      k.no_latch, k.bad_size, k.blank, k.edge, k.kept);
     }
     return false;
 }
