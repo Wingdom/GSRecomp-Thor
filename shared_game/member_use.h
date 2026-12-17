@@ -85,7 +85,7 @@ constexpr std::uint8_t kUseKindOwn = 3u;
 
 inline std::uint32_t hero_record(unsigned hero) {
     const challenge::Game* cg = challenge::game;
-    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= cg->heroes) return 0;
+    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= challenge::kCharacters) return 0;
     return cg->records + hero * cg->record_size;
 }
 

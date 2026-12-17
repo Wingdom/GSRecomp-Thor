@@ -86,13 +86,18 @@ inline bool revive_kind(std::uint32_t kind) {
            (game && game->extra_revive_kind != 0 && kind == game->extra_revive_kind);
 }
 
+// Character ids the joined-flag byte and the record table hold, both games
+// (0..7). Not `heroes`, the Challenge Mode picks: TBS has 4, yet Jenna (5)
+// joins in the prologue and the game's own menus show her.
+inline constexpr int kCharacters = 8;
+
 inline bool joined(gba::GbaBus& b, unsigned id) {
     return (b.read8(game->joined + id / 8u) >> (id & 7u)) & 1u;
 }
 
 inline int joined_count(gba::GbaBus& b) {
     int n = 0;
-    for (unsigned id = 0; id < 8u; ++id) n += joined(b, id);
+    for (unsigned id = 0; int(id) < kCharacters; ++id) n += joined(b, id);
     return n;
 }
 

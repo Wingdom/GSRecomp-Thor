@@ -196,7 +196,7 @@ inline bool read(map_panel::Resting* out, bool running) {
     const challenge::Game* cg = challenge::game;
     const run_sheet::Game* sg = run_sheet::state.game;
     if (bus == nullptr || cg == nullptr || sg == nullptr) return false;
-    if (cg->records == 0 || cg->record_size == 0 || cg->heroes <= 0) return false;
+    if (cg->records == 0 || cg->record_size == 0) return false;
 
     // The party's faces, decoded from the cartridge once and kept (portrait.h).
     // Done here rather than in the composer because this is the side that has
@@ -229,14 +229,14 @@ inline bool read(map_panel::Resting* out, bool running) {
     int at = 0;
     for (int i = 0; i < joined && at < map_panel::kPartySlots; ++i) {
         const unsigned id = bus->read8(cg->order + std::uint32_t(i));
-        if (int(id) >= cg->heroes) continue;       // a stale byte
+        if (int(id) >= challenge::kCharacters) continue;  // a stale byte
         if (!challenge::joined(*bus, id)) continue;
         slot(id, at++);
     }
     // No usable order: fall back to joined characters in id order, so a
     // revision that moved the order bytes still shows a party.
     if (at == 0) {
-        for (unsigned id = 0; int(id) < cg->heroes && at < map_panel::kPartySlots; ++id)
+        for (unsigned id = 0; int(id) < challenge::kCharacters && at < map_panel::kPartySlots; ++id)
             if (challenge::joined(*bus, id)) slot(id, at++);
     }
     out->members = at;
@@ -248,7 +248,7 @@ inline bool read(map_panel::Resting* out, bool running) {
     {
         std::array<std::int32_t, map_panel::kElements> standby{};
         bool sane = true;
-        for (unsigned id = 0; int(id) < cg->heroes; ++id) {
+        for (unsigned id = 0; int(id) < challenge::kCharacters; ++id) {
             if (!challenge::joined(*bus, id)) continue;
             const std::uint32_t record = cg->records + id * cg->record_size;
             for (int e = 0; e < map_panel::kElements; ++e) {
