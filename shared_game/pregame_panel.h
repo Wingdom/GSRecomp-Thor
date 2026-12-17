@@ -1950,9 +1950,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             // line R, anything below B (menu_lists.h confirm_tap).
             const char cb = confirm && settled && on ? ml::confirm_tap(list_view, cx, cy) : 0;
             // Battle's target pick: an ally's HP box column, or an enemy's
-            // name (A). Not on the ground, which is B.
+            // name (A), or the command band with its bobbing icon (A). Not on
+            // the ground, which is B; the band is never ground in a pick.
             bool target_a = false;
-            const bool ground = settled && on && ground_around(cx, cy);
+            const bool band = target && cy >= ml::kBattleBandY;
+            const bool ground = settled && on && !band && ground_around(cx, cy);
             const int target_entry =
                 target && settled && on && !ground ? ml::target_tap(list_view, cx, cy, &target_a) : -1;
             // A picker's page marker: the next page (Right).
