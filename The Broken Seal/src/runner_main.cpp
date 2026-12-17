@@ -7368,6 +7368,7 @@ void gpu_field_capture_hook() {
             return gsr::treasure::tbs::state.tracker_gift(static_cast<std::uint16_t>(pack),
                                                          static_cast<std::uint16_t>(item));
         });
+    tbs_map_panel::at_capture();
     if (!gpu_field_enabled()) return;
     gba::GbaBus* bus = gbarecomp::active_bus();
     gba::GbaPpu* ppu = gbarecomp::active_ppu();
@@ -7403,6 +7404,11 @@ void gpu_field_capture_hook() {
                   "frame, refused frames go magenta\n");
         }
     }
+
+    // The field menu opened at this VBlank: the card's copy of video memory
+    // would already hold its window, so the last capture is kept and drawn
+    // once more (pregame_panel.h at_capture).
+    if (gsr::pregame::card_keeps_menu_first_frame() && gpu_field_capture_valid()) return;
 
     // The registers this frame was drawn with (field_scene_rows_drawn_mode:
     // the world map's battle flash).
@@ -7673,7 +7679,10 @@ bool gpu_field_present_override(std::uint8_t* rgb, std::uint32_t width,
     // a refusal to be reported, it is the card standing aside, and painting
     // the frame magenta would turn every hidden layer into a magenta screen.
     // Hence also the position -- ahead of every paint_refused() branch.
-    if (gba::hide_suppression_requested()) {
+    // Except the field menu's first frame: its masks went up at that
+    // frame's VBlank, which the console did not draw, and the card draws the
+    // frame before it again (pregame_panel.h at_capture).
+    if (gba::hide_suppression_requested() && !gsr::pregame::card_keeps_menu_first_frame()) {
         g_gpu_readback.invalidate();
         return false;
     }

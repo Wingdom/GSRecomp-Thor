@@ -265,6 +265,8 @@ bool tla_gpu_field_present(std::uint8_t* rgb, std::uint32_t width, std::uint32_t
                            bool direct_ok,
                            const gbarecomp::SceneSnapshot* held = nullptr);
 void tla_rewind_reset();
+void tla_panel_at_capture();   // tla_rewind.cpp: the panel at VBlank
+bool tla_panel_card_first();   // tla_rewind.cpp: card draws the menu's first frame
 void tla_gpu_field_dump(const std::string& path);
 // This frame's capture for the F12 history (null: none); its TLAGPUF2
 // bytes are made only when a capture is saved.

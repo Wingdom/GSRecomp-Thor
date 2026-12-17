@@ -408,6 +408,18 @@ struct State {
     bool menu_held_ok = false;
     // Frames the field menu stays recognised after its flag drops (kMenuTail).
     int menu_tail = 0;
+    // The menu's opening, decided at VBlank (at_capture): the flag as the
+    // last VBlank saw it, and whether the card keeps its previous capture.
+    bool cap_menu = false, card_first = false;
+    // Menu-open trace (menu_trace_on): the flag at VBlank and at this
+    // present, frames left to log, and the lines kept from before a change.
+    bool tr_cap_flag = false, tr_pres_flag = false, tr_last_cap = false, tr_last_pres = false;
+    std::uint64_t tr_cap_frame = 0, tr_last_frame = 0;
+    unsigned tr_cap_dispcnt = 0, tr_cap_bg0 = 0;
+    bool tr_cap_hide = false, tr_cap_raster = false;
+    int tr_left = 0;
+    std::array<std::array<char, 220>, 4> tr_ring{};
+    unsigned tr_ring_n = 0;
     gsr::map_panel::PreGameView view;
     // Layout memory: PRESS START's box grows only while the title is up, and
     // the menu keeps its last layout across a frame with nothing on it.
@@ -443,7 +455,15 @@ struct State {
 };
 inline State& state() { static State s; return s; }
 
+// The menu-open trace (thor/notes/2026-12-17-menu-open.md): GSR_MENU_TRACE=1,
+// or MenuOpenTrace=1 in game_options.ini (Android cannot be given an
+// environment variable). Off by default; read with the other switches.
+inline constexpr const char* kMenuTraceOptionKey = "MenuOpenTrace";
+inline bool& menu_trace_on() { static bool on = gbarecomp::env_flag("GSR_MENU_TRACE"); return on; }
+
 inline void refresh_enabled() {
+    if (!gbarecomp::env_flag("GSR_MENU_TRACE"))
+        menu_trace_on() = gbarecomp::game_option_get(kMenuTraceOptionKey, 0) != 0;
     state().enabled = gbarecomp::game_option_get(kOptionKey, 1) != 0;
     state().field_menu_enabled = gbarecomp::game_option_get(kFieldMenuOptionKey, 1) != 0;
     state().battle_enabled = gbarecomp::game_option_get(kBattleOptionKey, 1) != 0;
@@ -1599,6 +1619,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // those are decided by their construction and the title menu's latch.
     // With F1's switch off it is never recognised, so the party panel and its
     // taps behave exactly as they did before it existed.
+    if (menu_trace_on())
+        st.tr_pres_flag = g.field_menu_open != nullptr && g.field_menu_open(bus, map);
     if (st.screen == Screen::None && st.field_menu_enabled && g.field_menu_open != nullptr &&
         g.field_menu_open(bus, map)) {
         st.screen = Screen::FieldMenu;
@@ -2751,10 +2773,105 @@ inline void paint_top(const Game& g, std::uint8_t* rgb, int width, int height, b
             std::memcpy(rgb + (std::size_t(y) * kW + x) * 3u, ref, 3);
 }
 
+// The VBlank boundary, from each game's scene-capture hook, before it
+// decides whether the card stands down.
+//
+// The field menu opens here, not at the next present. The game raises the
+// menu flag and writes the window into BG0's map in one pass; the window is
+// in the picture from the next frame (TBS tbs.state3: flag and BG0 map both
+// change by VBlank 13572; the console draws the window from 13573, but the
+// card's copy of video memory, taken at this VBlank, already holds it). A
+// present decides from the live flag, and on the Thor a VBlank can pass with
+// no present after it, so the card drew the window's first frame (its text,
+// without the frame) and the first hidden frame was re-drawn from rows the
+// compositor never drew (black from mid-screen;
+// thor/notes/2026-12-17-menu-open.md). So:
+//   - the masks go up now, so the console draws the next frame, live;
+//   - this VBlank's capture is not taken: the card draws the frame before it
+//     once more, the field without the window (card_keeps_menu_first_frame).
+inline void at_capture(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, unsigned map) {
+    State& st = state();
+    if (bus == nullptr || ppu == nullptr) return;
+    const bool flag = st.field_menu_enabled && g.field_menu_open != nullptr &&
+                      g.field_menu_open(bus, map);
+    const bool opening = flag && !st.cap_menu && st.screen == Screen::None &&
+        gsr::map_panel::panel_up() && !ppu->view_expanded() &&
+        int(ppu->render_width()) == kW && int(ppu->render_height()) == kH;
+    st.card_first = opening && !ppu->native_raster_enabled();
+    if (opening) {
+        gba::g_panel_hide_bg |= kMenuBg;
+        gba::g_panel_hide_obj_prio |= kMenuObj;
+    }
+    st.cap_menu = flag;
+    if (!menu_trace_on()) return;
+    st.tr_cap_flag = g.field_menu_open != nullptr && g.field_menu_open(bus, map);
+    st.tr_cap_frame = ppu->frame_count();
+    const std::uint8_t* io = bus->io().raw();
+    st.tr_cap_dispcnt = io16(io, 0);
+    // BG0's screen block, summed: changes when the game writes a window.
+    const unsigned base = ((io16(io, 8) >> 8) & 0x1Fu) * 0x800u;
+    const std::uint8_t* v = bus->vram_ptr();
+    unsigned sum = 0;
+    for (unsigned k = 0; k < 0x800u; ++k) sum = sum * 31u + v[base + k];
+    st.tr_cap_bg0 = sum & 0xFFFFu;
+    st.tr_cap_hide = gba::hide_suppression_requested();
+    st.tr_cap_raster = ppu->native_raster_enabled();
+}
+
+// The field menu opened at the last VBlank and the console did not draw that
+// frame (at_capture): the card keeps its previous capture (each game's
+// capture hook takes none) and draws it although the menu's masks are up
+// (each game's card present).
+inline bool card_keeps_menu_first_frame() { return state().card_first; }
+
+// One line per present while the menu flag or screen is changing: 4 frames
+// before (kept), 12 after. card=1: the graphics card's picture was shown
+// (nothing hidden when the present began).
+inline void menu_trace_present() {
+    State& st = state();
+    if (!menu_trace_on()) return;
+    const gba::GbaPpu* ppu = gbarecomp::active_ppu();
+    const std::uint64_t f = ppu != nullptr ? ppu->frame_count() : 0u;
+    const bool card = !gba::hide_suppression_requested() || st.card_first;
+    std::array<char, 220> line{};
+    std::snprintf(line.data(), line.size(),
+                  "menu-trace f=%llu df=%llu cap=%d@%llu pres=%d scr=%s applied=%s card=%d "
+                  "first=%d cap_hide=%d cap_raster=%d latch=%llu dc=%04X bg0=%04X tail=%d",
+                  static_cast<unsigned long long>(f),
+                  static_cast<unsigned long long>(f - st.tr_last_frame), int(st.tr_cap_flag),
+                  static_cast<unsigned long long>(st.tr_cap_frame), int(st.tr_pres_flag),
+                  screen_name(st.screen), screen_name(st.applied_screen), int(card),
+                  int(st.card_first), int(st.tr_cap_hide), int(st.tr_cap_raster),
+                  static_cast<unsigned long long>(ppu != nullptr ? ppu->latched_native_rows_frame() : 0u),
+                  st.tr_cap_dispcnt, st.tr_cap_bg0, st.menu_tail);
+    st.tr_last_frame = f;
+    const bool change = st.tr_cap_flag != st.tr_last_cap || st.tr_pres_flag != st.tr_last_pres;
+    st.tr_last_cap = st.tr_cap_flag;
+    st.tr_last_pres = st.tr_pres_flag;
+    if (change) {
+        const unsigned n = std::min<unsigned>(st.tr_ring_n, unsigned(st.tr_ring.size()));
+        for (unsigned k = 0; k < n; ++k) {
+            const char* l = st.tr_ring[(st.tr_ring_n - n + k) % st.tr_ring.size()].data();
+            std::fprintf(stderr, "[%s]\n", l);
+            GSR_PANEL_LOG("%s", l);
+        }
+        st.tr_ring_n = 0;
+        st.tr_left = 12;
+    }
+    if (st.tr_left > 0) {
+        --st.tr_left;
+        std::fprintf(stderr, "[%s]\n", line.data());
+        GSR_PANEL_LOG("%s", line.data());
+    } else {
+        st.tr_ring[st.tr_ring_n++ % st.tr_ring.size()] = line;
+    }
+}
+
 // The end of every present: apply this frame's decision for the next frame,
 // and forget it, so the next frame must decide again.
 inline void end_of_present() {
     State& st = state();
+    menu_trace_present();
     gba::g_panel_hide_bg = st.next_bg;
     gba::g_panel_hide_obj_prio = st.next_obj;
     gba::g_panel_hide_bg_prio0 = st.next_bg_prio;

@@ -281,6 +281,15 @@ inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_pause_cursor, &tbs_pregame_qol_list,
                                          &tbs_pregame_use_sites};
 
+// The VBlank boundary (runner_main.cpp gpu_field_capture_hook), before the
+// card decides whether to stand down (pregame_panel.h at_capture).
+inline void at_capture() {
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    if (bus == nullptr || bus->ewram_ptr() == nullptr) return;
+    gsr::pregame::at_capture(kPregame, bus, gbarecomp::active_ppu(),
+                             gsr::map_panel::reg(bus->ewram_ptr(), tbs_flat_map::kMapNumber));
+}
+
 inline void publish_from_bus() {
     static unsigned long long seen = 0;
     const bool say = (seen++ % 60ull) == 0ull;   // ~1 Hz

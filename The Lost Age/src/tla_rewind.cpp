@@ -230,6 +230,10 @@ void tla_paint_text(uint8_t* rgb, uint32_t width, uint32_t height, int x0,
     }
 }
 
+// The VBlank boundary, for the panel (tla_gpu_field.cpp capture()).
+void tla_panel_at_capture() { tla_map_panel::at_capture(); }
+bool tla_panel_card_first() { return gsr::pregame::card_keeps_menu_first_frame(); }
+
 void tla_rewind_reset() {
     g_history.clear();
 }

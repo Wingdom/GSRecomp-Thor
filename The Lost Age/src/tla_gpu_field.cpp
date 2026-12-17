@@ -372,6 +372,7 @@ void capture() {
     gba::GbaPpu* ppu = gbarecomp::active_ppu();
     if (!bus || !ppu) return;
     tla_trackers_sample();
+    tla_panel_at_capture();
     if (g_only) {
         // "Graphics card only" switches the console's own compositor off, and
         // that compositor is the only thing the layer and sprite switches act
@@ -410,6 +411,10 @@ void capture() {
     // behaviour.
     const bool window_open = game_window_open(bus, io);
     if (g_enabled) tla_widescreen_frame(window_open);
+    // The field menu opened at this VBlank: video memory may already hold its
+    // window, so the last capture is kept and drawn once more
+    // (pregame_panel.h at_capture).
+    if (tla_panel_card_first() && capture_valid()) return;
     gsr::FieldScene scene{};
     gsr::field_scene_capture(&scene, ppu->frame_count(), io.data(), bus->oam_ptr(),
                              bus->pal_ptr(), ppu->latched_native_line_io(),
@@ -741,7 +746,13 @@ bool tla_gpu_field_present(std::uint8_t* rgb, std::uint32_t width,
     if (!g_enabled) { g_readback.invalidate(); return false; }
     // Hiding a layer or a sprite group is a console-compositor effect; see
     // capture(). Decline the frame so that picture is the one presented.
-    if (gba::hide_suppression_requested()) { g_readback.invalidate(); return false; }
+    // Except the field menu's first frame: its masks went up at that frame's
+    // VBlank, which the console did not draw, and the card draws the frame
+    // before it again (capture(); pregame_panel.h at_capture).
+    if (gba::hide_suppression_requested() && !tla_panel_card_first()) {
+        g_readback.invalidate();
+        return false;
+    }
     const std::shared_ptr<const Capture> held_capture = snapshot_capture(held);
     ++g_presented;
     if (g_check && g_presented % 300u == 0u)
