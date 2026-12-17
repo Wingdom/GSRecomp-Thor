@@ -243,6 +243,7 @@ struct TopKeep {
     bool wanted = false;        // the party is somewhere R can open the map
     // Why copies were refused, for hold_ready()'s one line.
     unsigned due = 0, no_latch = 0, bad_size = 0, blank = 0, kept = 0;
+    unsigned whole = 0;         // drawn by render(), rows not recorded
 };
 inline TopKeep& top_keep() { static TopKeep k; return k; }
 
@@ -281,12 +282,31 @@ inline void remember_top_from_console() {
     // picture of this frame from video memory here -- one CPU frame every
     // tenth frame, on the world map only. render() is const.
     static std::vector<std::uint8_t> drawn;
-    if (fb == nullptr || blank(fb)) {
+    // GSR_KEEP_RENDER=1 (research): take this path on the desktop too.
+    static const bool force_render = gbarecomp::env_flag("GSR_KEEP_RENDER");
+    if (fb == nullptr || blank(fb) || force_render) {
         gba::GbaBus* bus = gbarecomp::active_bus();
         if (bus == nullptr) { ++k.no_latch; return; }
         drawn.resize(bytes);
-        ppu->render(drawn.data(), bus->io().read16(0x000), bus->io().raw(), bus->vram_ptr(),
-                    bus->oam_ptr(), bus->pal_ptr());
+        // Row by row, from the registers each row was drawn with: the world
+        // map changes them mid-frame, and render()'s end-of-frame snapshot
+        // drew its lower half as noise on the Thor ("cut in half"; 32 544 of
+        // 38 400 px differed from the latch, TBS file 9). The VBlank capture
+        // the card draws from has every row (at present time the live rows
+        // are not all recorded: render_current_lines refused 16 of 16).
+        // render() only when neither has the rows.
+        bool rows = ppu->has_latched_native_scene_state();
+        for (int y = 0; rows && y < 160; ++y)   // the console's rows
+            rows = ppu->latched_native_line_io_valid()[y] && ppu->latched_native_affine_line_ref_valid()[y];
+        if (rows && !ppu->view_expanded()) {
+            ppu->render_captured_scene(drawn.data(), ppu->latched_native_line_io(),
+                                       ppu->latched_native_affine_line_refs(), ppu->latched_native_vram(),
+                                       ppu->latched_native_oam(), ppu->latched_native_pal());
+        } else if (!ppu->render_current_lines(drawn.data(), bus->vram_ptr(), bus->oam_ptr(), bus->pal_ptr())) {
+            ++k.whole;
+            ppu->render(drawn.data(), bus->io().read16(0x000), bus->io().raw(), bus->vram_ptr(),
+                        bus->oam_ptr(), bus->pal_ptr());
+        }
         fb = drawn.data();
     }
     // **A blank frame is never kept.** The size matching is not enough on its
