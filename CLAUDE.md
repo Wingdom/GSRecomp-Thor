@@ -130,3 +130,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-17 · Trip bug: 2+ enemies show every name in the battle label window; tap a name = walk + A (0 bytes), both games.
 - 2026-12-17 · Trip bug: TBS party panel shows prologue Jenna (id 5); panel reads all 8 records, not Challenge Mode's 4 heroes.
 - 2026-12-17 · Trip bug: swipe a paged list (menu items/Psynergy, battle pickers) to turn its page, both games; swipe = Right/Left (0 bytes).
+- 2026-12-17 · Trip bug: party panel's "R: MAP" only on the world map, where R opens one; towns and dungeons leave it out, both games.

@@ -335,6 +335,12 @@ buys Reloaded and the nine other revisions for free.
       now takes the game's 8 records. File 7 (Sol Sanctum): Isaac, Garet,
       Jenna. Kraden is no record and stays off.
 
+- [x] **"R: MAP" only where R opens a map** (2026-12-17, trip bug). The
+      party panel's hint shows only while the party is on the world map
+      (the projection the top-screen keep uses); towns, dungeons and battle
+      leave it out. Trip files: World Map R = map, Vale and Sol Sanctum R =
+      nothing, hint 3760 / 0 / 0 gold px.
+
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
 The engine switches exist and are reachable on the device in both games.

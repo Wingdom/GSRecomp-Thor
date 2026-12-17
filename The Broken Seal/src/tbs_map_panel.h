@@ -405,6 +405,7 @@ inline void publish_from_bus() {
     view.view_w = kMapW;
     view.view_h = kMapH;
     view.on_map = on_map;
+    view.map_ready = projected.valid;   // R: MAP on the party panel only here
     view.marker = party;
     // The map is summoned, not permanent: the panel rests on the party and
     // the game's own map screen is the one thing that swaps it. Detected

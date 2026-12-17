@@ -722,6 +722,10 @@ struct View {
     // which is what the R-toggle was proven with before there was a party
     // panel to show.
     const Resting* resting = nullptr;
+    // R opens the game's map from here: the party is on the world map (each
+    // game's publish_from_bus, the projection it keeps the top picture by).
+    // Off, the resting panel leaves out its "R: MAP" (towns, dungeons).
+    bool map_ready = false;
     // For Content::PreGame.
     const PreGameView* pregame = nullptr;
     // For Content::Items.
@@ -1117,7 +1121,7 @@ inline void compose_pregame(const Paint& whole, const PreGameView* v, int inner_
 // placeholder instead of empty rows -- which is how the R-toggle itself was
 // proven before there was a party to show, and is also what a revision whose
 // records moved would fall back to. It never invents a number.
-inline void compose_resting(const Paint& p, const Resting* r) {
+inline void compose_resting(const Paint& p, const Resting* r, bool map_ready = true) {
     // The panel's own colours: not the game's, deliberately. This is ours.
     constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
     constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;  // the marker's gold
@@ -1146,14 +1150,16 @@ inline void compose_resting(const Paint& p, const Resting* r) {
     char place[2 * kNameChars + 1] = "PARTY";
     if (r->location[0] != '\0') {
         // Clipped short of R: MAP rather than drawn under it.
-        const int room = (p.pw - 10 * unit - Paint::text_width("R: MAP", unit)) / (8 * unit);
+        const int room = (p.pw - 10 * unit - (map_ready ? Paint::text_width("R: MAP", unit) : 0)) / (8 * unit);
         std::snprintf(place, sizeof(place), "%.*s", std::max(0, room), r->location.data());
     }
     p.text(3 * unit, 3 * unit, place, unit,
            r->location[0] != '\0' ? kTextR : kDimR, r->location[0] != '\0' ? kTextG : kDimG,
            r->location[0] != '\0' ? kTextB : kDimB);
-    p.text(p.pw - 3 * unit - Paint::text_width("R: MAP", unit), 3 * unit,
-           "R: MAP", unit, kEdgeR, kEdgeG, kEdgeB);
+    // Only where R opens a map (the world map): elsewhere it does nothing.
+    if (map_ready)
+        p.text(p.pw - 3 * unit - Paint::text_width("R: MAP", unit), 3 * unit,
+               "R: MAP", unit, kEdgeR, kEdgeG, kEdgeB);
 
     // The foot, right-aligned: coins and play time, as the Continue screen
     // shows them (H:MM, frames / 3600 minutes). Unread: left out, not 0.
@@ -1593,7 +1599,7 @@ inline void publish(const View& v) {
         return;
     }
     if (v.content == Content::Resting) {
-        compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting);
+        compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting, v.map_ready);
         draw_drag(panel, panel_w, panel_h, Content::Resting);
         publish_snapshot(panel, panel_w, panel_h);
         dump_panel(panel, panel_w, panel_h, v, calls);
