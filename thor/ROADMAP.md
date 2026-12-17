@@ -329,6 +329,12 @@ buys Reloaded and the nine other revisions for free.
       nothing here; only the suppression does.
       See `thor/notes/2026-12-01-status-panel.md` §1 and §2.
 
+- [x] **Temporary members on the party panel** (2026-12-17, trip bug).
+      Jenna joins in the prologue (TBS id 5, joined flag and order byte
+      set) but the panel only took ids below Challenge Mode's 4 heroes; it
+      now takes the game's 8 records. File 7 (Sol Sanctum): Isaac, Garet,
+      Jenna. Kraden is no record and stays off.
+
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
 The engine switches exist and are reachable on the device in both games.

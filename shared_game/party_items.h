@@ -188,7 +188,7 @@ inline const Decoded& decoded(gba::GbaBus& bus, unsigned id) {
 // One hero's items, in slot order. False leaves `out` as constructed (rows -1).
 inline bool read(gba::GbaBus& bus, unsigned hero, map_panel::Items* out) {
     const challenge::Game* cg = challenge::game;
-    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= cg->heroes)
+    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= challenge::kCharacters)
         return false;
     const std::uint32_t record = cg->records + hero * cg->record_size;
     int n = 0;
@@ -235,7 +235,7 @@ inline bool read_equipment(gba::GbaBus& bus, unsigned hero, map_panel::Equipment
     const challenge::Game* cg = challenge::game;
     const run_sheet::Game* sg = run_sheet::state.game;
     const random_weapons::Game* eg = sg ? sg->equipment : nullptr;
-    if (cg == nullptr || eg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= cg->heroes)
+    if (cg == nullptr || eg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= challenge::kCharacters)
         return false;
     const std::uint32_t record = cg->records + hero * cg->record_size;
     for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
@@ -324,7 +324,7 @@ inline bool read_psynergy(gba::GbaBus& bus, unsigned hero, map_panel::Psynergy* 
     const challenge::Game* cg = challenge::game;
     const radial_psynergy::Game* rg = radial_psynergy::game;
     if (cg == nullptr || rg == nullptr || cg->records == 0 || cg->record_size == 0 ||
-        int(hero) >= cg->heroes || rg->abilities == 0 || rg->kind_offset == 0)
+        int(hero) >= challenge::kCharacters || rg->abilities == 0 || rg->kind_offset == 0)
         return false;
     const std::uint32_t record = cg->records + hero * cg->record_size;
     int n = 0;
