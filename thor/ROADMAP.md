@@ -614,6 +614,8 @@ panels cannot.
 - [x] **Battle pointer with 3 enemies** (2026-12-18). The copy below goes
       over the picked name's slot in the name row, not the game's label;
       both games. `notes/2026-12-18-battle-states.md` §1.
+- [x] **Range pointers on 3 enemies, TBS ranges** (2026-12-18). Verified,
+      no change. `notes/2026-12-18-battle-states.md` §2.
 - [x] **Swipe a list's pages** (2026-12-17, trip bug). On a list of more
       than one page (the menus' Item / Psynergy lists, battle's pickers) a
       sideways swipe of 160+ panel px turns the page: right to left = Right,

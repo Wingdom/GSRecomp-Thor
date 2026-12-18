@@ -34,3 +34,17 @@ One enemy (no name row) keeps the old placement. Regression
 (`menu-regress.sh`, HEAD binaries vs new): every frame identical in at
 least one of two runs; each run had one TLA window scene differ by pacing
 (title menu, then Daila shop), unrelated to battle.
+
+## 2. Range pointers on 3 enemies, TBS ranges
+
+Quake (range 3): TLA Fight A 9810, R 9850, A 9870, A 9910; TBS R 13410,
+A 13430, A 13470; centre moved L / R 50 frames later.
+
+| case | kept on top (mode) | top = game | copy below |
+|---|---|---|---|
+| centre on 2 (TLA 9945–9990 ×5, TBS 13495–13540 ×5) | centre (0) + two sides (1, affine) | 100 % each, 0 px else | one, slot 2 (111–126) |
+| centre on 1 (L) | centre + side on 2 | 100 % | one, slot 1 (37–52) |
+| centre on 3 (R) | centre + side on 2 | 100 % | one, slot 3 (185–200) |
+
+Side pointers 40–51 px, centre 81–108 px. No change; range of 5 needs 5
+enemies (no state).
