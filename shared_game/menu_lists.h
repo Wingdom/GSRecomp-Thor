@@ -474,7 +474,10 @@ struct View {
 // calls elsewhere for a few frames).
 inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint64_t age = 2) {
     const Note& n = note();
-    if (n.kind == Kind::None || now > n.frame + age) return false;
+    // A note from a later frame than now is stale too: a savestate load or a
+    // rewind moved the frame counter back (Thor: the Flint lesson's Djinn list
+    // took an inn tap after the inn state was loaded over it).
+    if (n.kind == Kind::None || now > n.frame + age || now < n.frame) return false;
     View v;
     v.kind = n.kind;
     v.count = n.count;
