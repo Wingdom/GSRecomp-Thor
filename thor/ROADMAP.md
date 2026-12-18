@@ -620,6 +620,8 @@ panels cannot.
       `notes/2026-12-18-battle-states.md` §3.
 - [x] **Battle pointer, 4-member party** (2026-12-18). Verified, no
       change. `notes/2026-12-18-battle-states.md` §4.
+- [x] **Battle touch, 4-member party** (2026-12-18). Column i = entry i,
+      tap = buttons. `notes/2026-12-18-battle-states.md` §5.
 - [x] **Swipe a list's pages** (2026-12-17, trip bug). On a list of more
       than one page (the menus' Item / Psynergy lists, battle's pickers) a
       sideways swipe of 160+ panel px turns the page: right to left = Right,

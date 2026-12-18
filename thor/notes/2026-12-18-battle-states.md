@@ -84,3 +84,22 @@ Garet's pointer (y 84) overlaps the game's HP box: there top = game with
 BG0 hidden, 100 % (the box goes below, the pointer stays). Copy centred on
 the box every time, 16 px above it; the party HP box (rows 0–26) is
 untouched. No change.
+
+## 5. Touch with a 4-member party
+
+Same Herb pick (§4), a tap on each HP box column at console y 12 (TLA tap
+9990, TBS 13560; panel = TLA 32 + 4·x, 116 + 4·y; TBS 24 + 4.8·x,
+136 + 4.8·y). Columns x0 = 240 − 48·4 = 48. Memory at TLA 10100 / TBS
+13680, tap vs the same presses by pad vs no tap:
+
+| column (x) | entry | presses | TLA tap vs pad (vs none) | TBS |
+|---|---|---|---|---|
+| 0 (72) | 0 | A | 0 (5913) | 0 (3520) |
+| 1 (120) | 1 | R A | 0 (7530) | 0 (3604) |
+| 2 (167) | 2 | R R A | 0 (8193) | 0 (3663) |
+| 3 (214) | 3 | R R R A | 0 (7999) | 0 (3714) |
+
+Entry i is column i: cursor i puts the pointer over battler i (§4, x 79 →
+203, left to right), and the HP box names the members in the same order
+(Felix Jenna Sheba Piers / Isaac Garet Ivan Mia). The party is poked
+(`2026-12-17-savestates.md`); nothing odd seen. No change.

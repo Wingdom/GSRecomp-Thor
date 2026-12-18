@@ -20,7 +20,6 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure. Catalogue of states that exist: `thor/notes/2026-12-17-savestates.md`.
 - [ ] **Tap-to-use: key items used at an event, Antidote-like items, cutscenes** — event items are by buttons only (the game's room search is not computed); the flags-0x80 rule and cutscene gating are read from code, unmeasured (`thor/notes/2026-12-10-tap-to-use.md` §5)
-- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6) · states: `tla.party4-battle`, `tbs.party4-battle`
 - [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle entry, event and boss battles** — only random encounters measured (0 px leak, both games; `thor/notes/2026-12-10-battle-touch-more.md` §3)
 - [ ] **TLA event-opened full-screen screen** — the TBS Djinn-tutorial rule (flags 0x152/0x166) is ported, unmeasured on a real TLA event (`thor/notes/2026-12-18-tla-port.md` §5)
