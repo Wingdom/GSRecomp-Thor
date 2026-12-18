@@ -134,10 +134,14 @@ inline constexpr int kBattleHandDy = 8, kPageMarkX0 = 204;
 // one 48 px column a member, rows 0-25. Enemies: only the targeted one's
 // name shows below, so a tap on it (anything but the HP box, the ground or
 // the band) is A.
+// `range` is the ability's range (1 one target, 2 three, 6 a summon's...);
+// 0xFF takes the whole side and the game ignores Left/Right there (Vine,
+// Granite; measured, both games, sp+0x54), so every name or column is A.
 struct TargetSite {
     std::uint32_t lr = 0;
-    Slot cursor, count, list;
+    Slot cursor, count, list, range;
 };
+inline constexpr std::uint32_t kRangeWholeSide = 0xFFu;
 inline constexpr int kTargets = 8;
 inline constexpr int kHpBoxY1 = 26, kHpColW = 48, kBattleBandY = 136;
 
@@ -215,6 +219,7 @@ struct Note {
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
     std::uint16_t ids[kTargets] = {};    // Target: the candidates' unit ids (0x80+ enemies)
+    bool whole_side = false;             // Target: range 0xFF, the cursor cannot move
     std::uint32_t sp = 0;                // Grid: sp at the frame call (the routine's locals)
 };
 
@@ -445,6 +450,9 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
             else if (id >= 0x80u) enemy = true;
         }
         n.allies = !enemy;
+        std::uint32_t range = 0;
+        n.whole_side = s.range.reg >= 0 || s.range.off != 0 ?
+            read_slot(bus, r, s.range, &range) && (range & 0xFFu) == kRangeWholeSide : false;
         note() = n;
         return;
     }
@@ -466,6 +474,7 @@ struct View {
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
     std::uint16_t ids[kTargets] = {};
+    bool whole_side = false;             // Target: as in Note
     std::uint32_t sp = 0;                // Grid: as in Note
 };
 
@@ -495,6 +504,7 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
         v.cursor = n.cursor;
         v.allies = n.allies;
         v.skip = n.skip;
+        v.whole_side = n.whole_side;
         std::copy(std::begin(n.ids), std::end(n.ids), std::begin(v.ids));
     } else if (n.kind == Kind::Paged) {
         v.cursor = n.cursor;
@@ -624,6 +634,10 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
         const int x0 = 240 - kHpColW * v.count;
         if (!v.allies || cx < x0) return -1;
         const int c = std::min((cx - x0) / kHpColW, v.count - 1);
+        if (v.whole_side) {
+            *a = true;
+            return -1;
+        }
         return (v.skip >> c) & 1u ? -1 : c;
     }
     if (cy >= kBattleBandY) {
@@ -632,7 +646,7 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
     }
     // Picking an enemy, the label window shows every candidate's name, one
     // slot each (enemy_names_slot): a tap on one walks to it, then A.
-    if (!v.allies && v.count >= 2) {
+    if (!v.allies && v.count >= 2 && !v.whole_side) {
         const int c = enemy_names_slot(v.count, cx, cy);
         if (c >= 0 && c != v.cursor) return (v.skip >> c) & 1u ? -1 : c;
     }
