@@ -2447,6 +2447,35 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         (want_bg == 0u && want_obj == 0u && in_play(st.applied_screen));
     if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
+    // Battle, picking an enemy: every candidate's name in the label window
+    // (map_panel.h PreGameView::names), so any of them can be tapped. Made
+    // here, before the pointer's copy is drawn: with the names up the copy
+    // goes over the picked one's slot, not the game's single label.
+    gsr::map_panel::PreGameView::Names names{};
+    if (st.screen == Screen::Battle && allowed) {
+        namespace ml = gsr::menu_lists;
+        ml::View tv;
+        // One enemy keeps the game's own name, in its own font.
+        if (current_list(g, bus, ppu->frame_count(), &tv) && tv.kind == ml::Kind::Target && !tv.allies &&
+            tv.count >= 2 && tv.count <= gsr::map_panel::PreGameView::kNameSlots) {
+            auto& nm = names;
+            bool ok = true;
+            for (int i = 0; i < tv.count && ok; ++i)
+                ok = gsr::enemy_hp_bar::enemy_name(tv.ids[i], nm.text[i], sizeof nm.text[i]);
+            if (ok) {
+                nm.count = tv.count;
+                nm.current = tv.cursor;
+                nm.x0 = ml::kNamesX0;
+                nm.x1 = ml::kNamesX1;
+                nm.y0 = ml::kNamesY0;
+                nm.y1 = ml::kNamesY1;
+                const std::uint8_t* bg = st.mirror.data() + (std::size_t(ml::kNamesY0 + 1) * kW + 12) * 3u;
+                std::copy(bg, bg + 3, nm.bg);
+            } else {
+                nm = {};
+            }
+        }
+    }
     // Battle's target pointer: kept on the top screen (decided below for the
     // next frame); below, the one the top kept on this frame -- left out of
     // the mirror -- is drawn over its label.
@@ -2470,6 +2499,13 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                 (o.attr2 & 0x3FFu) == (gba::g_panel_keep_obj[k] & 0x3FFu)) {
                 int px = 0, py = 0;
                 pointer_place(o, cells, &px, &py);
+                // The name row replaces the game's label: over the picked
+                // name's slot (3+ enemies put the label under another slot).
+                if (names.count > 0 && names.current >= 0 && names.current < names.count) {
+                    const int slot = (names.x1 - names.x0) / names.count;
+                    px = names.x0 + names.current * slot + slot / 2 - o.w / 2;
+                    py = std::max(0, names.y0 - o.h);
+                }
                 draw_obj(st.mirror.data(), o, px, py, oam, ppu->latched_native_vram(),
                          ppu->latched_native_pal(), io);
             }
@@ -2569,33 +2605,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
     v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
-    // Battle, picking an enemy: every candidate's name in the label window
-    // (map_panel.h PreGameView::names), so any of them can be tapped.
-    v.names = {};
-    if (st.screen == Screen::Battle && allowed) {
-        namespace ml = gsr::menu_lists;
-        ml::View tv;
-        // One enemy keeps the game's own name, in its own font.
-        if (current_list(g, bus, ppu->frame_count(), &tv) && tv.kind == ml::Kind::Target && !tv.allies &&
-            tv.count >= 2 && tv.count <= gsr::map_panel::PreGameView::kNameSlots) {
-            auto& nm = v.names;
-            bool ok = true;
-            for (int i = 0; i < tv.count && ok; ++i)
-                ok = gsr::enemy_hp_bar::enemy_name(tv.ids[i], nm.text[i], sizeof nm.text[i]);
-            if (ok) {
-                nm.count = tv.count;
-                nm.current = tv.cursor;
-                nm.x0 = ml::kNamesX0;
-                nm.x1 = ml::kNamesX1;
-                nm.y0 = ml::kNamesY0;
-                nm.y1 = ml::kNamesY1;
-                const std::uint8_t* bg = st.mirror.data() + (std::size_t(ml::kNamesY0 + 1) * kW + 12) * 3u;
-                std::copy(bg, bg + 3, nm.bg);
-            } else {
-                nm = {};
-            }
-        }
-    }
+    v.names = names;
     // The field menus' flag can be up with nothing drawn: measured in The
     // Lost Age, ~9 frames before the main menu draws in, and 11 frames after
     // Pause's window is gone (2026-12-08-start-menu-bottom.md). The bottom
