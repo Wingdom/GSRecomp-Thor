@@ -381,6 +381,11 @@ buys Reloaded and the nine other revisions for free.
       (TBS Sanctum leaves plain-size affine service icons under it), and the
       Sanctum's "who?" pick is wired in both games. All tap = buttons, 0 B.
       `notes/2026-12-18-inn-sanctum.md`.
+- [x] **Shop Artifacts and Repair picks** (2026-12-18). The carrier and
+      "whose?" picks run through Buy's and Sell's frame calls, so they were
+      tappable already (0 B, both games); TBS Repair's item grid had its own
+      call (0x080B22CC, Sell's layout) and is wired now.
+      `notes/2026-12-18-artifacts-repair.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
