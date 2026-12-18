@@ -19,6 +19,7 @@
 #include "tla_flat_map.h"
 #include "tla_rom_version.h"
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
+#include "../../shared_game/flag_bank.h"
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
 #include "../../shared_game/panel_chrome.h"
@@ -201,13 +202,24 @@ inline const gsr::pregame::NewGame kPregameNewGame{&tla_new_game_view, &tla_new_
 // (thor/notes/2026-12-08-main-menu-bottom.md). The Broken Seal's are the
 // same fields at +0x172/+0x176. TLA's RAM does not move between revisions,
 // so the slot is read as other TLA code reads it.
+// A full-screen screen an event opens (The Broken Seal's Djinn tutorial)
+// raises neither byte. TLA's Psynergy, Item and Djinn screens set story
+// flags 0x152 and 0x166 on entry (routine 0x080F80C4) with the menu
+// workspace [0x030000DC] set; no shop, inn, Sanctum, Artifacts, Repair, main
+// menu or R map does (thor/notes/2026-12-18-tla-port.md §1). The same rule
+// as TBS's.
 inline bool pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
     if (bus == nullptr || map < tla_flat_map::kFirstPlayableMap) return false;
-    const std::uint8_t* iw = bus->iwram_ptr() + 0x6Cu;   // 0x0300006C
-    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    const auto word = [bus](std::uint32_t at) -> std::uint32_t {
+        const std::uint8_t* p = bus->iwram_ptr() + (at & 0x7FFFu);
+        return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+    };
+    const std::uint32_t ctx = word(0x0300006Cu);
     if (ctx < 0x02000000u || ctx + 0x15Fu > 0x02040000u) return false;
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
-    return f[0x15Au] == 1u || f[0x15Eu] == 1u;
+    if (f[0x15Au] == 1u || f[0x15Eu] == 1u) return true;
+    return word(0x030000DCu) != 0u && gsr::read_flag(bus->ewram_ptr(), 0x152u) &&
+           gsr::read_flag(bus->ewram_ptr(), 0x166u);
 }
 // Battle: allocation slot 0x24 (tla.h kTlaBattleSlot), non-zero exactly
 // during battles, its entry fade included.
