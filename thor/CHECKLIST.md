@@ -10,7 +10,6 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Pause cursor offsets on non-USA revisions** — field context +0x8A70 (TLA) / +0x6D30 (TBS) measured on USA only
 
 ## Known bugs, shippable
-- [ ] **Audio half a second late with Bluetooth buds** — speaker path 130 ms (track 82 ms, 0 underruns); rerun `dumpsys media.audio_flinger` with the buds on (`thor/notes/2026-12-17-trip-bugs.md` §3)
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
 - [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) and tap-to-use's grid and workspace offsets (`2026-12-10-tap-to-use.md`) and the drags' Status site (`2026-12-10-drag.md`) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
@@ -19,18 +18,18 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upstreaming · aiming utility Psynergy by touch (stays on buttons) · anything needing the disassembly ELF.
 
 ## Needs savestates from play
-Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure.
-- [ ] **TBS Djinn tutorial (Flint, World Map ~1:37): top screen "looks horrible"** (owner, trip) — no save there; save a state at the tutorial (`thor/notes/2026-12-17-trip-bugs.md` §3)
+Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure. Catalogue of states that exist: `thor/notes/2026-12-17-savestates.md`.
+- [ ] **TBS Djinn tutorial (Flint, World Map ~1:37): top screen "looks horrible"** (owner, trip) — no save there; save a state at the tutorial (`thor/notes/2026-12-17-trip-bugs.md` §3) · states: `tbs.flint-exit`, `tbs.flint-lesson` (warped from file 7)
 - [ ] **Tap-to-use: key items used at an event, Antidote-like items, cutscenes** — event items are by buttons only (the game's room search is not computed); the flags-0x80 rule and cutscene gating are read from code, unmeasured (`thor/notes/2026-12-10-tap-to-use.md` §5)
-- [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked
-- [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked · state: `tbs.threeenemy`
-- [ ] **Battle pointer, range on 3+ enemies, and TBS ranges** — side pointers kept on top since 12-10 (TLA, 2 enemies, `thor/notes/2026-12-10-range-pointers.md`); 3+ targets and TBS untested · state: `tbs.threeenemy`
-- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box · state: `tbs.boss`
-- [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5) · states: `tbs.inn`, `tbs.sanctum`
-- [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7)
-- [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located · Artifacts: `tbs.artifacts` (Repair still needs a broken item)
+- [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked · state: `tla.party8` (Isaac's four in reserve)
+- [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked · states: `tbs.threeenemy`, `tla.threeenemy`
+- [ ] **Battle pointer, range on 3+ enemies, and TBS ranges** — side pointers kept on top since 12-10 (TLA, 2 enemies, `thor/notes/2026-12-10-range-pointers.md`); 3+ targets and TBS untested · states: `tbs.threeenemy`, `tla.threeenemy`
+- [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box · states: `tbs.boss`, `tla.boss`
+- [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5) · states: `tbs.inn`, `tbs.sanctum`, `tla.inn`, `tla.sanctum`
+- [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7) · state: `tla.djinn8`
+- [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located · Artifacts: `tbs.artifacts`, `tla.artifacts` (Repair still needs a broken item)
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched; the Djinn drag is off for TBS parties of 3+ until measured (`thor/notes/2026-12-09-djinn-touch.md` §7, `2026-12-10-drag.md` §5) · state: `tbs.djinn3`
-- [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked
-- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6)
-- [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop · state: `tbs.threeenemy`
+- [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked · state: `tla.party4-battle`
+- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6) · state: `tla.party4-battle`
+- [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle entry, event and boss battles** — only random encounters measured (0 px leak, both games; `thor/notes/2026-12-10-battle-touch-more.md` §3)

@@ -64,6 +64,7 @@ Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `m
 - `--tcp` can observe but not drive a game. Scripted input cannot pass every screen; savestates come from the owner playing (`work/states/`, recipe in README §5).
 - Scripted runs can write the battery save next to the ROM. Use a scratch ROM dir with copies of the saves.
 - Env-var list and savestate slots: README §5.
+- States for scenes play has not reached (3+ enemies, boss, 4/8-member party, inn, Sanctum, Artifacts, Djinn tutorial), both games: `thor/notes/2026-12-17-savestates.md`.
 
 ## Never launch the game from the Claude desktop terminal
 It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths and letter keys break. Use headless runs, or ask the owner to launch from a normal terminal.
