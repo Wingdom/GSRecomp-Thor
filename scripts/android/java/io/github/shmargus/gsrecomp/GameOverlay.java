@@ -228,12 +228,15 @@ final class GameOverlay {
             items = new String[wanted.length - 5];
             System.arraycopy(wanted, 5, items, 0, items.length);
         }
-        // The grid: on the Thor's bottom screen while the menu is open, if
-        // it fits there; otherwise a dialog on top, on the menu's home only.
-        FrameLayout host = kind == DIALOG_LIST ? bottomHost(items.length) : null;
-        if (host != null) showBottom(host, serial, title, message, items, selected);
-        else if (kind != DIALOG_CONFIRM) hideBottom();  // kept under the quit question
-        boolean topWanted = serial != 0 && !(kind == DIALOG_LIST && (host != null || selected >= 0));
+        // The grid and the questions (quit, controller): on the Thor's bottom
+        // screen, if they fit there; otherwise dialogs on top, the grid on
+        // the menu's home only.
+        FrameLayout host = kind == DIALOG_LIST ? bottomHost(items.length)
+                         : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS) : null;
+        if (host != null && kind == DIALOG_LIST) showBottom(host, serial, title, message, items, selected);
+        else if (host != null) showQuestion(host, serial, title, message, items);
+        else hideBottom();
+        boolean topWanted = serial != 0 && host == null && !(kind == DIALOG_LIST && selected >= 0);
         if (dialog != null && (serial != dialogSerial || !topWanted)) {
             dialog.dismiss();  // the engine moved on (no listener runs)
             dialog = null;
@@ -244,7 +247,7 @@ final class GameOverlay {
         AlertDialog.Builder b = new AlertDialog.Builder(activity,
                 android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
         if (kind == DIALOG_LIST) {
-            b.setView(tileGrid(b.getContext(), items, null, 18, which -> {
+            b.setView(tileGrid(b.getContext(), items, null, COLUMNS, 18, which -> {
                 AlertDialog open = dialog;
                 answer(shown, which);
                 if (open != null) open.dismiss();
@@ -295,8 +298,14 @@ final class GameOverlay {
     // ---- the grid on the bottom screen ---------------------------------------
 
     private static final int TILE_DP = 84, MIN_TILE_W_DP = 100, COLUMNS = 4;
-    private FrameLayout gridHost;   // the panel root the grid is in, or null
+    private FrameLayout gridHost;   // the panel root the grid or question is in, or null
     private View gridView;
+    private int bottomKind;         // DIALOG_LIST, DIALOG_CONFIRM, or 0 for none
+    private String questionKey;     // what the question on show says
+    private CheckBox questionTick;  // its "Don't ask again", or null
+    private View questionTickRow;
+    private Button[] questionButtons;
+    private int questionCursor = -1;  // controller: 0 the tick, 1 the first button, 2 the second
     private Button[] gridTiles;
     private String[] gridItems;
     private int gridSerial, gridSelected = -1, cursor = -1;
@@ -318,8 +327,9 @@ final class GameOverlay {
 
     private void showBottom(FrameLayout host, int serial, String title, String resume,
                             String[] items, int selected) {
-        if (host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
+        if (bottomKind != DIALOG_LIST || host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
             hideBottom();
+            bottomKind = DIALOG_LIST;
             gridHost = host;
             gridItems = items;
             gridView = bottomGrid(host.getContext(), title, resume, items);
@@ -343,6 +353,94 @@ final class GameOverlay {
         gridItems = null;
         gridSelected = -1;
         cursor = -1;
+        bottomKind = 0;
+        questionKey = null;
+        questionTick = null;
+        questionTickRow = null;
+        questionButtons = null;
+        questionCursor = -1;
+    }
+
+    // A question in the grid's style: title, message, an optional tick
+    // (items[2]), and its two answers (items[0] no, items[1] yes) as tiles.
+    private void showQuestion(FrameLayout host, int serial, String title, String message,
+                              String[] items) {
+        String key = title + "\n" + message + "\n" + String.join("\n", items);
+        if (bottomKind != DIALOG_CONFIRM || host != gridHost || !key.equals(questionKey)) {
+            hideBottom();
+            bottomKind = DIALOG_CONFIRM;
+            gridHost = host;
+            questionKey = key;
+            gridView = questionView(host.getContext(), title, message, items);
+            host.addView(gridView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        gridSerial = serial;
+        if (questionTickRow != null) questionTickRow.setSelected(questionCursor == 0);
+        for (int i = 0; i < questionButtons.length; i++)
+            questionButtons[i].setSelected(questionCursor == i + 1);
+    }
+
+    private void answerQuestion(int button) {
+        questionCursor = -1;
+        choose(gridSerial, button == 0 ? 0 : questionTick != null && questionTick.isChecked() ? 2 : 1);
+    }
+
+    private View questionView(Context context, String title, String message, String[] items) {
+        float density = context.getResources().getDisplayMetrics().density;
+        boolean dynamic = Build.VERSION.SDK_INT >= 31;
+        int surface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_900, null)
+                              : 0xFF1C1B1F;
+        int onSurface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_100, null)
+                                : 0xFFE6E1E5;
+        int variant = dynamic ? context.getResources().getColor(android.R.color.system_neutral2_200, null)
+                              : 0xFFCAC4D0;
+        int accent = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
+                             : 0xFFD0BCFF;
+        int pad = Math.round(24 * density);
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_VERTICAL);
+        column.setBackgroundColor(surface);
+        column.setPadding(pad, pad, pad, pad);
+        column.setClickable(true);  // the panel underneath takes no touches
+        android.widget.TextView heading = new android.widget.TextView(context);
+        heading.setText(title);
+        heading.setTextColor(onSurface);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        heading.setPadding(Math.round(6 * density), 0, 0, Math.round(12 * density));
+        column.addView(heading);
+        android.widget.TextView body = new android.widget.TextView(context);
+        body.setText(message);
+        body.setTextColor(variant);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        body.setPadding(Math.round(6 * density), 0, Math.round(6 * density), Math.round(16 * density));
+        column.addView(body);
+        if (items.length >= 3) {
+            CheckBox tick = new CheckBox(context);
+            tick.setText(items[2]);
+            tick.setTextColor(onSurface);
+            tick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tick.setButtonTintList(ColorStateList.valueOf(accent));
+            tick.setMinHeight(Math.round(48 * density));
+            tick.setPadding(Math.round(8 * density), 0, Math.round(12 * density), 0);
+            StateListDrawable outline = new StateListDrawable();
+            outline.addState(new int[] { android.R.attr.state_selected },
+                    rounded(12 * density, 0, Math.round(3 * density), accent));
+            outline.addState(new int[0], rounded(12 * density, 0, 0, 0));
+            tick.setBackground(outline);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = Math.round(12 * density);
+            column.addView(tick, lp);
+            questionTick = tick;
+            questionTickRow = tick;
+        }
+        Button[] buttons = new Button[2];
+        column.addView(tileGrid(context, new String[] { items[0], items[1] }, buttons, 2, 16,
+                this::answerQuestion));
+        questionButtons = buttons;
+        return column;
     }
 
     private View bottomGrid(Context context, String title, String resume, String[] items) {
@@ -368,7 +466,7 @@ final class GameOverlay {
         heading.setPadding(Math.round(6 * density), 0, 0, Math.round(12 * density));
         column.addView(heading);
         Button[] tiles = new Button[items.length];
-        column.addView(tileGrid(context, items, tiles, 16, which -> {
+        column.addView(tileGrid(context, items, tiles, COLUMNS, 16, which -> {
             cursor = -1;
             choose(gridSerial, which);
         }));
@@ -396,6 +494,7 @@ final class GameOverlay {
     // panel's window takes no keys): the D-pad moves an outline, A picks,
     // B resumes. Called from GameActivity before the game sees the key.
     boolean onKey(android.view.KeyEvent e) {
+        if (bottomKind == DIALOG_CONFIRM && questionButtons != null) return onQuestionKey(e);
         if (gridTiles == null || gridSelected >= 0) return false;
         int key = e.getKeyCode();
         boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
@@ -434,12 +533,55 @@ final class GameOverlay {
         return true;
     }
 
+    // The question: D-pad between the tick (above) and the two answers, A
+    // picks or ticks, B answers no. The first press lands on the first
+    // answer (no), as the engine's own question put its focus there.
+    private boolean onQuestionKey(android.view.KeyEvent e) {
+        int key = e.getKeyCode();
+        boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
+        boolean first = down && questionCursor < 0;
+        switch (key) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT:
+                if (down) questionCursor = first || questionCursor == 2 ? 1 : questionCursor;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (down) questionCursor = first ? 1 : questionCursor == 1 ? 2 : questionCursor;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP:
+                if (down) questionCursor = first ? 1 : questionTick != null ? 0 : questionCursor;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN:
+                if (down) questionCursor = first || questionCursor == 0 ? 1 : questionCursor;
+                break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_A:
+            case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
+            case android.view.KeyEvent.KEYCODE_ENTER:
+            case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (!down || e.getRepeatCount() != 0) break;
+                if (questionCursor < 0) questionCursor = 1;
+                else if (questionCursor == 0) questionTick.toggle();
+                else { answerQuestion(questionCursor - 1); return true; }
+                break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_B:
+            case android.view.KeyEvent.KEYCODE_BACK:
+            case android.view.KeyEvent.KEYCODE_ESCAPE:
+                if (down && e.getRepeatCount() == 0) { answerQuestion(0); return true; }
+                break;
+            default:
+                return false;
+        }
+        if (questionTickRow != null) questionTickRow.setSelected(questionCursor == 0);
+        for (int i = 0; i < questionButtons.length; i++)
+            questionButtons[i].setSelected(questionCursor == i + 1);
+        return true;
+    }
+
     // Pages as a grid of Material filled tonal buttons, four to a row, in the
     // engine's order: large rounded tiles with a ripple, an outline under the
     // controller (focused or selected), the accent colour for the page open
     // on top (activated). `out` receives the tiles, if not null.
-    private static View tileGrid(Context context, String[] items, Button[] out, int textSp,
-                                 java.util.function.IntConsumer onPick) {
+    private static View tileGrid(Context context, String[] items, Button[] out, int columns,
+                                 int textSp, java.util.function.IntConsumer onPick) {
         float density = context.getResources().getDisplayMetrics().density;
         boolean dynamic = Build.VERSION.SDK_INT >= 31;
         int fill = dynamic ? context.getResources().getColor(android.R.color.system_accent2_700, null)
@@ -454,7 +596,7 @@ final class GameOverlay {
         int stroke = Math.round(3 * density);
         int gap = Math.round(6 * density);
         GridLayout grid = new GridLayout(context);
-        grid.setColumnCount(COLUMNS);
+        grid.setColumnCount(columns);
         for (int i = 0; i < items.length; i++) {
             final int index = i;
             Button tile = new Button(context);
