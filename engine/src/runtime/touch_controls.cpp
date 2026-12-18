@@ -305,6 +305,7 @@ struct DialogState {
     int serial = 0;  // new for each dialog shown, so a late choice is dropped
     std::string title, message;
     std::vector<std::string> items;
+    int selected = -1;
 };
 std::mutex g_dialog_lock;
 DialogState g_dialog;                // published (under g_dialog_lock)
@@ -1002,12 +1003,13 @@ bool android_dialogs_active() { return views_active(); }
 void android_dialog_begin_frame() { g_dialog_frame = {}; }
 
 bool android_dialog_want(int kind, const char* title, const char* message,
-                         const char* const* items, int count) {
+                         const char* const* items, int count, int selected) {
     if (!views_active()) return false;
     g_dialog_frame.kind = kind;
     g_dialog_frame.title = title ? title : "";
     g_dialog_frame.message = message ? message : "";
     g_dialog_frame.items.assign(items, items + std::max(0, count));
+    g_dialog_frame.selected = selected;
     return true;
 }
 
@@ -1015,7 +1017,8 @@ void android_dialog_end_frame() {
     std::lock_guard<std::mutex> lock(g_dialog_lock);
     DialogState& now = g_dialog_frame;
     const bool same = now.kind == g_dialog.kind && now.title == g_dialog.title &&
-                      now.message == g_dialog.message && now.items == g_dialog.items;
+                      now.message == g_dialog.message && now.items == g_dialog.items &&
+                      now.selected == g_dialog.selected;
     now.serial = same ? g_dialog.serial : g_dialog.serial + 1;
     if (!same) g_choice = kAndroidNoChoice;
     g_dialog = now;
@@ -1060,7 +1063,8 @@ Java_io_github_shmargus_gsrecomp_GameOverlay_nativeButtonTap(JNIEnv*, jclass, ji
     (which == 0 ? g_view_menu_tap : g_view_speed_tap).store(true);
 }
 
-// The dialog wanted now: {serial, kind, title, message, items...}, or null.
+// The dialog wanted now: {serial, kind, title, message, selected, items...},
+// or null.
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialog(JNIEnv* env, jclass) {
     using namespace gbarecomp;
@@ -1072,12 +1076,12 @@ Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialog(JNIEnv* env, jclass) {
     if (d.kind == kAndroidDialogNone) return nullptr;
     jclass string_class = env->FindClass("java/lang/String");
     if (!string_class) return nullptr;
-    const jsize count = jsize(4 + d.items.size());
+    const jsize count = jsize(5 + d.items.size());
     jobjectArray out = env->NewObjectArray(count, string_class, nullptr);
     env->DeleteLocalRef(string_class);
     if (!out) return nullptr;
     std::vector<std::string> values = {std::to_string(d.serial), std::to_string(d.kind),
-                                       d.title, d.message};
+                                       d.title, d.message, std::to_string(d.selected)};
     values.insert(values.end(), d.items.begin(), d.items.end());
     for (jsize i = 0; i < count; ++i) {
         jstring s = env->NewStringUTF(values[size_t(i)].c_str());
@@ -1150,7 +1154,7 @@ void touch_controls_set_screen_position(const char*) {}
 void touch_controls_draw_overlay(float, float, bool) {}
 bool android_dialogs_active() { return false; }
 void android_dialog_begin_frame() {}
-bool android_dialog_want(int, const char*, const char*, const char* const*, int) { return false; }
+bool android_dialog_want(int, const char*, const char*, const char* const*, int, int) { return false; }
 void android_dialog_end_frame() {}
 int android_dialog_take(int) { return kAndroidNoChoice; }
 }  // namespace gbarecomp

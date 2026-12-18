@@ -86,7 +86,8 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open);
 // is ever picked.
 enum AndroidDialogKind : int {
     kAndroidDialogNone = 0,
-    kAndroidDialogList = 1,     // items; choice = item index, -1 = Resume/Back
+    kAndroidDialogList = 1,     // items; choice = item index, -1 = Resume/Back;
+                                // `selected`: the item whose page is open, -1 none
     kAndroidDialogConfirm = 2,  // items = {no, yes[, checkbox]}; 0 no/Back, 1 yes, 2 yes + ticked
 };
 constexpr int kAndroidNoChoice = -1000;
@@ -95,7 +96,7 @@ bool android_dialogs_active();
 void android_dialog_begin_frame();
 // True when Java will show it: the caller then draws nothing of its own.
 bool android_dialog_want(int kind, const char* title, const char* message,
-                         const char* const* items, int count);
+                         const char* const* items, int count, int selected = -1);
 void android_dialog_end_frame();
 // The choice for the dialog of `kind` shown this frame, or kAndroidNoChoice.
 int android_dialog_take(int kind);

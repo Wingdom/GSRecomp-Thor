@@ -84,6 +84,7 @@ final class GameOverlay {
         stop();
         if (dialog != null) dialog.dismiss();
         dialog = null;
+        hideBottom();
     }
 
     private static void tap(int which) {
@@ -211,27 +212,45 @@ final class GameOverlay {
         }
     }
 
-    // ---- the dialogs --------------------------------------------------------
+    // ---- the dialogs and the settings grid --------------------------------
 
-    // wanted: {serial, kind, title, message, items...} or null for none.
+    // wanted: {serial, kind, title, message, selected, items...} or null.
     private void showDialog(String[] wanted) {
-        int serial = wanted == null || wanted.length < 4 ? 0 : Integer.parseInt(wanted[0]);
-        if (dialog != null && serial != dialogSerial) {
+        int serial = 0, kind = 0, selected = -1;
+        String title = "", message = "";
+        String[] items = new String[0];
+        if (wanted != null && wanted.length >= 5) {
+            serial = Integer.parseInt(wanted[0]);
+            kind = Integer.parseInt(wanted[1]);
+            title = wanted[2];
+            message = wanted[3];
+            selected = Integer.parseInt(wanted[4]);
+            items = new String[wanted.length - 5];
+            System.arraycopy(wanted, 5, items, 0, items.length);
+        }
+        // The grid: on the Thor's bottom screen while the menu is open, if
+        // it fits there; otherwise a dialog on top, on the menu's home only.
+        FrameLayout host = kind == DIALOG_LIST ? bottomHost(items.length) : null;
+        if (host != null) showBottom(host, serial, title, message, items, selected);
+        else if (kind != DIALOG_CONFIRM) hideBottom();  // kept under the quit question
+        boolean topWanted = serial != 0 && !(kind == DIALOG_LIST && (host != null || selected >= 0));
+        if (dialog != null && (serial != dialogSerial || !topWanted)) {
             dialog.dismiss();  // the engine moved on (no listener runs)
             dialog = null;
         }
-        if (wanted == null || serial == 0 || serial == dialogSerial) return;
+        if (!topWanted || serial == dialogSerial) return;
         dialogSerial = serial;
-        int kind = Integer.parseInt(wanted[1]);
-        String title = wanted[2], message = wanted[3];
-        String[] items = new String[wanted.length - 4];
-        System.arraycopy(wanted, 4, items, 0, items.length);
+        final int shown = serial;
         AlertDialog.Builder b = new AlertDialog.Builder(activity,
                 android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
         if (kind == DIALOG_LIST) {
-            b.setView(tileGrid(b.getContext(), items, serial));
-            b.setNegativeButton(message, (d, which) -> answer(serial, -1));
-            b.setOnCancelListener(d -> answer(serial, -1));
+            b.setView(tileGrid(b.getContext(), items, null, 18, which -> {
+                AlertDialog open = dialog;
+                answer(shown, which);
+                if (open != null) open.dismiss();
+            }));
+            b.setNegativeButton(message, (d, which) -> answer(shown, -1));
+            b.setOnCancelListener(d -> answer(shown, -1));
         } else if (kind == DIALOG_CONFIRM && items.length >= 2) {
             b.setMessage(message);
             CheckBox tick = null;
@@ -246,10 +265,10 @@ final class GameOverlay {
                 b.setView(box);
             }
             final CheckBox ticked = tick;
-            b.setNegativeButton(items[0], (d, which) -> answer(serial, 0));
+            b.setNegativeButton(items[0], (d, which) -> answer(shown, 0));
             b.setPositiveButton(items[1], (d, which) ->
-                    answer(serial, ticked != null && ticked.isChecked() ? 2 : 1));
-            b.setOnCancelListener(d -> answer(serial, 0));
+                    answer(shown, ticked != null && ticked.isChecked() ? 2 : 1));
+            b.setOnCancelListener(d -> answer(shown, 0));
         } else {
             return;
         }
@@ -264,10 +283,163 @@ final class GameOverlay {
         }
     }
 
-    // The menu's home: its pages as a grid of Material filled tonal buttons,
-    // four to a row, in the engine's order. Each is a large rounded tile
-    // with a ripple, and an outline while it has the controller's focus.
-    private View tileGrid(Context context, String[] items, int serial) {
+    private void answer(int serial, int choice) {
+        dialog = null;
+        choose(serial, choice);
+    }
+
+    private static void choose(int serial, int choice) {
+        try { nativeDialogChoice(serial, choice); } catch (Throwable notYet) { }
+    }
+
+    // ---- the grid on the bottom screen ---------------------------------------
+
+    private static final int TILE_DP = 84, MIN_TILE_W_DP = 100, COLUMNS = 4;
+    private FrameLayout gridHost;   // the panel root the grid is in, or null
+    private View gridView;
+    private Button[] gridTiles;
+    private String[] gridItems;
+    private int gridSerial, gridSelected = -1, cursor = -1;
+
+    // The bottom panel, if the grid fits there comfortably: four tiles a row
+    // at least MIN_TILE_W_DP wide, the rows TILE_DP tall, with the title and
+    // Resume. The Thor's 1240x1080 panel at 320 dpi is 620x540 dp: tiles of
+    // about 134x84 dp, about 440 dp of height.
+    private static FrameLayout bottomHost(int count) {
+        FrameLayout host = ThorPanel.overlayHost();
+        if (host == null || !host.isAttachedToWindow() || host.getWidth() <= 0) return null;
+        float d = host.getResources().getDisplayMetrics().density;
+        float w = host.getWidth() / d, h = host.getHeight() / d;
+        int rows = (count + COLUMNS - 1) / COLUMNS;
+        float tileW = (w - 2 * 24 - (COLUMNS - 1) * 12) / COLUMNS;
+        float height = 2 * 24 + 48 + rows * TILE_DP + (rows - 1) * 12 + 64;
+        return tileW >= MIN_TILE_W_DP && height <= h ? host : null;
+    }
+
+    private void showBottom(FrameLayout host, int serial, String title, String resume,
+                            String[] items, int selected) {
+        if (host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
+            hideBottom();
+            gridHost = host;
+            gridItems = items;
+            gridView = bottomGrid(host.getContext(), title, resume, items);
+            host.addView(gridView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        gridSerial = serial;
+        gridSelected = selected;
+        if (selected >= 0) cursor = -1;  // a page is open: the controller is on it
+        for (int i = 0; i < gridTiles.length; i++) {
+            gridTiles[i].setActivated(i == selected);
+            gridTiles[i].setSelected(i == cursor);
+        }
+    }
+
+    private void hideBottom() {
+        if (gridHost != null && gridView != null) gridHost.removeView(gridView);
+        gridHost = null;
+        gridView = null;
+        gridTiles = null;
+        gridItems = null;
+        gridSelected = -1;
+        cursor = -1;
+    }
+
+    private View bottomGrid(Context context, String title, String resume, String[] items) {
+        float density = context.getResources().getDisplayMetrics().density;
+        boolean dynamic = Build.VERSION.SDK_INT >= 31;
+        int surface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_900, null)
+                              : 0xFF1C1B1F;
+        int onSurface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_100, null)
+                                : 0xFFE6E1E5;
+        int accent = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
+                             : 0xFFD0BCFF;
+        int pad = Math.round(24 * density);
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_VERTICAL);
+        column.setBackgroundColor(surface);
+        column.setPadding(pad, pad, pad, pad);
+        column.setClickable(true);  // the panel underneath takes no touches
+        android.widget.TextView heading = new android.widget.TextView(context);
+        heading.setText(title);
+        heading.setTextColor(onSurface);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        heading.setPadding(Math.round(6 * density), 0, 0, Math.round(12 * density));
+        column.addView(heading);
+        Button[] tiles = new Button[items.length];
+        column.addView(tileGrid(context, items, tiles, 16, which -> {
+            cursor = -1;
+            choose(gridSerial, which);
+        }));
+        Button resumeButton = new Button(context);
+        resumeButton.setText(resume);
+        resumeButton.setAllCaps(false);
+        resumeButton.setTextColor(accent);
+        resumeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        resumeButton.setStateListAnimator(null);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(20 * density);
+        mask.setColor(Color.WHITE);
+        resumeButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, mask));
+        resumeButton.setOnClickListener(v -> choose(gridSerial, -1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(48 * density));
+        lp.gravity = Gravity.END;
+        lp.topMargin = Math.round(8 * density);
+        column.addView(resumeButton, lp);
+        gridTiles = tiles;
+        return column;
+    }
+
+    // The controller on the bottom grid, while no page is open on top (the
+    // panel's window takes no keys): the D-pad moves an outline, A picks,
+    // B resumes. Called from GameActivity before the game sees the key.
+    boolean onKey(android.view.KeyEvent e) {
+        if (gridTiles == null || gridSelected >= 0) return false;
+        int key = e.getKeyCode();
+        boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
+        int move = 0;
+        switch (key) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: move = -1; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: move = 1; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP: move = -COLUMNS; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: move = COLUMNS; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_A:
+            case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
+            case android.view.KeyEvent.KEYCODE_ENTER:
+            case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (down && e.getRepeatCount() == 0 && cursor >= 0) {
+                    int pick = cursor;
+                    cursor = -1;
+                    choose(gridSerial, pick);
+                } else if (down && cursor < 0) {
+                    cursor = 0;
+                }
+                break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_B:
+            case android.view.KeyEvent.KEYCODE_BACK:
+            case android.view.KeyEvent.KEYCODE_ESCAPE:
+                if (down && e.getRepeatCount() == 0) choose(gridSerial, -1);
+                break;
+            default:
+                return false;
+        }
+        if (move != 0 && down) {
+            int n = gridTiles.length;
+            if (cursor < 0) cursor = 0;
+            else if (cursor + move >= 0 && cursor + move < n) cursor += move;
+        }
+        for (int i = 0; i < gridTiles.length; i++) gridTiles[i].setSelected(i == cursor);
+        return true;
+    }
+
+    // Pages as a grid of Material filled tonal buttons, four to a row, in the
+    // engine's order: large rounded tiles with a ripple, an outline under the
+    // controller (focused or selected), the accent colour for the page open
+    // on top (activated). `out` receives the tiles, if not null.
+    private static View tileGrid(Context context, String[] items, Button[] out, int textSp,
+                                 java.util.function.IntConsumer onPick) {
         float density = context.getResources().getDisplayMetrics().density;
         boolean dynamic = Build.VERSION.SDK_INT >= 31;
         int fill = dynamic ? context.getResources().getColor(android.R.color.system_accent2_700, null)
@@ -276,54 +448,52 @@ final class GameOverlay {
                            : 0xFFE8DEF8;
         int focus = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
                             : 0xFFD0BCFF;
+        int onFocus = dynamic ? context.getResources().getColor(android.R.color.system_accent1_800, null)
+                              : 0xFF381E72;
         float radius = 20 * density;
+        int stroke = Math.round(3 * density);
         int gap = Math.round(6 * density);
         GridLayout grid = new GridLayout(context);
-        grid.setColumnCount(4);
-        grid.setPadding(Math.round(18 * density), Math.round(8 * density),
-                        Math.round(18 * density), 0);
+        grid.setColumnCount(COLUMNS);
         for (int i = 0; i < items.length; i++) {
             final int index = i;
             Button tile = new Button(context);
             tile.setText(items[i]);
             tile.setAllCaps(false);
-            tile.setTextColor(text);
-            tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            tile.setTextColor(new ColorStateList(
+                    new int[][] { { android.R.attr.state_activated }, {} },
+                    new int[] { onFocus, text }));
+            tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
             tile.setGravity(Gravity.CENTER);
             tile.setStateListAnimator(null);
-            GradientDrawable plain = new GradientDrawable();
-            plain.setCornerRadius(radius);
-            plain.setColor(fill);
-            GradientDrawable focused = new GradientDrawable();
-            focused.setCornerRadius(radius);
-            focused.setColor(fill);
-            focused.setStroke(Math.round(3 * density), focus);
             StateListDrawable states = new StateListDrawable();
-            states.addState(new int[] { android.R.attr.state_focused }, focused);
-            states.addState(new int[0], plain);
-            GradientDrawable mask = new GradientDrawable();
-            mask.setCornerRadius(radius);
-            mask.setColor(Color.WHITE);
-            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), states, mask));
-            tile.setOnClickListener(v -> {
-                AlertDialog shown = dialog;
-                answer(serial, index);
-                if (shown != null) shown.dismiss();
-            });
+            states.addState(new int[] { android.R.attr.state_activated, android.R.attr.state_selected },
+                    rounded(radius, focus, stroke, text));
+            states.addState(new int[] { android.R.attr.state_activated }, rounded(radius, focus, 0, 0));
+            states.addState(new int[] { android.R.attr.state_focused }, rounded(radius, fill, stroke, focus));
+            states.addState(new int[] { android.R.attr.state_selected }, rounded(radius, fill, stroke, focus));
+            states.addState(new int[0], rounded(radius, fill, 0, 0));
+            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), states,
+                    rounded(radius, Color.WHITE, 0, 0)));
+            tile.setOnClickListener(v -> onPick.accept(index));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
                     GridLayout.spec(GridLayout.UNDEFINED),
                     GridLayout.spec(GridLayout.UNDEFINED, 1f));
             lp.width = 0;
-            lp.height = Math.round(84 * density);
+            lp.height = Math.round(TILE_DP * density);
             lp.setMargins(gap, gap, gap, gap);
             grid.addView(tile, lp);
-            if (i == 0) tile.post(tile::requestFocus);
+            if (out != null) out[i] = tile;
+            else if (i == 0) tile.post(tile::requestFocus);
         }
         return grid;
     }
 
-    private void answer(int serial, int choice) {
-        dialog = null;
-        try { nativeDialogChoice(serial, choice); } catch (Throwable notYet) { }
+    private static GradientDrawable rounded(float radius, int color, int stroke, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(radius);
+        g.setColor(color);
+        if (stroke > 0) g.setStroke(stroke, strokeColor);
+        return g;
     }
 }

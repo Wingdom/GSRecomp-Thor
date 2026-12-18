@@ -2357,9 +2357,12 @@ void draw_phone_menu(ConfigUiState* st) {
         return false;
     };
 
-    // Android (GameOverlay.java): the home grid is an Android dialog and the
-    // controller question an Android dialog; the pages stay as they are.
-    if (android_dialogs_active() && (st->controller_prompt || g_phone_page < 0)) {
+    // Android (GameOverlay.java): the grid is Android's. On the Thor it sits on
+    // the bottom screen while the menu is open, beside the page on top, and a
+    // tile switches pages (settings save as they change); without the panel
+    // it is a dialog on the home only. The controller question is a dialog;
+    // the pages stay the engine's.
+    if (android_dialogs_active()) {
         int choice = kAndroidNoChoice;
         if (st->controller_prompt) {
             const char* items[] = {ui_text("Keep them"), ui_text("Hide on-screen buttons")};
@@ -2378,17 +2381,23 @@ void draw_phone_menu(ConfigUiState* st) {
         } else if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open) {
             // The list's message is its Resume button.
             const char* names[12];
-            for (int i = 0; i < count; ++i) names[i] = ui_text(tiles[i].name);
+            int open = -1;
+            for (int i = 0; i < count; ++i) {
+                names[i] = ui_text(tiles[i].name);
+                if (g_phone_page >= 0 && tiles[i].id == g_phone_page) open = i;
+            }
             android_dialog_want(kAndroidDialogList, ui_text("Settings"), ui_text("Resume"),
-                                names, count);
+                                names, count, open);
             choice = android_dialog_take(kAndroidDialogList);
             if (choice >= 0 && choice < count) choice = pick_tile(choice) ? -1 : kAndroidNoChoice;
         }
         if (choice == -1) {
             g_phone_page = -1;
             config_ui_set_visible(false);
+            return;
         }
-        return;
+        if (st->controller_prompt || g_phone_page < 0) return;
+        // A page is open: draw it as before.
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
