@@ -336,7 +336,8 @@ All on the desktop build. Savestates in `work/states/`:
 | `tla.state6` | world map (L) |
 | `tla.state7` | overworld map (R / Select) |
 | `tla.titlemenu` | the title menu, cursor on Continue (scripted: START at 2400, saved at 2640) |
-| `tla.battlelobby` … `tla.artifacts` | ten scripted TLA states: Battle Mode lobby, 3 enemies, boss, 4-member battle, Piers / all eight joined, Djinn screen with 8, inn, Sanctum, Artifacts |
+| `tla.battlelobby` … `tla.repair` | eleven scripted TLA states: Battle Mode lobby, 3 enemies, boss, 4-member battle, Piers / all eight joined, Djinn screen with 8, inn, Sanctum, Artifacts, Repair |
+| `tbs.party4`, `tbs.party4-battle`, `tbs.repair` | Mia joined (field, battle vs 3 Vermin); Repair with a broken Travel Vest |
 | `tbs.battlelobby` | Battle Mode lobby (6400), trip file 9 party: Isaac Garet Ivan Lv 5. Title START 5000, Right×3 to Battle, A, A |
 | `tbs.threeenemy` | Custom Battle, 3 Vermin, Isaac's commands (13400). Unblocks: battle pointer / touch / ranges on 3+ enemies |
 | `tbs.boss` | Custom Battle, Bosses page: Mystery Man alone, commands (12400). Unblocks: battle pointer, boss or tall enemy |
@@ -348,8 +349,8 @@ All on the desktop build. Savestates in `work/states/`:
 | `tbs.flint-exit` | Djinn tutorial, before it: Isaac + Garet at Vale's world-map exit (7950); Down ~60 frames fires Flint's event ("Oh!"). Unblocks: Djinn tutorial |
 | `tbs.flint-lesson` | Djinn tutorial, Flint's "Now, I'll briefly teach you how to use Djinn." (10300); A every ~126 frames runs the lesson's Djinn screens |
 
-Every state, its frame, what it unblocks, what was poked to get it, and the scripts and
-RAM addresses that make more: `thor/notes/2026-12-17-savestates.md`. Each scripted
+Every state (its frame, party, what it unblocks, what was poked to get it), what each
+battery save file holds, and the scripts and RAM addresses that make more: `thor/notes/2026-12-17-savestates.md`. Each scripted
 state reloads to the byte (or pixel) of a direct run.
 
 ```

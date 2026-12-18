@@ -27,9 +27,9 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box · states: `tbs.boss`, `tla.boss`
 - [ ] **Inn and Sanctum unmeasured** — they may share the shop's RAM flag and move below too (`thor/notes/2026-12-08-shop-bottom.md` §5) · states: `tbs.inn`, `tbs.sanctum`, `tla.inn`, `tla.sanctum`
 - [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7) · state: `tla.djinn8`
-- [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located · Artifacts: `tbs.artifacts`, `tla.artifacts` (Repair still needs a broken item)
+- [ ] **Shop Artifacts and Repair party picks** — sites known in TLA (`thor/notes/2026-12-09-more-lists-touch.md` §4), not reachable without stock or a broken item; TBS not located · states: Artifacts `tbs.artifacts`, `tla.artifacts`; Repair `tbs.repair`, `tla.repair`
 - [ ] **TBS Djinn Give with three or more members** — may ask for the receiver, a screen not yet touched; the Djinn drag is off for TBS parties of 3+ until measured (`thor/notes/2026-12-09-djinn-touch.md` §7, `2026-12-10-drag.md` §5) · state: `tbs.djinn3`
-- [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked · state: `tla.party4-battle`
-- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6) · state: `tla.party4-battle`
+- [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked · states: `tla.party4-battle`, `tbs.party4-battle`
+- [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6) · states: `tla.party4-battle`, `tbs.party4-battle`
 - [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle entry, event and boss battles** — only random encounters measured (0 px leak, both games; `thor/notes/2026-12-10-battle-touch-more.md` §3)
