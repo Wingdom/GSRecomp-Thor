@@ -27,6 +27,7 @@
 #include "gba_bus.h"
 #include "rom_version.h"
 #include "tbs_flat_map.h"
+#include "../../shared_game/flag_bank.h"
 #include "../../shared_game/map_panel.h"
 #include "../../shared_game/party_status.h"
 #include "../../shared_game/panel_chrome.h"
@@ -211,15 +212,26 @@ inline const gsr::pregame::NewGame kPregameNewGame{&tbs_new_game_view, &tbs_new_
 // is the same for the START menu (Save, Quality of Life, settings). Both 0 on
 // the field and in a shop; the pointer is null in battle
 // (thor/notes/2026-12-08-main-menu-bottom.md). German moves the slot.
+// A full-screen menu screen an event opens (the Djinn tutorial's Djinn
+// screens, Flint) raises neither byte, but it still sets the menu workspace
+// [0x03001F2C] and story flags 0x152 and 0x166, as every full-screen screen
+// does (Item, Djinn; town and world map) and no shop, inn, Sanctum, main menu
+// or map screen does (thor/notes/2026-12-18-djinn-tutorial.md).
 inline bool tbs_pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
     if (bus == nullptr || map < tbs_flat_map::kFirstPlayableMap) return false;
-    static const std::uint32_t slot = gs::ram(0x03001EBCu);
+    static const std::uint32_t slot = gs::ram(0x03001EBCu), work = gs::ram(0x03001F2Cu);
     if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
-    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
-    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if ((work >> 24) != 3u || (work & 0x7FFFu) > 0x8000u - 4u) return false;
+    const auto word = [bus](std::uint32_t at) {
+        const std::uint8_t* p = bus->iwram_ptr() + (at & 0x7FFFu);
+        return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+    };
+    const std::uint32_t ctx = word(slot);
     if (ctx < 0x02000000u || ctx + 0x177u > 0x02040000u) return false;
     const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
-    return f[0x172u] == 1u || f[0x176u] == 1u;
+    if (f[0x172u] == 1u || f[0x176u] == 1u) return true;
+    return word(work) != 0u && gsr::read_flag(bus->ewram_ptr(), 0x152u) &&
+           gsr::read_flag(bus->ewram_ptr(), 0x166u);
 }
 // Battle: the heap slot [0x03001F00] (battle_speed.h kBattleHeapSlot),
 // non-zero only during battles and their blank fade frames.
