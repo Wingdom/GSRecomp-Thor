@@ -133,3 +133,42 @@ Tap vs the same presses by pad (memory at tap + 110), vs no tap:
 
 Single-target Djinn (Flint, Ground) are single enemy picks, as §1.
 Regression 485/485 identical. The parties' Djinn are poked; nothing odd seen.
+
+## 7. Battle entry: boss and random, card path
+
+From the lobby with the boss recipes' traces (TBS `tbs.battlelobby` +
+`recipes/tbs.boss.trace`, battle 10286; TLA `tla.battlelobby` +
+`recipes/tla/boss.trace`, battle 7325, shots from a scratch state at
+7300) and the random encounters (`tbs.battleentry` 3290, `tla.battleentry`
+18045). Top = panel up, `HIDE=""`; TBS framedump, TLA window shots.
+
+Interface leak: 0 px. The game draws no interface until ~22 frames in
+(TBS 10309, TLA ~7349); from then the top equals the game with BG0 and
+priority-0 sprites hidden, 0 px, up to 4.7k px of interface below.
+
+**Two bugs found and fixed**, both top-screen, card path only (the 12-10
+measurement used `HIDE=off`, which keeps the card down):
+
+1. *Field flash at every entry.* The masks go up at a present; the next
+   frame is the first the card yields, and the console, off until the
+   VBlank hook turns it on, never drew it, so a stale console picture was
+   shown: the field before the battle (TBS window shot present 32 mean 140
+   vs game 1; TLA 18047–18049 mean 98–111 vs 2–4). Now `at_capture` keeps
+   the card's previous capture for that frame, as for the field menu
+   (`card_first`): TBS 1 / 2 / 3 / 4, TLA 2 / 3 / 4.
+2. *Boss wipe moved below.* Battle Mode's boss entry opens with black
+   letterbox bars on BG1 at priority 0 (0x0C04, every row; the 12-08 note's
+   open item), which the battle rule hid on top and drew below: the arena
+   showed whole from the first frame. The engine now hides priority-0 rows
+   only from row 136 (`kPanelHideBgPrio0FirstRow`, the icon band): TBS
+   10289–10399 top = game minus BG0 + p0, 0 px (was 27–31k px a frame
+   until 10349).
+
+Left: 100–720 px on 2–4 near-black frames at the start (card vs console
+rounding, game mean 1–5). Random entries the same, 0 px after them.
+
+Regression: 484/485; the one is `tbs.state5` (loaded mid-battle) at 8642,
+where both binaries show the interface (masks a frame late after a load):
+before a console frame, now the card's previous one.
+
+Story event battles: not reachable from the states (need play).

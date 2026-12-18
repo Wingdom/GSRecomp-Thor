@@ -717,6 +717,10 @@ extern "C" unsigned g_panel_hide_obj_prio;
 // command icons on the rows it sets to priority 0 and the arena or a spell
 // effect on rows at priority 1-3 (thor/notes/2026-12-08-battle-bottom.md).
 extern "C" unsigned g_panel_hide_bg_prio0;
+// ... and only from this row down: the battle's icon band (rows 136-159).
+// Above it a priority-0 BG1 is the boss entry's letterbox wipe, not
+// interface (thor/notes/2026-12-18-battle-states.md §7).
+inline constexpr unsigned kPanelHideBgPrio0FirstRow = 136;
 // Sprites the panel keeps on the top screen although their priority is
 // hidden: up to kPanelKeepObjMax entries, each (OAM index << 16) | tile
 // number, matched against the frame being drawn (so an index that now holds

@@ -843,9 +843,12 @@ bool hide_bg_layer(uint32_t layer) {
 // BGnCNT is read, after hide_bg_layer(). In the bottom panel's mirror a
 // layer is drawn where it is in `show_bg`, or in `show_bg_prio0` on a
 // priority-0 row.
-static inline bool hide_bg_row(uint32_t layer, uint16_t bgcnt) {
+// Only from kPanelHideBgPrio0FirstRow down: battle's interface on BG1 is
+// the icon band; a priority-0 BG1 above it is the boss entry's wipe, which
+// stays on the top screen (thor/notes/2026-12-18-battle-states.md §7).
+static inline bool hide_bg_row(uint32_t layer, uint16_t bgcnt, int y) {
     const unsigned bit = 1u << (layer & 3u);
-    const bool prio0 = (bgcnt & 3u) == 0u;
+    const bool prio0 = (bgcnt & 3u) == 0u && y >= int(kPanelHideBgPrio0FirstRow);
     if (t_hide_override)
         return (t_override_bg & bit) != 0u && !(prio0 && (t_override_show_bg_prio0 & bit) != 0u);
     return prio0 && (g_panel_hide_bg_prio0 & bit) != 0u;
@@ -1029,7 +1032,7 @@ void render_scanline_internal(uint8_t* rgb,
 
         uint16_t bgcnt = static_cast<uint16_t>(
             io[cnt_off] | (io[cnt_off + 1] << 8));
-        if (hide_bg_row(layer, bgcnt)) return;
+        if (hide_bg_row(layer, bgcnt, int(y))) return;
         uint32_t char_base = ((bgcnt >> 2) & 0x3u) * 0x4000u;
         uint32_t screen_base = ((bgcnt >> 8) & 0x1Fu) * 0x800u;
         bool color256 = (bgcnt & 0x0080u) != 0;
@@ -1108,7 +1111,7 @@ void render_scanline_internal(uint8_t* rgb,
 
         uint16_t bgcnt = static_cast<uint16_t>(io[cnt_off] |
                                                (io[cnt_off + 1] << 8));
-        if (hide_bg_row(layer, bgcnt)) return;
+        if (hide_bg_row(layer, bgcnt, int(y))) return;
         uint32_t char_base   = ((bgcnt >> 2) & 0x3u) * 0x4000u;
         uint32_t screen_base = ((bgcnt >> 8) & 0x1Fu) * 0x800u;
         bool wrap            = (bgcnt & 0x2000u) != 0;
@@ -1802,7 +1805,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
         if ((dispcnt & (0x0100u << layer)) == 0) return;
         if (hide_bg_layer(layer)) return;
         uint16_t bgcnt = static_cast<uint16_t>(io[cnt_off] | (io[cnt_off + 1] << 8));
-        if (hide_bg_row(layer, bgcnt)) return;
+        if (hide_bg_row(layer, bgcnt, logical_y)) return;
         uint32_t char_base = ((bgcnt >> 2) & 0x3u) * 0x4000u;
         uint32_t screen_base = ((bgcnt >> 8) & 0x1Fu) * 0x800u;
         bool color256 = (bgcnt & 0x0080u) != 0;
@@ -2018,7 +2021,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
         if ((dispcnt & (0x0100u << layer)) == 0) return;
         if (hide_bg_layer(layer)) return;
         uint16_t bgcnt = static_cast<uint16_t>(io[cnt_off] | (io[cnt_off + 1] << 8));
-        if (hide_bg_row(layer, bgcnt)) return;
+        if (hide_bg_row(layer, bgcnt, logical_y)) return;
         uint32_t char_base   = ((bgcnt >> 2) & 0x3u) * 0x4000u;
         uint32_t screen_base = ((bgcnt >> 8) & 0x1Fu) * 0x800u;
         bool wrap            = (bgcnt & 0x2000u) != 0;

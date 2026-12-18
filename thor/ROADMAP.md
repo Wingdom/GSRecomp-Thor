@@ -625,6 +625,10 @@ panels cannot.
 - [x] **Battle touch, range / Djinn / summons on 3 enemies** (2026-12-18).
       Name tap = buttons; a whole-side pick (range 0xFF) takes any name or
       column as A. `notes/2026-12-18-battle-states.md` §6.
+- [x] **Battle entry, boss and random, card path** (2026-12-18). 0 px
+      leak; the field no longer flashes on top as a battle starts, and the
+      boss entry's wipe stays on top. Event battles still need play.
+      `notes/2026-12-18-battle-states.md` §7.
 - [x] **Swipe a list's pages** (2026-12-17, trip bug). On a list of more
       than one page (the menus' Item / Psynergy lists, battle's pickers) a
       sideways swipe of 160+ panel px turns the page: right to left = Right,
