@@ -19,7 +19,6 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure. Catalogue of states that exist: `thor/notes/2026-12-17-savestates.md`.
-- [ ] **TBS Djinn tutorial (Flint, World Map ~1:37): top screen "looks horrible"** (owner, trip) — no save there; save a state at the tutorial (`thor/notes/2026-12-17-trip-bugs.md` §3) · states: `tbs.flint-exit`, `tbs.flint-lesson` (warped from file 7)
 - [ ] **Tap-to-use: key items used at an event, Antidote-like items, cutscenes** — event items are by buttons only (the game's room search is not computed); the flags-0x80 rule and cutscene gating are read from code, unmeasured (`thor/notes/2026-12-10-tap-to-use.md` §5)
 - [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked · state: `tla.party8` (Isaac's four in reserve)
 - [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked · states: `tbs.threeenemy`, `tla.threeenemy`

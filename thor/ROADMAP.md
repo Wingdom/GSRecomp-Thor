@@ -368,6 +368,13 @@ buys Reloaded and the nine other revisions for free.
       card path 0 px (tbs.state3, file 9, tla.state1); Thor 0 of 3 opens in
       Sol Sanctum and on the World Map. TBS's "13 px" first-frame leak was
       water, not window. `2026-12-17-menu-open.md`.
+- [x] **Djinn tutorial: field on top** (2026-12-18, trip bug). Flint's
+      lesson opens Djinn screens from the event, menu bytes 0, so they read
+      as a shop and the top showed the field's tiles overwritten. Full-screen
+      screens set story flags 0x152 and 0x166 (no shop, inn or Sanctum does);
+      with the workspace set they count as field menus. A screen that
+      arrives with the field's sprites gone holds a two-frame-old copy of
+      the field. `notes/2026-12-18-djinn-tutorial.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 

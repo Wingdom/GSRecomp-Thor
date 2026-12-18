@@ -221,6 +221,58 @@ bool hold_backgrounds_commit() {
     return true;
 }
 
+// The field two frames deep, for a full-screen screen that opens with no
+// lead-in (The Broken Seal's Djinn tutorial): see gba_ppu.h.
+namespace {
+struct FieldCopy {
+    bool valid = false;
+    std::array<uint8_t, 96 * 1024> vram{};
+    std::array<uint8_t, 0x400> oam{};
+    std::array<uint8_t, 0x400> pal{};
+    unsigned bg_mode = 0;
+    std::array<uint8_t, 8> bgcnt{};
+};
+struct FieldCopies {
+    FieldCopy slot[2];
+    unsigned newest = 0;
+};
+FieldCopies& field_copies() {
+    static FieldCopies c;
+    return c;
+}
+}  // namespace
+
+void field_copy_push(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal, const uint8_t* io) {
+    FieldCopies& c = field_copies();
+    c.newest ^= 1u;
+    FieldCopy& f = c.slot[c.newest];
+    f.valid = vram != nullptr && oam != nullptr && pal != nullptr && io != nullptr;
+    if (!f.valid) return;
+    std::memcpy(f.vram.data(), vram, f.vram.size());
+    std::memcpy(f.oam.data(), oam, f.oam.size());
+    std::memcpy(f.pal.data(), pal, f.pal.size());
+    f.bg_mode = io[0] & 7u;
+    std::memcpy(f.bgcnt.data(), io + 8, f.bgcnt.size());
+}
+
+void field_copy_clear() {
+    FieldCopies& c = field_copies();
+    c.slot[0].valid = c.slot[1].valid = false;
+}
+
+bool field_copy_hold_older() {
+    FieldCopies& c = field_copies();
+    const FieldCopy& f = c.slot[c.newest ^ 1u];
+    if (!f.valid || !c.slot[c.newest].valid) return false;
+    HeldObjects& h = held_objects();
+    h.vram = f.vram;
+    h.oam = f.oam;
+    h.pal = f.pal;
+    h.bg_mode = f.bg_mode;
+    h.bgcnt = f.bgcnt;
+    return true;
+}
+
 // Every layer's sources while the backgrounds are held (always with the
 // sprites, so the whole copy is consistent); not for the bottom mirror.
 static inline void held_background_sources(const uint8_t** vram, const uint8_t** pal,

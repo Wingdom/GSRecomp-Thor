@@ -137,3 +137,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-17 · Trip bug: closing a field menu no longer shows the party window on top for 2 frames (card path); menu kept 2 frames past its flag, both games; `2026-12-17-trip-bugs.md`.
 - 2026-12-17 · Trip bug: R map top whole on the Thor (3 of 3): keeps from R's close-in refused, desktop card path keeps like the device; `2026-12-17-trip-bugs.md` §4.
 - 2026-12-17 · Trip bug: field menu opens with no window on top, Thor 0/3 Sol Sanctum + World Map: menu opens at VBlank; TBS "13 px" was water; `2026-12-17-menu-open.md`.
+- 2026-12-18 · Trip bug: TBS Djinn tutorial top no longer garbage: event-opened full-screen screens (flags 0x152/0x166) are field menus, field held from a two-frame copy; `2026-12-18-djinn-tutorial.md`.

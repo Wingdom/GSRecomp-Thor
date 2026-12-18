@@ -397,6 +397,10 @@ struct State {
     // with nothing staged).
     bool bg_held = false, bg_frozen = false;
     int staged_sprites = -1;
+    // The field's last two frames (gba_ppu.h field_copy_push), kept while the
+    // field or a shop is up, for a full-screen screen an event opens with no
+    // main menu before it: their field sprite counts, -1 with no copy.
+    int field_copy_sprites = -1, field_copy_older = -1;
     // New Game's questions: shown below this frame (next), and left out of
     // the top screen on the frame being presented (applied).
     bool next_flow = false, flow_applied = false, flow_said = false;
@@ -2395,6 +2399,18 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.hash = fnv(st.mirror.data(), st.mirror.size(), 2166136261u) ^ 0x5F1F0u;
         return &v;
     }
+    // The field two frames deep, for a full-screen screen an event opens
+    // (the held sprites below say how it is used).
+    if ((st.screen == Screen::None || st.screen == Screen::Shop) && map != 0u &&
+        st.field_menu_enabled && gsr::map_panel::panel_up() && !ppu->view_expanded() &&
+        int(ppu->render_width()) == kW && int(ppu->render_height()) == kH) {
+        ppu->push_latched_field_copy();
+        st.field_copy_older = st.field_copy_sprites;
+        st.field_copy_sprites = field_sprites(oam);
+    } else if (st.screen != Screen::FieldMenu && st.field_copy_sprites >= 0) {
+        gba::field_copy_clear();
+        st.field_copy_sprites = st.field_copy_older = -1;
+    }
     if (show_bg == 0u && show_obj == 0u && show_bg_prio == 0u) return nullptr;
 
     // The mirror: only what is (or is about to be) hidden on the top screen,
@@ -2497,7 +2513,25 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // tiles become menu graphics -- and the field stays on the top screen,
     // so the top keeps the sprites of the frame the menu was first seen on
     // (the field is frozen under every menu, so nothing there would move).
-    if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u) {
+    // A full-screen screen an event opens (The Broken Seal's Djinn tutorial,
+    // thor/notes/2026-12-18-djinn-tutorial.md) has no main menu before it to
+    // trail behind: its first recognised frame already has the field's sprites
+    // gone and its tiles overwritten. So while the field or a shop is up its
+    // last two frames are kept (gba_ppu.h field_copy_push), and a menu that
+    // arrives with the field's sprites already fewer than the older copy's
+    // holds that copy, frozen: two frames older than the drop, as below. A
+    // menu that arrives without the drop (the main menu) takes the path
+    // below, as before.
+    if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u && !gba::g_panel_hold_objects &&
+        st.field_copy_older > 0 && field_sprites(oam) < st.field_copy_older &&
+        gba::field_copy_hold_older()) {
+        if (gbarecomp::env_flag("GSR_PREGAME_TRACE"))
+            std::fprintf(stderr, "[pregame] frame=%llu held the field copy (sudden menu)\n",
+                         static_cast<unsigned long long>(ppu->frame_count()));
+        st.next_hold = true;
+        st.bg_held = st.bg_frozen = true;
+        st.next_hold_bg = true;
+    } else if (st.screen == Screen::FieldMenu && (want_bg | want_obj) != 0u) {
         st.next_hold = gba::g_panel_hold_objects || ppu->hold_latched_objects();
         // Held backgrounds (gba_ppu.h g_panel_hold_bg). The same menus can
         // write their graphics over tiles a field layer shows. Measured in
@@ -2517,6 +2551,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             st.staged_sprites = sprites;
         }
         st.next_hold_bg = st.next_hold && st.bg_held;
+    }
+    if (st.screen == Screen::FieldMenu && st.field_copy_sprites >= 0) {
+        gba::field_copy_clear();
+        st.field_copy_sprites = st.field_copy_older = -1;
     }
 
     // Layout.

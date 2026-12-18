@@ -26,6 +26,7 @@ namespace gba {
 // Held sprites and backgrounds; see g_panel_hold_objects below.
 void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal);
 void hold_backgrounds_stage(const uint8_t* vram, const uint8_t* pal, const uint8_t* io);
+void field_copy_push(const uint8_t* vram, const uint8_t* oam, const uint8_t* pal, const uint8_t* io);
 
 // Payload-free accounting for the expanded-margin compositor. These enums are
 // a deliberately small ABI contract. A game-side observer can aggregate the
@@ -367,6 +368,12 @@ public:
         return true;
     }
     const uint8_t* latched_native_vram() const { return latched_native_vram_.data(); }
+    // Add the latched frame to the field copies (field_copy_push).
+    void push_latched_field_copy() const {
+        field_copy_push(has_latched_native_state_ ? latched_native_vram_.data() : nullptr,
+                        latched_native_oam_.data(), latched_native_pal_.data(),
+                        latched_native_line_io());
+    }
     // Stage the latched frame's backgrounds (g_panel_hold_bg).
     void stage_latched_backgrounds() const {
         hold_backgrounds_stage(has_latched_native_state_ ? latched_native_vram_.data() : nullptr,
@@ -748,6 +755,14 @@ void hold_objects_capture(const uint8_t* vram, const uint8_t* oam, const uint8_t
 // doing both, and what it holds is two frames older than the loss.
 extern "C" bool g_panel_hold_bg;
 bool hold_backgrounds_commit();   // false with nothing staged; empties the stage
+// The field, two frames deep (sprites, backgrounds, palette, registers),
+// kept while it is up, for a full-screen screen an event opens with no
+// menu before it to trail behind (The Broken Seal's Djinn tutorial): its
+// first frame already has the field's tiles overwritten. field_copy_push adds a
+// frame (GbaPpu::push_latched_field_copy); field_copy_hold_older puts the
+// older of the two into the held copy (false unless both are there).
+void field_copy_clear();
+bool field_copy_hold_older();
 
 inline bool hide_suppression_requested() {
     return g_hide_bg0 || g_hide_bg1 || g_hide_bg2 || g_hide_bg3 ||
