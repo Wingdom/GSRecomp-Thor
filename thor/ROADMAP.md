@@ -392,6 +392,10 @@ buys Reloaded and the nine other revisions for free.
       slot that stays 2, so Give was dropped; options now count the party.
       Taps and the drag (now on for 3+) equal buttons.
       `notes/2026-12-18-tbs-djinn-three.md`.
+- [x] **Djinn screen with more than four members** (2026-12-18, TLA).
+      Scrolled to Isaac–Mia, taps on Djinn and heads and a drag between
+      columns equal buttons; columns count from the hand, so no change.
+      `notes/2026-12-18-djinn-eight.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 

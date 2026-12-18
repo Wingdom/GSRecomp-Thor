@@ -24,7 +24,6 @@ Open when play reaches the scene: save a state there (`work/states/`, README §5
 - [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle pointer, range on 3+ enemies, and TBS ranges** — side pointers kept on top since 12-10 (TLA, 2 enemies, `thor/notes/2026-12-10-range-pointers.md`); 3+ targets and TBS untested · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box · states: `tbs.boss`, `tla.boss`
-- [ ] **Djinn screen with more than four members (TLA late game)** — taps count columns from the hand, so a scrolled screen should work; untested (`thor/notes/2026-12-09-djinn-touch.md` §7) · state: `tla.djinn8`
 - [ ] **Battle pointer, 4-member party** — front-row ally pointers over an HP box stay on top now; the copy below is unchecked · states: `tla.party4-battle`, `tbs.party4-battle`
 - [ ] **Battle touch, 4-member party** — ally columns assume entry i = HP box column i with 4 members (`thor/notes/2026-12-09-battle-touch.md` §6) · states: `tla.party4-battle`, `tbs.party4-battle`
 - [ ] **Battle touch, range Psynergy / Djinn / summons on 3+ enemies** — the name tap confirms the centre the game picked; untested on desktop · states: `tbs.threeenemy`, `tla.threeenemy`
