@@ -47,7 +47,7 @@ Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `m
 - Launch: `adb shell am start --display 0 -n io.github.shmargus.gsrecomp/.LauncherActivity` (without `--display 0` it can land on the bottom panel).
 - Screencap by PHYSICAL id: top `-d 4630946441858561667`, bottom `-d 4630946482288158084` (not 0/1). Log tag `GSR_THOR_PANEL`.
 - Taps on the game's on-screen buttons need `input swipe X Y X Y 220`; a plain `input tap` can fall between polls.
-- Buttons: `input keyboard keyevent --longpress <code>` (66 START = Enter, 52 A, 54 B; 108 does not reach the game); a short keyevent can fall between polls.
+- Buttons: `input keyboard keyevent --longpress <code>` (66 START = Enter, 52 A, 54 B, 50 R; 103 and 108 do not reach the game); a short keyevent can fall between polls.
 - D-pad one step: `input keyboard keycombination -t 100 59 <19|20|21|22>` (Shift held with the arrow); `--longpress` on an arrow moves twice.
 - It is the owner's daily driver. Do not change system settings. Restore any switch you flip; delete any dumps you leave on it.
 - The Thor may be unplugged. Do not block on it: finish the desktop side and list what still needs the device.
@@ -144,3 +144,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · TLA Djinn screen with 8 members, scrolled: taps and drag land on the right Djinni, = buttons (0 B), no change; `2026-12-18-djinn-eight.md`.
 - 2026-12-18 · Second party (TLA 8 members): panel shows the front four as the game's menus do; Piers's items, stats, Psynergy match; no change; `2026-12-18-second-party.md`.
 - 2026-12-18 · Thor check: Flint lesson field whole on top, inn tap = buttons; a list note from a later frame (state load / rewind) is stale now; `2026-12-18-thor-check.md`.
+- 2026-12-18 · Trip fixes checked on TLA: event-screen flags 0x152/0x166 ported; menu open/close, R map, band, swipe, Djinn ×4 = TBS (Thor 0/3, 3/3); `2026-12-18-tla-port.md`.

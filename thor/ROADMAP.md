@@ -400,6 +400,12 @@ buys Reloaded and the nine other revisions for free.
       game's field menus offer the front four, as the panel shows; Piers's
       items, equipment stats and Psynergy match the game's menus.
       `notes/2026-12-18-second-party.md`.
+- [x] **Trip fixes on The Lost Age** (2026-12-18). The 12-17/12-18 fixes
+      were found on TBS. TLA's full-screen screens set the same flags
+      0x152/0x166, so its menu test takes TBS's event-screen rule (no TLA
+      event state yet). Menu open/close, R map keep, band tap, swipe and the
+      Djinn choice with four members measured on TLA: same as TBS; Thor 0 of
+      3 menu flashes, 3 of 3 R maps whole. `notes/2026-12-18-tla-port.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
