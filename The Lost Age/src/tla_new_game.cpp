@@ -1042,6 +1042,10 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                  gsr::menu_lists::kShopHeads, 0x504},                          // Buy: who carries it?
                 {TLA_ROM(0x08109F46u), Slot{10, 0}, Slot{-1, 0x08}, 0,
                  gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Sanctum: who? (every service; helper call at 0x0810AE5C,
+                // workspace r7).
+                {TLA_ROM(0x0810AE68u), Slot{-1, 0x0C}, Slot{7, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x504},
                 // Target picks, through the cursor helper 0x08104C00.
                 {TLA_ROM(0x080FAAD8u), Slot{-1, 0x0C}, Slot{9, 0}, 0, kHeads},       // Give: to whom?
                 {TLA_ROM(0x080FD454u), Slot{-1, 0x00}, Slot{8, 0}, 0, kHeads},       // Psynergy: on whom?
