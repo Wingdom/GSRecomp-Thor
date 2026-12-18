@@ -140,3 +140,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · Trip bug: TBS Djinn tutorial top no longer garbage: event-opened full-screen screens (flags 0x152/0x166) are field menus, field held from a two-frame copy; `2026-12-18-djinn-tutorial.md`.
 - 2026-12-18 · Inn and Sanctum: already shop (0 px leak), now by touch: Yes/No (one double-size highlight wins), Sanctum party pick sites, both games, tap = buttons; `2026-12-18-inn-sanctum.md`.
 - 2026-12-18 · Shop Artifacts and Repair by touch, both games: picks share Buy/Sell's sites (already tap = buttons), TBS Repair item grid wired; `2026-12-18-artifacts-repair.md`.
+- 2026-12-18 · TBS Djinn with 3 members: no receiver screen (one option per member: Standby/Trade/Give); options counted from the party, Give tappable, drag on for 3+, = buttons; `2026-12-18-tbs-djinn-three.md`.

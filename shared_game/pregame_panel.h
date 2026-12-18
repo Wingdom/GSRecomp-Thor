@@ -329,9 +329,9 @@ inline const char* djinn_phase_name(DjinnPhase p) {
     return p == DjinnPhase::Pick ? "pick" : p == DjinnPhase::Choose ? "choice"
          : p == DjinnPhase::Confirm ? "is this OK" : p == DjinnPhase::Back ? "backing out" : "idle";
 }
-// The Broken Seal's choice after A: an option per member, Set on the
-// Djinni's own and Give on the other's (measured with two members; with
-// more, Give may ask for the receiver, a screen not measured: no drag).
+// The Broken Seal's choice after A: an option per member, Set/Standby on
+// the Djinni's own, Trade or Give on another's; no receiver asked (measured
+// with two members and with three). The drag needs two.
 inline constexpr int kTbsDjinnMembers = 2;
 // The Djinn walk backs out at most this many B (choice and question each
 // take one).
@@ -1565,8 +1565,8 @@ inline void djinn_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu) 
                      st.dj_to_row > v.choice_row ? "Down" : "Up");
             else next(DjinnPhase::Confirm);
         } else if (fresh && v.choice) {
-            // The Broken Seal: one option per member, Set on its own and
-            // Give on the other's (measured with two).
+            // The Broken Seal: one option per member, Set/Standby on its
+            // own, Trade or Give on another's (measured with two and three).
             const int option = v.cursor / 16;
             if (st.dj_to_col >= v.cols) abandon = "no such option";
             else if (option != st.dj_to_col)
@@ -1961,10 +1961,8 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         // A drag on the Djinn screen (panel_drag.h): a Djinni dropped on
         // another member's column. While it is under way the Djinni's name
         // follows the finger and the column it would go to is outlined.
-        // The Broken Seal: two members only (its Give with more is not
-        // measured).
         if (djinn && settled && hand && !list_view.choice && st.screen == Screen::FieldMenu &&
-            (list_view.choice_grid || list_view.cols == kTbsDjinnMembers)) {
+            (list_view.choice_grid || list_view.cols >= kTbsDjinnMembers)) {
             namespace pt = gsr::panel_touch;
             const auto cell_at = [&](int px, int py, ml::DjinnCell* c) {
                 int cx = -1, cy = -1;

@@ -386,6 +386,12 @@ buys Reloaded and the nine other revisions for free.
       tappable already (0 B, both games); TBS Repair's item grid had its own
       call (0x080B22CC, Sell's layout) and is wired now.
       `notes/2026-12-18-artifacts-repair.md`.
+- [x] **TBS Djinn with three members** (2026-12-18). A on a Djinni offers
+      one option per member (Standby, Trade, Give); the column is the
+      receiver, no extra screen. The panel had read the option count from a
+      slot that stays 2, so Give was dropped; options now count the party.
+      Taps and the drag (now on for 3+) equal buttons.
+      `notes/2026-12-18-tbs-djinn-three.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
