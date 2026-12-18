@@ -1,5 +1,6 @@
 package io.github.shmargus.gsrecomp;
 
+import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -7,6 +8,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import org.libsdl.app.SDLActivity;
 
 // Game window. Runs in its own process (see GsrActivity).
 public class GameActivity extends GsrActivity {
@@ -16,6 +18,27 @@ public class GameActivity extends GsrActivity {
     private final Object traceLock = new Object();
     private FileOutputStream traceStream;
     private int traceBytesWritten;
+    // The menu and >> buttons and the menu's dialogs (GameOverlay.java).
+    private GameOverlay overlay;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (!SDLActivity.mBrokenLibraries && SDLActivity.mLayout != null)
+            overlay = new GameOverlay(this, SDLActivity.mLayout);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (overlay != null) overlay.start();
+    }
+
+    @Override
+    protected void onPause() {
+        if (overlay != null) overlay.stop();
+        super.onPause();
+    }
 
     private void traceLog(String message) {
         Log.i("GSRController", message);
@@ -115,6 +138,7 @@ public class GameActivity extends GsrActivity {
 
     @Override
     protected void onDestroy() {
+        if (overlay != null) overlay.destroy();
         synchronized (traceLock) {
             if (traceStream != null) {
                 try {

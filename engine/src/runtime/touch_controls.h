@@ -77,4 +77,27 @@ void touch_controls_set_screen_position(const char* text);
 // Skip drawing while the menu is open.
 void touch_controls_draw_overlay(float width, float height, bool menu_open);
 
+// Android dialogs (GameOverlay.java). On Android the menu and >> buttons are
+// Android views in the side bars, not drawn here (they still are while
+// placing, to be resized), and the menu's home grid, the quit question and
+// the controller question are Android dialogs. The engine keeps the logic:
+// each frame config_ui_draw says which dialog it wants; Java shows it and
+// sends back the choice, taken on a later frame. Desktop: no-ops, nothing
+// is ever picked.
+enum AndroidDialogKind : int {
+    kAndroidDialogNone = 0,
+    kAndroidDialogList = 1,     // items; choice = item index, -1 = Resume/Back
+    kAndroidDialogConfirm = 2,  // items = {no, yes[, checkbox]}; 0 no/Back, 1 yes, 2 yes + ticked
+};
+constexpr int kAndroidNoChoice = -1000;
+// Whether Java is up to show them (it polls GameOverlay.nativeButtons).
+bool android_dialogs_active();
+void android_dialog_begin_frame();
+// True when Java will show it: the caller then draws nothing of its own.
+bool android_dialog_want(int kind, const char* title, const char* message,
+                         const char* const* items, int count);
+void android_dialog_end_frame();
+// The choice for the dialog of `kind` shown this frame, or kAndroidNoChoice.
+int android_dialog_take(int kind);
+
 }  // namespace gbarecomp

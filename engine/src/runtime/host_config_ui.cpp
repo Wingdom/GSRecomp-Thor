@@ -1624,6 +1624,18 @@ void draw_game_page() {
 void draw_quit_confirmation(ConfigUiState* st) {
     using Confirmation = ConfigUiState::QuitConfirmation;
     if (st->quit_confirmation != Confirmation::Open) return;
+    if (android_dialogs_active()) {
+        // Android (GameOverlay.java): the same question as an Android dialog.
+        g_capture = Capture::None;
+        const char* items[] = {ui_text("Cancel"), ui_text("Quit Game"), ui_text("Don't ask again")};
+        android_dialog_want(kAndroidDialogConfirm, ui_text("Quit Game"), ui_text(kQuitWarning),
+                            items, 3);
+        const int choice = android_dialog_take(kAndroidDialogConfirm);
+        if (choice == 0) st->quit_confirmation = Confirmation::Cancel;
+        else if (choice == 1) st->quit_confirmation = Confirmation::Quit;
+        else if (choice == 2) st->quit_confirmation = Confirmation::QuitAndDisable;
+        return;
+    }
     const char* title = ui_text("Quit Game###QuitConfirmation");
     if (!ImGui::IsPopupOpen(title)) {
         g_capture = Capture::None;
@@ -2327,6 +2339,57 @@ void draw_phone_menu(ConfigUiState* st) {
     }
     tiles[count++] = {"Save capture", kPageSaveCapture};  // what F12 saves on a computer
     tiles[count++] = {"Quit Game", kPageQuit};
+    // A tile chosen: true to resume the game.
+    const auto pick_tile = [&](int i) {
+        if (tiles[i].id == kPageQuit) {
+            st->request_quit = true;
+        } else if (tiles[i].id == kPageSaveCapture) {
+            // Back to the game; the next presented frame saves
+            // the last two seconds as F12 does.
+            frame_history_request_capture();
+            return true;
+        } else {
+            g_phone_page = tiles[i].id;
+            // Trackers is the phone's own: no PC tab.
+            if (tiles[i].id != kPageTrackers) g_selected_page = tiles[i].id;
+            ImGui::SetNextWindowScroll(ImVec2(0, 0));
+        }
+        return false;
+    };
+
+    // Android (GameOverlay.java): the home grid is an Android dialog and the
+    // controller question an Android dialog; the pages stay as they are.
+    if (android_dialogs_active() && (st->controller_prompt || g_phone_page < 0)) {
+        int choice = kAndroidNoChoice;
+        if (st->controller_prompt) {
+            const char* items[] = {ui_text("Keep them"), ui_text("Hide on-screen buttons")};
+            android_dialog_want(kAndroidDialogConfirm, ui_text("Controller connected"),
+                ui_text("Hide the on-screen buttons? You can show them again in Controls."),
+                items, 2);
+            choice = android_dialog_take(kAndroidDialogConfirm);
+            if (choice != kAndroidNoChoice) {
+                if (choice >= 1) {
+                    st->touch_buttons = false;
+                    st->video_changed = true;
+                }
+                st->controller_prompt = false;
+                choice = -1;  // resume, as the ImGui question does
+            }
+        } else if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open) {
+            // The list's message is its Resume button.
+            const char* names[12];
+            for (int i = 0; i < count; ++i) names[i] = ui_text(tiles[i].name);
+            android_dialog_want(kAndroidDialogList, ui_text("Settings"), ui_text("Resume"),
+                                names, count);
+            choice = android_dialog_take(kAndroidDialogList);
+            if (choice >= 0 && choice < count) choice = pick_tile(choice) ? -1 : kAndroidNoChoice;
+        }
+        if (choice == -1) {
+            g_phone_page = -1;
+            config_ui_set_visible(false);
+        }
+        return;
+    }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->Pos);
@@ -2401,21 +2464,8 @@ void draw_phone_menu(ConfigUiState* st) {
                 if (i % kColumns) ImGui::SameLine(0, gap);
                 else if (i) ImGui::Dummy(ImVec2(0, gap - style.ItemSpacing.y));
                 ImGui::PushID(i);
-                if (native_button(tiles[i].name, ImVec2(tile_w, tile_h))) {
-                    if (tiles[i].id == -2) {
-                        st->request_quit = true;
-                    } else if (tiles[i].id == -3) {
-                        // Back to the game; the next presented frame saves
-                        // the last two seconds as F12 does.
-                        frame_history_request_capture();
-                        resume = true;
-                    } else {
-                        g_phone_page = tiles[i].id;
-                        // Trackers is the phone's own: no PC tab.
-                        if (tiles[i].id != kPageTrackers) g_selected_page = tiles[i].id;
-                        ImGui::SetNextWindowScroll(ImVec2(0, 0));
-                    }
-                }
+                if (native_button(tiles[i].name, ImVec2(tile_w, tile_h)) && pick_tile(i))
+                    resume = true;
                 ImGui::PopID();
             }
         } else {
@@ -2476,6 +2526,7 @@ void config_ui_draw(ConfigUiState* st) {
     }
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
+    android_dialog_begin_frame();
     if (g_capture_wait_release && !gamepad_button_held()) g_capture_wait_release = false;
     touch_ui::drag_scroll(g_window);
     fit_phone_menu();
@@ -2784,6 +2835,7 @@ void config_ui_draw(ConfigUiState* st) {
     // frame, independent of g_visible, same as the debug overlay above.
     if (g_config_ui_extra_draw) g_config_ui_extra_draw();
     draw_quit_confirmation(st);
+    android_dialog_end_frame();
     draw_bind_conflict(st);
     // Phones: the on-screen buttons and the menu button, over everything.
     if (touch_controls_enabled()) {

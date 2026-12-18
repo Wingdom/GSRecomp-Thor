@@ -3,12 +3,17 @@
 #if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
 
 #include <SDL.h>
+#include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #include "host_config_ui.h"
 #include "imgui.h"
@@ -275,6 +280,44 @@ Circle draw_float(ImDrawList* draw, FloatButton& fb, float width, float height, 
     *icon_x = lo <= hi ? std::clamp(m.x, lo, hi) : (visible_left + visible_right) * 0.5f;
     return m;
 }
+
+// ---- Android views and dialogs (GameOverlay.java) ------------------------
+
+// Taps on the Android menu and >> buttons, from the UI thread.
+std::atomic<bool> g_view_menu_tap{false}, g_view_speed_tap{false};
+// When Java last asked for the buttons' state (SDL_GetTicks64); 0 never.
+// While it keeps asking, the views stand in for the drawn buttons and the
+// dialogs for the ImGui home grid; if it stops, both come back.
+std::atomic<Uint64> g_views_polled{0};
+constexpr Uint64 kViewsStaleMs = 1000;
+
+enum : int { kViewMenu = 1, kViewSpeed = 2, kViewSpeedOn = 4 };
+struct ViewState {
+    int flags = 0;
+    float screen_x = 0, screen_w = 1;
+    float menu_y = 0.435f, menu_size = 1, speed_y = 0.47f, speed_size = 1;
+};
+std::mutex g_view_lock;
+ViewState g_view;  // under g_view_lock
+
+struct DialogState {
+    int kind = kAndroidDialogNone;
+    int serial = 0;  // new for each dialog shown, so a late choice is dropped
+    std::string title, message;
+    std::vector<std::string> items;
+};
+std::mutex g_dialog_lock;
+DialogState g_dialog;                // published (under g_dialog_lock)
+int g_choice_serial = 0;             // under g_dialog_lock
+int g_choice = kAndroidNoChoice;     // under g_dialog_lock
+DialogState g_dialog_frame;          // built this frame (SDL thread)
+
+bool views_active() {
+    const Uint64 polled = g_views_polled.load();
+    return polled != 0 && SDL_GetTicks64() - polled < kViewsStaleMs;
+}
+
+void register_overlay_bridge();
 
 // ---- placing the GBA buttons (Menu > Controls > Place on-screen buttons) --
 
@@ -668,6 +711,23 @@ TouchControlsInput touch_controls_poll(int width, int height, bool menu_open) {
     if (width <= 0 || height <= 0) return in;
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     const Uint64 now = SDL_GetTicks64();
+    register_overlay_bridge();
+    const bool views = views_active();
+    {
+        const bool idle = !menu_open && !g_placing && !g_placing_screen;
+        std::lock_guard<std::mutex> lock(g_view_lock);
+        g_view.flags = (idle && menu_shown(now) ? kViewMenu : 0) |
+                       (idle && g_speed_shown ? kViewSpeed : 0) |
+                       (g_fast_forward ? kViewSpeedOn : 0);
+        g_view.screen_x = g_screen_rect.x;
+        g_view.screen_w = g_screen_rect.w;
+        g_view.menu_y = g_menu.y_share;
+        g_view.menu_size = g_placed[kMenuItem].size;
+        g_view.speed_y = g_speed.y_share;
+        g_view.speed_size = g_placed[kSpeedItem].size;
+    }
+    const bool view_menu_tap = g_view_menu_tap.exchange(false);
+    const bool view_speed_tap = g_view_speed_tap.exchange(false);
     if (menu_open || g_placing || g_placing_screen) { tap = {}; g_menu_until = 0; }
     if (g_placing || g_placing_screen) {
         // Opening the menu (a controller's menu button) ends placing as Done.
@@ -695,6 +755,10 @@ TouchControlsInput touch_controls_poll(int width, int height, bool menu_open) {
             fb->held = fb->dragging = false;
             fb->last_used = now;
         }
+    } else if (views) {
+        // The Android buttons (GameOverlay.java) take these touches.
+        in.menu_pressed = view_menu_tap;
+        in.fast_forward_pressed = g_speed_shown && view_speed_tap;
     } else {
         in.menu_pressed = menu_shown(now) && poll_float(g_menu, w, h, now);
         in.fast_forward_pressed = g_speed_shown && poll_float(g_speed, w, h, now);
@@ -904,8 +968,10 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
             draw->AddCircle({c.x, c.y}, c.r * 1.2f, IM_COL32(255, 255, 255, 230), 48, k.u * 0.008f);
     };
 
+    // On Android the views draw both (GameOverlay.java), except while placing.
+    const bool views = views_active() && !placing;
     // The menu button: three lines, the usual "menu" sign.
-    if (placing || menu_shown(SDL_GetTicks64())) {
+    if (!views && (placing || menu_shown(SDL_GetTicks64()))) {
         const Circle m = draw_float(draw, g_menu, width, height, false,
                                     float_radius(g_menu, width, height) * 0.38f, &icon_x);
         picked_outline(m, kMenuItem);
@@ -918,7 +984,7 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
     }
 
     // Fast forward: two chevrons (>>), gold while it runs.
-    if (!g_speed_shown) return;
+    if (!g_speed_shown || views) return;
     const Circle s = draw_float(draw, g_speed, width, height, g_fast_forward,
                                 float_radius(g_speed, width, height) * 0.36f, &icon_x);
     picked_outline(s, kSpeedItem);
@@ -930,6 +996,132 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
     }
 }
 
+
+bool android_dialogs_active() { return views_active(); }
+
+void android_dialog_begin_frame() { g_dialog_frame = {}; }
+
+bool android_dialog_want(int kind, const char* title, const char* message,
+                         const char* const* items, int count) {
+    if (!views_active()) return false;
+    g_dialog_frame.kind = kind;
+    g_dialog_frame.title = title ? title : "";
+    g_dialog_frame.message = message ? message : "";
+    g_dialog_frame.items.assign(items, items + std::max(0, count));
+    return true;
+}
+
+void android_dialog_end_frame() {
+    std::lock_guard<std::mutex> lock(g_dialog_lock);
+    DialogState& now = g_dialog_frame;
+    const bool same = now.kind == g_dialog.kind && now.title == g_dialog.title &&
+                      now.message == g_dialog.message && now.items == g_dialog.items;
+    now.serial = same ? g_dialog.serial : g_dialog.serial + 1;
+    if (!same) g_choice = kAndroidNoChoice;
+    g_dialog = now;
+}
+
+int android_dialog_take(int kind) {
+    std::lock_guard<std::mutex> lock(g_dialog_lock);
+    if (g_dialog.kind != kind || g_choice_serial != g_dialog.serial) return kAndroidNoChoice;
+    const int choice = g_choice;
+    g_choice = kAndroidNoChoice;
+    return choice;
+}
+}  // namespace gbarecomp
+
+// ---- JNI: GameOverlay.java ------------------------------------------------
+// Registered explicitly (register_overlay_bridge): the engine is dlopen()ed
+// as a plug-in, so Java cannot bind these by name (map_panel.h, the same).
+
+// The buttons: fills out[0..5] (picture x and width as shares of the window,
+// menu y share and size, >> y share and size); returns kView* flags.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativeButtons(JNIEnv* env, jclass, jfloatArray out) {
+    using namespace gbarecomp;
+    g_views_polled.store(std::max<Uint64>(1, SDL_GetTicks64()));
+    ViewState v;
+    {
+        std::lock_guard<std::mutex> lock(g_view_lock);
+        v = g_view;
+    }
+    if (env->GetArrayLength(out) >= 6) {
+        const jfloat values[6] = {v.screen_x, v.screen_w, v.menu_y, v.menu_size,
+                                  v.speed_y, v.speed_size};
+        env->SetFloatArrayRegion(out, 0, 6, values);
+    }
+    return v.flags;
+}
+
+// 0: the menu button, 1: >>.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativeButtonTap(JNIEnv*, jclass, jint which) {
+    using namespace gbarecomp;
+    (which == 0 ? g_view_menu_tap : g_view_speed_tap).store(true);
+}
+
+// The dialog wanted now: {serial, kind, title, message, items...}, or null.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialog(JNIEnv* env, jclass) {
+    using namespace gbarecomp;
+    DialogState d;
+    {
+        std::lock_guard<std::mutex> lock(g_dialog_lock);
+        d = g_dialog;
+    }
+    if (d.kind == kAndroidDialogNone) return nullptr;
+    jclass string_class = env->FindClass("java/lang/String");
+    if (!string_class) return nullptr;
+    const jsize count = jsize(4 + d.items.size());
+    jobjectArray out = env->NewObjectArray(count, string_class, nullptr);
+    env->DeleteLocalRef(string_class);
+    if (!out) return nullptr;
+    std::vector<std::string> values = {std::to_string(d.serial), std::to_string(d.kind),
+                                       d.title, d.message};
+    values.insert(values.end(), d.items.begin(), d.items.end());
+    for (jsize i = 0; i < count; ++i) {
+        jstring s = env->NewStringUTF(values[size_t(i)].c_str());
+        env->SetObjectArrayElement(out, i, s);
+        env->DeleteLocalRef(s);
+    }
+    return out;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialogChoice(JNIEnv*, jclass, jint serial, jint choice) {
+    using namespace gbarecomp;
+    std::lock_guard<std::mutex> lock(g_dialog_lock);
+    if (serial != g_dialog.serial) return;  // a dialog already gone
+    g_choice_serial = serial;
+    g_choice = choice;
+}
+
+namespace gbarecomp {
+namespace {
+// Once, on the SDL thread (a Java thread, so FindClass sees the app's classes).
+void register_overlay_bridge() {
+    static bool done = false;
+    if (done) return;
+    done = true;  // one try: a failure leaves the drawn buttons in place
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env) return;
+    jclass cls = env->FindClass("io/github/shmargus/gsrecomp/GameOverlay");
+    if (!cls) { env->ExceptionClear(); return; }
+    const JNINativeMethod methods[] = {
+        {const_cast<char*>("nativeButtons"), const_cast<char*>("([F)I"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeButtons)},
+        {const_cast<char*>("nativeButtonTap"), const_cast<char*>("(I)V"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeButtonTap)},
+        {const_cast<char*>("nativeDialog"), const_cast<char*>("()[Ljava/lang/String;"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialog)},
+        {const_cast<char*>("nativeDialogChoice"), const_cast<char*>("(II)V"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialogChoice)},
+    };
+    if (env->RegisterNatives(cls, methods, 4) != JNI_OK) env->ExceptionClear();
+    else std::fprintf(stderr, "[touch] GameOverlay bridge registered\n");
+    env->DeleteLocalRef(cls);
+}
+}  // namespace
 }  // namespace gbarecomp
 
 #else  // desktop: no on-screen buttons
@@ -956,6 +1148,11 @@ void touch_controls_screen_align(int, int, float* x, float* y) {
 std::string touch_controls_screen_position() { return {}; }
 void touch_controls_set_screen_position(const char*) {}
 void touch_controls_draw_overlay(float, float, bool) {}
+bool android_dialogs_active() { return false; }
+void android_dialog_begin_frame() {}
+bool android_dialog_want(int, const char*, const char*, const char* const*, int) { return false; }
+void android_dialog_end_frame() {}
+int android_dialog_take(int) { return kAndroidNoChoice; }
 }  // namespace gbarecomp
 
 #endif
