@@ -654,6 +654,10 @@ panels cannot.
       (settings save as they change); Resume closes. The quit question goes
       on top with the grid kept below. Controller at the menu's home: D-pad
       outline, A picks, B resumes. No panel, or too small: the top dialog.
+- [x] **Quit question on the bottom screen** (2026-12-18). In the grid's
+      style: title, message, "Don't ask again", Cancel / Quit Game as tiles;
+      from the menu or Back during play. The controller question goes there
+      too. Controller: D-pad outline (first press on Cancel), A, B = Cancel.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.

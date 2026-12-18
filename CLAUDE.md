@@ -157,3 +157,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · Side buttons are Android views (Material tonal ≡ and >>) in the black bars, off the picture; engine draws its own only while placing.
 - 2026-12-18 · ≡ menu home is an Android dialog grid of Material tiles (same 12 entries, Resume); quit and controller questions are Android dialogs; pages unchanged.
 - 2026-12-18 · Settings grid on the bottom screen: ≡ shows it there, tiles open their page on top and switch pages; top dialog only without the panel.
+- 2026-12-18 · Quit question on the bottom screen in the settings grid's style (Cancel / Quit Game tiles, Don't ask again); top dialog only without the panel.
