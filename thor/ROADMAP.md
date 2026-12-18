@@ -375,6 +375,12 @@ buys Reloaded and the nine other revisions for free.
       with the workspace set they count as field menus. A screen that
       arrives with the field's sprites gone holds a two-frame-old copy of
       the field. `notes/2026-12-18-djinn-tutorial.md`.
+- [x] **Inn and Sanctum** (2026-12-18). Both read as a shop (same
+      workspace, menu bytes 0), so their windows were below with 0 px left on
+      top. Taps: the portrait Yes/No reads with one double-size highlight
+      (TBS Sanctum leaves plain-size affine service icons under it), and the
+      Sanctum's "who?" pick is wired in both games. All tap = buttons, 0 B.
+      `notes/2026-12-18-inn-sanctum.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 

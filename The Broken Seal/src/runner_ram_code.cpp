@@ -2121,6 +2121,9 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                  gsr::menu_lists::kShopHeads, 0x3A7},                          // Buy: who carries it?
                 {GS_ROM(0x080B1D80u), Slot{7, 0}, Slot{9, 0}, 0,
                  gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Sanctum: who? (every service; cursor r6, workspace r7).
+                {GS_ROM(0x080B2D58u), Slot{6, 0}, Slot{7, 0}, 0,
+                 gsr::menu_lists::kShopHeads, 0x3A7},
                 // Target picks.
                 {GS_ROM(0x080A3B22u), Slot{10, 0}, Slot{-1, 0x14}, 0, kHeads},     // Give: to whom?
                 {GS_ROM(0x080A651Au), Slot{8, 0}, Slot{11, 0}, 0, kHeads},         // Psynergy: on whom?

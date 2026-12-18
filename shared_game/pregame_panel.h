@@ -850,7 +850,7 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
         {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
         {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
         {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
-    struct Icon { int x, y; bool lit; };
+    struct Icon { int x, y; bool lit, twice; };
     std::array<Icon, 128> seen{};
     int k = 0, lit_at = -1;
     for (int i = 0; i < 128; ++i) {
@@ -865,12 +865,20 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
         const int w0 = kWH[shape][(a1 >> 14) & 3u][0], h0 = kWH[shape][(a1 >> 14) & 3u][1];
         if (in_play && (((a2 >> 10) & 3u) != 0u || w0 != 32 || h0 != 32)) continue;
         const int w = w0 * (twice ? 2 : 1), h = h0 * (twice ? 2 : 1);
-        const bool lit = (a0 & 0x100u) != 0u;
-        if (lit) {
+        seen[std::size_t(k++)] = Icon{x + w / 2, y + h / 2, (a0 & 0x100u) != 0u, twice};
+    }
+    // The highlight is the affine icon. A Sanctum's Yes/No leaves the
+    // service icons below it, two of them affine at plain size (measured,
+    // TBS): when exactly one icon is affine at double size, it is the one.
+    int twice_n = 0;
+    for (int i = 0; i < k; ++i) twice_n += seen[std::size_t(i)].twice ? 1 : 0;
+    for (int i = 0; i < k; ++i) {
+        Icon& c = seen[std::size_t(i)];
+        if (twice_n == 1) c.lit = c.twice;
+        if (c.lit) {
             if (lit_at >= 0) return false;                    // two highlights
-            lit_at = k;
+            lit_at = i;
         }
-        seen[std::size_t(k++)] = Icon{x + w / 2, y + h / 2, lit};
     }
     if (lit_at < 0) return false;
     Icon icon[kMaxOptions];
