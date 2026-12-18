@@ -103,3 +103,33 @@ Entry i is column i: cursor i puts the pointer over battler i (§4, x 79 →
 203, left to right), and the HP box names the members in the same order
 (Felix Jenna Sheba Piers / Isaac Garet Ivan Mia). The party is poked
 (`2026-12-17-savestates.md`); nothing odd seen. No change.
+
+## 6. Name taps on range Psynergy, Djinn and summons (3 enemies)
+
+Djinn and summons need the record poked (`GSR_RAM_POKE` at the state's
+first frame): owned +0xF8 = 0xFF (TLA Felix 0x02000B48) / 0x7F (TBS Isaac
+0x020005F8), set +0x108 = 0xFE / 0x7E (Flint left on standby for a Venus
+summon), count +0x118 = 8 / 7. The game draws the poked lists as from play.
+Range per ability is stack word sp+0x54 at the target pick's frame call
+(both games): Attack / Flint / Ground 1, Quake 2, summon 6, **Vine and
+Granite 0xFF** (whole side).
+
+**Bug found and fixed**: in a whole-side pick the game ignores Left/Right
+(Vine: L by pad leaves the centre on Ant 2), so a tap on another name
+walked three times, gave up ("too many moves") and confirmed nothing;
+Granite's ally columns likewise. Now the target note carries the range
+(`TargetSite::range`, `whole_side`) and in such a pick every name, or
+every HP column for allies, is A.
+
+Tap vs the same presses by pad (memory at tap + 110), vs no tap:
+
+| case | slot | presses | TLA | TBS |
+|---|---|---|---|---|
+| Quake | 1 / 2 (picked) / 3 | L A / A / R A | 0 (7308) / 0 (6715) / 0 (7330) | 0 (3711) / 0 (3509) / 0 (3721) |
+| Vine (before fix) | 1 | L L L, abandoned | 0 (1) | — |
+| Vine | 1 / 3 | A / A | 0 (10382) / 0 | 0 (7246) / 0 |
+| Venus summon | 1 / 3 | L A / R A | 0 (6584) / 0 (6606) | 0 (3484) / 0 (3494) |
+| Granite, ally column 2 | | A | 0 (9150) | 0 (8268) |
+
+Single-target Djinn (Flint, Ground) are single enemy picks, as §1.
+Regression 485/485 identical. The parties' Djinn are poked; nothing odd seen.

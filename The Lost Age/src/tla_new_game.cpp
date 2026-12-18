@@ -1085,7 +1085,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
             };
             // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+14].
             static const gsr::menu_lists::TargetSite kTargets[] = {
-                {TLA_ROM(0x0804B646u), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x14}},
+                {TLA_ROM(0x0804B646u), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x14}, Slot{-1, 0x54}},
             };
             gsr::menu_lists::on_battle_frame_call(lr, g_cpu.R, kPaged, kTargets);
         }

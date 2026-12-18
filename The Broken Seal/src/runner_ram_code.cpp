@@ -2166,7 +2166,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             };
             // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+1C].
             static const gsr::menu_lists::TargetSite kTargets[] = {
-                {GS_ROM(0x08026E1Cu), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x1C}},
+                {GS_ROM(0x08026E1Cu), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x1C}, Slot{-1, 0x54}},
             };
             gsr::menu_lists::on_battle_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kPaged, kTargets);
         }

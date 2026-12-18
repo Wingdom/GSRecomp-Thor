@@ -622,6 +622,9 @@ panels cannot.
       change. `notes/2026-12-18-battle-states.md` §4.
 - [x] **Battle touch, 4-member party** (2026-12-18). Column i = entry i,
       tap = buttons. `notes/2026-12-18-battle-states.md` §5.
+- [x] **Battle touch, range / Djinn / summons on 3 enemies** (2026-12-18).
+      Name tap = buttons; a whole-side pick (range 0xFF) takes any name or
+      column as A. `notes/2026-12-18-battle-states.md` §6.
 - [x] **Swipe a list's pages** (2026-12-17, trip bug). On a list of more
       than one page (the menus' Item / Psynergy lists, battle's pickers) a
       sideways swipe of 160+ panel px turns the page: right to left = Right,
