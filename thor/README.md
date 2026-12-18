@@ -336,6 +336,26 @@ All on the desktop build. Savestates in `work/states/`:
 | `tla.state6` | world map (L) |
 | `tla.state7` | overworld map (R / Select) |
 | `tla.titlemenu` | the title menu, cursor on Continue (scripted: START at 2400, saved at 2640) |
+| `tbs.battlelobby` | Battle Mode lobby (6400), trip file 9 party: Isaac Garet Ivan Lv 5. Title START 5000, Right×3 to Battle, A, A |
+| `tbs.threeenemy` | Custom Battle, 3 Vermin, Isaac's commands (13400). Unblocks: battle pointer / touch / ranges on 3+ enemies |
+| `tbs.boss` | Custom Battle, Bosses page: Mystery Man alone, commands (12400). Unblocks: battle pointer, boss or tall enemy |
+| `tbs.djinn3` | Djinn screen, Isaac Garet Ivan, Flint and Forge (9300, from `trip-2026-12/tbs.file9-worldmap`). Unblocks: TBS Djinn Give with 3 members |
+
+| `tbs.vault` | Vault entrance (10500): file9, Retreat travel to Vault (`FieldPsynergyRetreat=1`, picker by `GSR_PANEL_PAD_AT`) |
+| `tbs.inn` | Vault inn, Isaac at the counter, A = "Welcome to our inn." (10850). Unblocks: inn |
+| `tbs.sanctum` | Vale Sanctum, below the Great Healer, A = "What aid do you seek?" (10760). Unblocks: Sanctum |
+| `tbs.artifacts` | Vault weapon shop, Artifacts list: Magic Rod 380, 667 coins; A, A = carrier pick (11550). Unblocks: Artifacts party pick |
+
+Interiors are reached from `tbs.vault` by warp, as Retreat travel does it:
+`GSR_RAM_POKE` at 10520 writes room/entrance to 0x02000400/402 and 999 to
+[0x03001EBC]+0x170 (`recipes/visit.sh`). Vault = room 21 (inn entrance 7, armour /
+weapon shop 9), Vale Sanctum = room 9 entrance 2. Talk reach is ~32 px: line up
+on the tile centre (`recipes/actors.py` prints actor positions).
+
+The `tbs.` rows above are scripted: `work/states/recipes/` holds each trace
+(`tr.py` writes them) and `run.sh`, run from `tbs.battlelobby` (or file9),
+saves in `work/tmp/roms-edit`. Reload vs direct run: 0 px for each. Mid-dialogue
+states wedge Battle Mode ("The link was disconnected"); script from the lobby.
 
 ```
 GSR_LAYER_REPORT=1          DISPCNT + BGCNT for the captured frame
