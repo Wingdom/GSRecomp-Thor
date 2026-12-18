@@ -148,3 +148,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · Battle pointer, 3 enemies: top = game; copy below now over the picked name's slot (was the game's label, under another name), both games; `2026-12-18-battle-states.md` §1.
 - 2026-12-18 · Range pointers on 3 enemies, both games (TBS ranges first run): sides + centre on top = game, one copy below; no change; `2026-12-18-battle-states.md` §2.
 - 2026-12-18 · Boss pointer (Ruffian, Mystery Man): top = game, copy over the name, 0 px in the HP box; no change; `2026-12-18-battle-states.md` §3.
+- 2026-12-18 · Ally pointer, 4-member party: top = game for all four, copy centred above the HP x/x box; no change; `2026-12-18-battle-states.md` §4.

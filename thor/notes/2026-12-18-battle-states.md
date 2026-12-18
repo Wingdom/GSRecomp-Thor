@@ -64,3 +64,23 @@ HP/PP box (rows 0–25); the copy is 0 px inside the box. By construction it
 cannot land there while a label is drawn: `pointer_place` skips BG0 boxes
 touching row 0. A pointer high on the right over the box (a tall enemy at
 the side) does not occur in these states. No change.
+
+## 4. Pointer with a 4-member party
+
+`*.party4-battle` (poked party), Item > Herb (row 0), then Right ×1–3:
+TLA Fight A 9800, R ×4 9840–9870, A 9890, A 9930, R from 9965, frame
+10000 / 10060; TBS R ×4 13410–13440, A 13460, A 13500, R from 13535,
+frame 13570 / 13630.
+
+| ally | pointer on top (TLA / TBS) | copy below | "HP x/x" box |
+|---|---|---|---|
+| Felix / Isaac | 79,92 / 79,91 | x 72–79, y 48–63 | x 25–126, y 64 |
+| Jenna / Garet | 119,93 / 119,84 | 120–127 | 73–174 |
+| Sheba / Ivan | 161,96 / 161,90 | 160–167 | 113–214 |
+| Piers / Mia | 203,89 / 203,90 | 184–191 | 137–238 |
+
+Top = game in the pointer's box, 100 %, 0 px of interface elsewhere. TBS
+Garet's pointer (y 84) overlaps the game's HP box: there top = game with
+BG0 hidden, 100 % (the box goes below, the pointer stays). Copy centred on
+the box every time, 16 px above it; the party HP box (rows 0–26) is
+untouched. No change.
