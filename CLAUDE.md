@@ -143,3 +143,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · TBS Djinn with 3 members: no receiver screen (one option per member: Standby/Trade/Give); options counted from the party, Give tappable, drag on for 3+, = buttons; `2026-12-18-tbs-djinn-three.md`.
 - 2026-12-18 · TLA Djinn screen with 8 members, scrolled: taps and drag land on the right Djinni, = buttons (0 B), no change; `2026-12-18-djinn-eight.md`.
 - 2026-12-18 · Second party (TLA 8 members): panel shows the front four as the game's menus do; Piers's items, stats, Psynergy match; no change; `2026-12-18-second-party.md`.
+- 2026-12-18 · Thor check: Flint lesson field whole on top, inn tap = buttons; a list note from a later frame (state load / rewind) is stale now; `2026-12-18-thor-check.md`.
