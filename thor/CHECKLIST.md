@@ -20,7 +20,6 @@ Dark Dawn content the ROMs don't have (Encyclopedia, Djinn Guide, Atlas) · upst
 ## Needs savestates from play
 Open when play reaches the scene: save a state there (`work/states/`, README §5) and measure. Catalogue of states that exist: `thor/notes/2026-12-17-savestates.md`.
 - [ ] **Tap-to-use: key items used at an event, Antidote-like items, cutscenes** — event items are by buttons only (the game's room search is not computed); the flags-0x80 rule and cutscene gating are read from code, unmeasured (`thor/notes/2026-12-10-tap-to-use.md` §5)
-- [ ] **Re-check party status, item lists, Equipment and Psynergy tabs with a second party** — once play reaches a point with two parties, save a state and compare both against the game's menus (`thor/notes/2026-12-07-party-items.md`); only one party per game has been checked · state: `tla.party8` (Isaac's four in reserve)
 - [ ] **Battle pointer, 3+ enemies** — the top keeps it now whatever it covers (`thor/notes/2026-12-10-battle-pointer.md`); where the copy lands below is unchecked · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle pointer, range on 3+ enemies, and TBS ranges** — side pointers kept on top since 12-10 (TLA, 2 enemies, `thor/notes/2026-12-10-range-pointers.md`); 3+ targets and TBS untested · states: `tbs.threeenemy`, `tla.threeenemy`
 - [ ] **Battle pointer, boss or tall enemy** — a pointer high on the right covers the top HP/PP box: kept on top now; the copy below may sit inside the box · states: `tbs.boss`, `tla.boss`

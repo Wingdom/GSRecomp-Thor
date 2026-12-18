@@ -396,6 +396,10 @@ buys Reloaded and the nine other revisions for free.
       Scrolled to Isaac–Mia, taps on Djinn and heads and a drag between
       columns equal buttons; columns count from the hand, so no change.
       `notes/2026-12-18-djinn-eight.md`.
+- [x] **Second party re-check** (2026-12-18, TLA eight members). The
+      game's field menus offer the front four, as the panel shows; Piers's
+      items, equipment stats and Psynergy match the game's menus.
+      `notes/2026-12-18-second-party.md`.
 
 ## Tier 3 — hide on top, draw below (measurements done, device work left)
 
