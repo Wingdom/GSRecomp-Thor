@@ -648,6 +648,12 @@ panels cannot.
       dialog of Material tonal tiles, 4 a row, same 12 entries and order,
       Resume button; the quit and controller questions are Android dialogs.
       Pages stay the engine's. Controller: D-pad focus outline, A picks.
+- [x] **Settings grid on the bottom screen** (2026-12-18). ≡ puts the 12
+      tiles on the Thor's panel (620x540 dp: tiles 131x84 dp, ~440 dp tall);
+      a tile opens its page on top and stays lit; another tile switches page
+      (settings save as they change); Resume closes. The quit question goes
+      on top with the grid kept below. Controller at the menu's home: D-pad
+      outline, A picks, B resumes. No panel, or too small: the top dialog.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.

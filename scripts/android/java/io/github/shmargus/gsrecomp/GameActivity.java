@@ -127,6 +127,8 @@ public class GameActivity extends GsrActivity {
                         " action=" + event.getAction() + " repeat=" + event.getRepeatCount());
             }
         }
+        // The settings grid on the bottom screen takes the D-pad, A and B.
+        if (overlay != null && overlay.onKey(event)) return true;
         return super.dispatchKeyEvent(event);
     }
 

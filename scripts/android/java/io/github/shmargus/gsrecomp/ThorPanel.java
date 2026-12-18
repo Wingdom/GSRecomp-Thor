@@ -44,6 +44,11 @@ public final class ThorPanel extends Application
     private static final int PANEL_W = 1240, PANEL_H = 1080;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+
+    // The showing panel's root view, for GameOverlay's settings grid; null
+    // while there is no panel in this process. UI thread only.
+    private static FrameLayout overlayHost;
+    static FrameLayout overlayHost() { return overlayHost; }
     private DisplayManager displays;
     private Activity foreground;
     private PanelPresentation panel;
@@ -308,6 +313,7 @@ public final class ThorPanel extends Application
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             setContentView(root);
+            overlayHost = root;
             tick.post(poll);
         }
 
@@ -374,6 +380,11 @@ public final class ThorPanel extends Application
         private int idleTicks;
         private int[] pixels;
 
-        @Override public void onStop() { tick.removeCallbacksAndMessages(null); super.onStop(); }
+        @Override public void onStop() {
+            tick.removeCallbacksAndMessages(null);
+            if (overlayHost != null && overlayHost.getRootView() == getWindow().getDecorView())
+                overlayHost = null;
+            super.onStop();
+        }
     }
 }
