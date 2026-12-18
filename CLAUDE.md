@@ -11,6 +11,7 @@
 
 ## What this is
 Fork of Shmargus/GSRecomp, Android-only, dual screen on the AYN Thor. Work on `main`, push to the `thor` remote, never `origin`. No PRs go upstream.
+- Decided: the target is Android on the Thor only. No Windows, macOS or desktop-Linux compatibility to keep; the Linux desktop build exists for measurement. Don't spend effort on other OSes.
 
 ## Non-negotiables
 - Never a raw USA ROM address: always `gs::rom()` / `GS_ROM()`. Upstream supports 11 revisions per game; one raw address silently breaks ten.
