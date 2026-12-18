@@ -153,8 +153,8 @@ struct DjinnSite {
     Slot rows;
     std::uint16_t rows_off = 0;
     // A on a Djinni asks what to do with it, one option per column, at the
-    // same frame call. TBS (Set, Give): the row slot then holds no row, and
-    // these hold the option and their count. TLA (Set, Trade, Give per
+    // same frame call. TBS (Set/Standby, Trade, Give): the row slot then
+    // holds no row, and these hold the option and a nonzero while it is up. TLA (Set, Trade, Give per
     // member): the column is the option, and `mode` is nonzero.
     bool has_choice = false;
     Slot choice, choices;
@@ -362,10 +362,11 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         if (n.cols <= 0 || n.cols > kDjinnCols || col >= std::uint32_t(n.cols)) return;
         for (int c = 0; c < n.cols; ++c) n.col_rows[c] = std::int8_t(bus->read8(rows + s.rows_off + c));
         std::uint32_t mode = 0;
-        // The Broken Seal's choice: its option count is nonzero exactly
-        // while it is up (0 on the screen itself, measured). The row slot
-        // usually holds a pointer then, but 0 with Give on the second
-        // member's Djinni (measured), so the count decides.
+        // The Broken Seal's choice: one option per member. `choices` is
+        // nonzero exactly while it is up (0 on the screen itself; 2 in the
+        // choice with two members and with three, measured: not the option
+        // count). The row slot usually holds a pointer then, but 0 with Give
+        // on the second member's Djinni (measured), so `choices` decides.
         std::uint32_t choice = 0, choices = 0;
         const bool counted = s.has_choice && read_slot(bus, r, s.choice, &choice) &&
                              read_slot(bus, r, s.choices, &choices) && choices != 0;
@@ -374,9 +375,8 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
             n.choice_row = row < std::uint32_t(kDjinnAnyRow) ? int(row) : -1;
             row = kDjinnAnyRow;
         } else if (counted || row >= std::uint32_t(kDjinnAnyRow)) {
-            if (!counted || choices > 4 || choice >= choices)
+            if (!counted || choices > 4 || choice >= std::uint32_t(n.cols))
                 return;
-            n.cols = int(choices);
             n.choice = true;
             col = choice;
             row = kDjinnAnyRow;
