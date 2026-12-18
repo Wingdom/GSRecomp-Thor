@@ -633,6 +633,21 @@ panels cannot.
       than one page (the menus' Item / Psynergy lists, battle's pickers) a
       sideways swipe of 160+ panel px turns the page: right to left = Right,
       left to right = Left. TBS 10-Herb list: swipe = pad Right (0 bytes).
+- [x] **Cartridge pictures on the game picker** (2026-12-18). Empty frames
+      since our first Linux APK (56ced4e, 2026-11-28): the art is gitignored
+      upstream and here, and our builds packed 2.7 KB local placeholders. Real
+      art (~40 KB each) comes from an upstream release's `assets/payload.zip`;
+      `build_apk.py` now refuses files under 10 KB. Not the 3efb660 merge.
+- [x] **Android side buttons** (2026-12-18). ≡ and >> are Android views
+      (`GameOverlay.java`): Material filled tonal icon buttons centred in the
+      black bars, never over the picture, >> in the accent colour while on.
+      The engine keeps the logic and draws its own only while placing or if
+      Java stops polling. Drag-to-move and idle tuck are gone (the bars hold
+      them; their places were never saved).
+- [x] **Android settings menu** (2026-12-18). The ≡ home grid is an Android
+      dialog of Material tonal tiles, 4 a row, same 12 entries and order,
+      Resume button; the quit and controller questions are Android dialogs.
+      Pages stay the engine's. Controller: D-pad focus outline, A picks.
 - ~~**Psynergy targeting on the panel**, the most ambitious Dark Dawn
       idiom: aim utility Psynergy by touching the bottom screen.~~ Dropped
       2026-12-10: aiming stays on the physical controls.

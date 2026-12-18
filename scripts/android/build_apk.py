@@ -395,6 +395,14 @@ def payload(path: Path, llvm_build: Path) -> None:
 
     for asset in ("launcher_logo.png", "cartridge_broken_seal.png", "cartridge_lost_age.png"):
         add(ROOT / "assets" / asset, f"assets/{asset}")
+    # The cartridge art is gitignored upstream and here; upstream ships it only
+    # in its releases. A locally made stand-in (2-3 KB) showed as an empty
+    # frame on the picker from 2026-11-28 to 2026-12-18. The real art is about
+    # 40 KB: take it from an upstream release's assets/payload.zip.
+    for asset in ("cartridge_broken_seal.png", "cartridge_lost_age.png"):
+        if (ROOT / "assets" / asset).stat().st_size < 10_000:
+            fail(f"assets/{asset} is a placeholder: copy it from an upstream release "
+                 "(the APK's assets/payload.zip, assets/)")
     tbs_data(add)
     tla_data(add)
     scripts_dir = str(ROOT / "scripts")

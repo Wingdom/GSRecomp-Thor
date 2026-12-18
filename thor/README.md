@@ -658,7 +658,8 @@ hand-maintaining `config/<rev>/address-overrides.toml`.
 **Never commit or publish ROMs, savestates, translated game code, or frame captures.**
 They are Nintendo's. `/work/` is gitignored and holds all of it. Record findings as
 numbers, addresses and prose — never extracted content or images. `assets/cartridge_*.png`
-and `ic_launcher_foreground.png` are locally generated placeholders, also gitignored.
+(gitignored) come from an upstream release's `assets/payload.zip`; `build_apk.py` refuses
+the old 2-3 KB placeholders. `ic_launcher_foreground.png` is a local placeholder, also gitignored.
 
 **ROM SHA-1s.** Stock TLA `b500663220cb9bf56b9f8e8c0c544f1d6fa3a824`; stock TBS
 `5c4695205413df7db52b9a184815a07783999971`. Reloaded is supported upstream as revision
