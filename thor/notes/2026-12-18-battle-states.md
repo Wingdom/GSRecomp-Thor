@@ -48,3 +48,19 @@ A 13430, A 13470; centre moved L / R 50 frames later.
 
 Side pointers 40–51 px, centre 81–108 px. No change; range of 5 needs 5
 enemies (no state).
+
+## 3. Pointer on a boss
+
+Attack on TLA Ruffian (`tla.boss`, A 8890; frames 8960, 8990) and TBS
+Mystery Man (`tbs.boss`, A 12410; 12480, 12510). Pointer tile 568, mode 0.
+
+| boss | pointer on top | top = game | copy below | label |
+|---|---|---|---|---|
+| Ruffian | 92,34–35 (95–101 px) | 100 % | 88,88 | 76–119, y 108 |
+| Mystery Man | 92,53 (95–96 px) | 100 % | 84,88 | 58–130, y 108 |
+
+Both pointers sit higher than a Punch Ant's (y 65) but centred, below the
+HP/PP box (rows 0–25); the copy is 0 px inside the box. By construction it
+cannot land there while a label is drawn: `pointer_place` skips BG0 boxes
+touching row 0. A pointer high on the right over the box (a tall enemy at
+the side) does not occur in these states. No change.
