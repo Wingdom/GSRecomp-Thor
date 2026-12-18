@@ -2851,7 +2851,14 @@ inline void at_capture(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
     const bool opening = flag && !st.cap_menu && st.screen == Screen::None &&
         gsr::map_panel::panel_up() && !ppu->view_expanded() &&
         int(ppu->render_width()) == kW && int(ppu->render_height()) == kH;
-    st.card_first = opening && !ppu->native_raster_enabled();
+    // Battle's masks go up at a present (update()), so the frame after it is
+    // the first the card must yield, and the console, off until this hook
+    // turns it on, did not draw it: presenting it showed a stale console
+    // picture, the field from before the card took over (card path, both
+    // games, every entry; thor/notes/2026-12-18-battle-states.md §7). The
+    // card draws the frame before once more instead, as for the field menu.
+    const bool battle_first = st.screen == Screen::Battle && gba::hide_suppression_requested();
+    st.card_first = (opening || battle_first) && !ppu->native_raster_enabled();
     if (opening) {
         gba::g_panel_hide_bg |= kMenuBg;
         gba::g_panel_hide_obj_prio |= kMenuObj;
