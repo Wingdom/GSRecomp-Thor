@@ -15,6 +15,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <type_traits>
+#include <vector>
 
 namespace gbarecomp {
 // Defined unconditionally (see host_config_ui.h) so a game runner can assign
@@ -30,6 +31,10 @@ void (*g_trackers_page_draw)() = nullptr;
 void (*g_cheats_page_draw)() = nullptr;
 std::mutex g_menu_art_mutex;
 std::array<uint8_t, 256 * 32> g_menu_tiles{};
+const void* g_cjk_font = nullptr;
+int g_cjk_font_size = 0;
+std::vector<uint8_t> g_private_letters;  // 24 bytes a letter
+unsigned g_private_first = 0;
 std::array<uint8_t, 224> g_menu_widths{};
 std::array<uint16_t, 16> g_menu_palette{};
 bool g_menu_art_pending = false;
@@ -40,6 +45,16 @@ namespace {
 // entry wins when a key repeats.
 std::unordered_map<std::string_view, const char*> g_translations;
 }  // namespace
+void config_ui_set_cjk_font(const void* data, int size) {
+    std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+    g_cjk_font = data;
+    g_cjk_font_size = data ? size : 0;
+}
+void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int count) {
+    std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+    g_private_first = first;
+    g_private_letters.assign(pictures, pictures + count * 24);
+}
 void config_ui_set_translations(const UiTranslation* table, int count) {
     g_translations.clear();
     for (int i = 0; table && i < count; ++i)
@@ -96,6 +111,7 @@ void config_ui_open_cheats() {
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 
 #include "imgui.h"
@@ -263,9 +279,17 @@ void apply_pending_menu_art() {
     std::array<uint8_t, 256 * 32> tiles{};
     std::array<uint8_t, 224> widths{};
     std::array<uint16_t, 16> palette{};
+    const void* cjk_font = nullptr;
+    int cjk_font_size = 0;
+    std::vector<uint8_t> letters;
+    unsigned first_letter = 0;
     {
         std::lock_guard<std::mutex> lock(g_menu_art_mutex);
         if (!g_menu_art_pending) return;
+        cjk_font = g_cjk_font;
+        cjk_font_size = g_cjk_font_size;
+        letters = g_private_letters;
+        first_letter = g_private_first;
         tiles = g_menu_tiles;
         widths = g_menu_widths;
         palette = g_menu_palette;
@@ -284,21 +308,42 @@ void apply_pending_menu_art() {
     // bitmaps, retaining the ROM palette's letter (1) and shadow (3) colors.
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     atlas->Clear();
+    const bool cjk = cjk_font != nullptr && cjk_font_size > 0;
+    ImFont* font = nullptr;
+    if (cjk) {
+        // The ROM's 8x8 tile font has no such glyphs, so the menu draws with
+        // the game's embedded TrueType font, which stays the game's to free.
+        ImFontConfig cjk_cfg;
+        cjk_cfg.FontDataOwnedByAtlas = false;
+        cjk_cfg.SizePixels = 16.0f;
+        cjk_cfg.OversampleH = 1;
+        cjk_cfg.OversampleV = 1;
+        cjk_cfg.PixelSnapH = true;
+        font = atlas->AddFontFromMemoryTTF(const_cast<void*>(cjk_font),
+                                           cjk_font_size, 16.0f, &cjk_cfg,
+                                           atlas->GetGlyphRangesChineseFull());
+    }
     ImFontConfig cfg;
     cfg.SizePixels = 8.0f;
     static const ImWchar no_glyphs[] = {0};
     cfg.GlyphRanges = no_glyphs;
-    ImFont* font = atlas->AddFontDefault(&cfg);
+    if (font == nullptr) font = atlas->AddFontDefault(&cfg);
     int rects[224];
-    for (int i = 0; i < 224; ++i)
+    for (int i = 0; i < 224 && !cjk; ++i)
         rects[i] = atlas->AddCustomRectFontGlyph(font,
             static_cast<ImWchar>(32 + i), 8, 8,
             static_cast<float>(widths[i]), ImVec2(0, 0));
+    // The ROM's own letters. The embedded font's 12-pixel letters start three
+    // rows down its 16-pixel line (measured on its atlas).
+    std::vector<int> letter_rects;
+    for (size_t i = 0; cjk && i < letters.size() / 24; ++i)
+        letter_rects.push_back(atlas->AddCustomRectFontGlyph(font,
+            static_cast<ImWchar>(first_letter + i), 12, 12, 12.0f, ImVec2(0, 3)));
     atlas->Build();
     unsigned char* pixels = nullptr;
     int atlas_w = 0, atlas_h = 0;
     atlas->GetTexDataAsRGBA32(&pixels, &atlas_w, &atlas_h);
-    for (int i = 0; i < 224; ++i) {
+    for (int i = 0; i < 224 && !cjk; ++i) {
         const ImFontAtlasCustomRect* r = atlas->GetCustomRectByIndex(rects[i]);
         for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {
             const int p = y * 8 + x;
@@ -317,7 +362,16 @@ void apply_pending_menu_art() {
             }
         }
     }
-    font->Scale = 2.0f;
+    for (size_t i = 0; i < letter_rects.size(); ++i) {
+        const ImFontAtlasCustomRect* r = atlas->GetCustomRectByIndex(letter_rects[i]);
+        const uint8_t* rows = letters.data() + i * 24;
+        for (int y = 0; y < 12; ++y) for (int x = 0; x < 12; ++x) {
+            unsigned char* out = pixels + (static_cast<size_t>(r->Y + y) * atlas_w + r->X + x) * 4;
+            out[0] = out[1] = out[2] = 255;
+            out[3] = (rows[y * 2 + x / 8] >> (7 - x % 8)) & 1 ? 255 : 0;
+        }
+    }
+    font->Scale = cjk ? 1.0f : 2.0f;
     if (g_use_opengl) {
         ImGui_ImplOpenGL3_DestroyFontsTexture();
         ImGui_ImplOpenGL3_CreateFontsTexture();
@@ -1527,6 +1581,23 @@ void draw_audio_page(ConfigUiState* st) {
     if (slider_int("Volume", &st->volume, 0, 100, "%d%%").changed)
         st->audio_changed = true;
     if (setting_checkbox("Mute", &st->mute)) st->audio_changed = true;
+    // game_options.ini keys, applied by the games' music driver hooks
+    // (local_music_m4a.h). Saved when the slider is let go, not on every step.
+    struct PartVolume { const char* label; const char* key; int value; bool held; };
+    static PartVolume parts[] = {
+        {"Music volume", kOptionMusicVolume, 100, false},
+        {"Effects volume", kOptionEffectsVolume, 100, false},
+        {"Speech volume", kOptionSpeechVolume, 100, false}};
+    for (PartVolume& part : parts) {
+        if (!part.held) part.value = std::clamp(game_option_get(part.key, 100), 0, 100);
+        const SliderEdit edit = slider_int(part.label, &part.value, 0, 100, "%d%%");
+        if (edit.changed) part.held = true;
+        if (edit.committed) {
+            game_option_set(part.key, part.value);
+            part.held = false;
+        }
+    }
+    caption("100% is the game's own level. Speech is the sound of characters talking.");
     // Same game_options.ini key as the launcher's cog; the game reads it live.
     section("Music mod");
     const bool available = local_music_available();
@@ -1604,6 +1675,106 @@ void draw_troubleshooting_page(ConfigUiState* st) {
     caption("Records what the game was doing, so a crash or freeze report "
             "shows where it happened. Slows the game down; turn it on only "
             "if you are hunting a crash.");
+}
+
+// A slot's question, drawn over the menu (draw_savestate_question).
+struct SavestateQuestion {
+    int slot = 0;  // 0: closed
+    bool load = false;
+};
+SavestateQuestion g_savestate_question;
+
+std::string savestate_slot_name(int slot) {
+    return std::string(ui_text("Slot")) + " " + std::to_string(slot);
+}
+
+// Nine slots with their date and time. Replacing or loading one asks first.
+void draw_savestates_page(ConfigUiState* st) {
+    using Note = ConfigUiState::SavestateNote;
+    section("Savestates");
+    if (st->savestate_note != Note::None) {
+        const char* text = st->savestate_note == Note::Saved ? "Saved."
+            : st->savestate_note == Note::SaveFailed
+                ? "Could not save. Check free storage space."
+                : "Could not load this savestate. Your game continues.";
+        ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+        ImGui::TextWrapped("%s: %s", savestate_slot_name(st->savestate_note_slot).c_str(),
+                           ui_text(text));
+        ImGui::PopStyleColor();
+    }
+    if (!ImGui::BeginTable("Savestates", 4, ImGuiTableFlags_SizingFixedFit)) return;
+    ImGui::TableSetupColumn("slot");
+    ImGui::TableSetupColumn("time", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("save");
+    ImGui::TableSetupColumn("load");
+    for (int slot = 1; slot <= kSavestateSlots; ++slot) {
+        const std::time_t saved = static_cast<std::time_t>(st->savestate_times[slot - 1]);
+        char when[32] = "";
+        if (saved)
+            if (const std::tm* local = std::localtime(&saved))
+                std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", local);
+        ImGui::PushID(slot);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(savestate_slot_name(slot).c_str());
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        if (saved) ImGui::TextUnformatted(when);
+        else ImGui::TextDisabled("%s", ui_text("Empty"));
+        ImGui::TableNextColumn();
+        if (native_button("Save")) {
+            if (saved) g_savestate_question = {slot, false};
+            else st->savestate_save = slot;
+        }
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!saved);
+        if (native_button("Load")) g_savestate_question = {slot, true};
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+void draw_savestate_question(ConfigUiState* st) {
+    if (!g_savestate_question.slot) return;
+    // The quit question takes over; both cannot be open.
+    if (st->quit_confirmation == ConfigUiState::QuitConfirmation::Open) {
+        g_savestate_question = {};
+        return;
+    }
+    const auto [slot, load] = g_savestate_question;
+    const std::string title = savestate_slot_name(slot) + "###SavestateQuestion";
+    if (!ImGui::IsPopupOpen(title.c_str())) ImGui::OpenPopup(title.c_str());
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowViewport(viewport->ID);
+    ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title.c_str(), nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+        return;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float room = viewport->WorkSize.x -
+        2 * (style.WindowPadding.x + style.DisplaySafeAreaPadding.x);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
+                           std::min(room, ImGui::GetFontSize() * 28));
+    ImGui::TextUnformatted(ui_text(load
+        ? "Load this savestate? The game goes back to that moment, and so does your in-game save."
+        : "Replace this savestate? The old one is lost."));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    const bool cancel = native_button("Cancel") ||
+        (!ImGui::IsWindowAppearing() &&
+         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+          ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)));
+    ImGui::SetItemDefaultFocus();
+    ImGui::SameLine();
+    const bool confirm = native_button(load ? "Load" : "Replace");
+    if (confirm && !cancel) (load ? st->savestate_load : st->savestate_save) = slot;
+    if (confirm || cancel) {
+        g_savestate_question = {};
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 void draw_game_page() {
@@ -2006,6 +2177,11 @@ bool config_ui_init(SDL_Window* window, SDL_Renderer* renderer,
         ImGui::DestroyContext();
         return false;
     }
+#ifdef __ANDROID__
+    // Android TV reports both the remote and a controller as gamepads; the
+    // menus listen to all of them, as the launcher's do.
+    if (SDL_IsAndroidTV()) ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+#endif
     g_renderer = renderer;
     g_use_opengl = use_opengl;
     g_window = window;
@@ -2112,7 +2288,7 @@ void config_ui_set_visible(bool on) {
     if (!g_ready) return;
     if (on && !g_visible) g_config_window_recover = true;
     g_visible = on;
-    if (!on) { g_capture = Capture::None; g_pending_bind = {}; }
+    if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_savestate_question = {}; }
 }
 
 void config_ui_toggle() { config_ui_set_visible(!g_visible); }
@@ -2283,6 +2459,7 @@ enum ConfigPage : int {
     kPageHelp = 7,
     kPageMusic = 8,
     kPageTrackers = 9,
+    kPageSavestates = 10,
 };
 
 struct ConfigPageInfo {
@@ -2298,6 +2475,7 @@ constexpr ConfigPageInfo kDesktopPages[] = {
     {"Controls", kPageControls, "Select a binding, then press a key or controller button. Esc cancels; x clears a binding."},
     {"Hotkeys",  kPageHotkeys,  "Assign shortcuts for actions while playing. Select a box to change its binding."},
     {"Speed",    kPageSpeed,    "Set the fast-forward speed. Hold or Toggle bindings are on the Hotkeys tab."},
+    {"Savestates", kPageSavestates, "Save or load the game at any moment. F2 to F10 load slots 1 to 9; with Shift they save."},
     {"Game",     kPageGame,     "Adjust game options. Changes take effect as you play."},
     {"Cheats",   kPageCheats,   "Change battle cheats and rewards. Normal reward rates are 1x."},
     {"Help",     kPageHelp,     "Turn on crash logging only when investigating a crash or freeze."},
@@ -2319,6 +2497,7 @@ void draw_settings_page(ConfigUiState* st, int page_id) {
         case kPageControls: draw_controls_page(st); break;
         case kPageHotkeys:  draw_hotkeys_page(st); break;
         case kPageSpeed:    draw_turbo_page(st); break;
+        case kPageSavestates: draw_savestates_page(st); break;
         case kPageGame:     draw_game_page(); break;
         case kPageCheats:   draw_cheats_page(st); break;
         case kPageMusic:    if (g_music_page_draw) g_music_page_draw(); break;
@@ -2329,7 +2508,7 @@ void draw_settings_page(ConfigUiState* st, int page_id) {
 
 void draw_phone_menu(ConfigUiState* st) {
     struct Tile { const char* name; int id; };  // id: ConfigPage
-    Tile tiles[12];
+    Tile tiles[std::size(kDesktopPages) + 3];  // Trackers, Save capture, Quit Game
     int count = 0;
     // First, so a glance at the trackers is the menu button and one tap.
     if (g_trackers_page_draw) tiles[count++] = {"Trackers", kPageTrackers};
@@ -2846,6 +3025,7 @@ void config_ui_draw(ConfigUiState* st) {
     draw_quit_confirmation(st);
     android_dialog_end_frame();
     draw_bind_conflict(st);
+    draw_savestate_question(st);
     // Phones: the on-screen buttons and the menu button, over everything.
     if (touch_controls_enabled()) {
         const ImGuiIO& io = ImGui::GetIO();

@@ -86,6 +86,7 @@ struct ClassTable {
     std::uint32_t address;
     int count;
     bool wide_ability;
+    int pool_count;  // the first classes, whose abilities make up the pool
 };
 constexpr std::uint32_t kClassBytes = 0x54u, kLearnList = 0x10u;
 constexpr int kLearnEntries = 16;
@@ -299,8 +300,8 @@ inline std::vector<Grant> learn_list(const Game& g, const std::uint8_t* record) 
     return list;
 }
 
-// Every ability a character class teaches, by id, with the earliest level
-// any class teaches it, and the latest such level: read once from the
+// Every ability the pool's character classes teach, by id, with the earliest
+// level any of them teaches it, and the latest such level: read once from the
 // running ROM's class table. Empty without a ROM.
 struct Pool {
     std::vector<Spell> spells;
@@ -314,7 +315,7 @@ inline const Pool& pool(const Game& g) {
     const std::uint8_t* records = class_records(g);
     if (!records) return cached;
     std::map<std::uint16_t, int> earliest;
-    for (int c = 0; c < g.classes.count; ++c) {
+    for (int c = 0; c < g.classes.pool_count; ++c) {
         const std::uint8_t* record = class_record(records, c);
         const std::uint32_t type = class_type(record);
         if (type < 1 || type > 14) continue;
@@ -981,11 +982,11 @@ inline bool description(const Game& g, bool allowed, std::uint32_t text_id, std:
     const std::size_t row = g.abilities.address - 0x08000000u + std::size_t{g.abilities.size} * id;
     if (row + g.abilities.size > b->rom_size()) return false;
     for (const Line& l : g.lines)
-        if (l.id == id) return out = menu_text(l.text), true;
+        if (l.id == id) return out = native_text(l.text), true;
     for (const Line& l : kLines)
-        if (l.id == id) return out = menu_text(l.text), true;
+        if (l.id == id) return out = native_text(l.text), true;
     out = describe(b->rom_ptr() + row);
-    if (!out.empty()) out = menu_text(out.c_str());
+    if (!out.empty()) out = native_text(out.c_str());
     return !out.empty();
 }
 

@@ -20,7 +20,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 
 #include "crash_handler.h"
@@ -31,11 +33,13 @@
 #include "tla_rom_unpack.h"
 #include "../../shared_game/cartridge_label.h"
 #include "tla.h"
+#include "tla_green_cape.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/panel_touch.h"
 #include "../../shared_game/menu_lists.h"
 #include "runtime_arm.h"
 #include "../../shared_game/battle_retarget.h"
+#include "../../shared_game/custom_battle.h"
 #include "host_config_ui.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/field_character.h"
@@ -44,10 +48,36 @@
 #include "../../shared_game/french_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#include "../../shared_game/chinese_menu.h"
+#include "../../shared_game/chinese_font.h"
+#include "../../shared_game/chinese_menu_glyphs.h"
+#include "../../shared_game/japanese_font.h"
+#include "../../shared_game/japanese_menu.h"
+#include "../../shared_game/japanese_menu_glyphs.h"
 #include "../../shared_game/gs_text_encode.h"
 #include "../../shared_game/german_menu.h"
 
 namespace {
+
+std::filesystem::path green_cape_cache;
+
+void prepare_rom_assets(std::vector<std::uint8_t>* rom) {
+    namespace cape = tla_green_cape;
+    const auto frames = cape::read_exact(green_cape_cache, cape::kPackSize);
+    const bool green_cape = gbarecomp::game_option_get(cape::kOption, 0) != 0;
+    // The launcher can also run arbitrary ROMs with Skip the ROM check on.
+    const bool use_pack = (!frames.empty() || green_cape) &&
+                          cape::matches(*rom, tla_rom::sha1());
+    if (tla_rom::chinese()) {
+        gsr::chinese_text::load(*rom, tla_rom::chinese_perfect_edition() ? gsr::chinese_text::kPerfectEdition
+                                                                        : gsr::chinese_text::kLostAge);
+        gbarecomp::config_ui_set_private_letters(gsr::chinese_text::kLetters + gsr::chinese_text::kFirst,
+            gsr::chinese_text::letters.front().data(), static_cast<int>(gsr::chinese_text::letters.size()));
+    }
+    gsr::custom_battle::prepare_animation_assets(rom);
+    if (use_pack && !cape::apply_frames(*rom, frames, green_cape) && green_cape)
+        throw std::runtime_error("Green Cape Felix artwork is missing or invalid. Turn the option off and on in the launcher settings to download it again.");
+}
 
 void on_function_entry(std::uint32_t pc) {
     gsr::menu_lists::trace_entry(pc, g_cpu.R[14] & ~1u);   // GSR_ENTRY_TRACE research switch
@@ -114,6 +144,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    gsr::japanese_rom = tla_rom::japanese();
     if (tla_rom::spanish())
         gbarecomp::config_ui_set_translations(gsr::spanish_menu::kTable,
             static_cast<int>(std::size(gsr::spanish_menu::kTable)));
@@ -129,6 +160,19 @@ int main(int argc, char** argv) {
     else if (tla_rom::portuguese())
         gbarecomp::config_ui_set_translations(gsr::portuguese_menu::kTable,
             static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
+    else if (tla_rom::japanese()) {
+        gbarecomp::config_ui_set_translations(gsr::japanese_menu::kTable,
+            static_cast<int>(std::size(gsr::japanese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::japanese_font::kData, gsr::japanese_font::kSize);
+        gsr::set_wide_font(gsr::japanese_menu_glyphs::kGlyphs);
+    }
+    else if (tla_rom::chinese()) {
+        gbarecomp::config_ui_set_translations(gsr::chinese_menu::kTable,
+            static_cast<int>(std::size(gsr::chinese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::chinese_font::kData,
+                                          gsr::chinese_font::kSize);
+        gsr::set_wide_font(gsr::chinese_menu_glyphs::kGlyphs);
+    }
     else if (tla_rom::polish()) {
         // Menu font Polish letter slots (asset 0x13 in the Polish patches).
         // The font has no capital A-ogonek, E-ogonek or N-acute, so plain
@@ -157,7 +201,9 @@ int main(int argc, char** argv) {
         std::string dir = argc > 0 ? argv[0] : "";
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? std::string() : dir.substr(0, slash + 1);
-        gbarecomp::game_options_load(dir + "game_options.ini");
+        const auto options_file = dir + "game_options.ini";
+        gbarecomp::game_options_load(options_file);
+        green_cape_cache = tla_green_cape::cache_path(options_file);
     }
     tla_install_battle_speed(options);
     tla_install_encounters(options);
@@ -169,16 +215,15 @@ int main(int argc, char** argv) {
     tla_install_walk_through_walls(options);
     tla_install_spell_sparks(options);
     tla_install_gs_save_import(options, headless);
-    tla_install_custom_battle(options);
+    tla_install_custom_battle();
     // The picker's cartridge label, from this ROM's title logo (asset 34;
-    // shared_game/cartridge_label.h), then Custom Battle's patch.
+    // shared_game/cartridge_label.h), then upstream's ROM asset preparation.
     {
-        static void (*custom_battle_patch)(std::vector<std::uint8_t>*) = options.rom_patch;
         static const std::string program = argc > 0 ? argv[0] : "";
         options.rom_patch = [](std::vector<std::uint8_t>* rom) {
             static const gsr::cartridge_label::Game label{&tla_rom::asset_offset, 34u};
             gsr::cartridge_label::write(*rom, label, program.c_str());
-            if (custom_battle_patch) custom_battle_patch(rom);
+            prepare_rom_assets(rom);
         };
     }
     tla_install_enemy_hp_bar();
@@ -207,6 +252,11 @@ int main(int argc, char** argv) {
         };
         field::install(walking_character);
     }
+    // The Chinese patch's reset vector runs a bitmap splash before the game.
+    // Its first screen renders as a solid magenta field in the Android port,
+    // so boot straight to the game entry behind the loader (0x08000428): the
+    // Nintendo screen then the intro, exactly as the GBA reaches them.
+    if (tla_rom::chinese()) options.cart_entry = 0x08000428u;
     options.function_entry_observer = on_function_entry;
     options.builtin_game_name = "Golden Sun: The Lost Age";
     options.builtin_rom_sha1 = tla_rom::sha1();

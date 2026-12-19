@@ -23,7 +23,7 @@ bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint3
 // src/tla_custom_battle.cpp: Battle Mode's chosen opponents (The Broken
 // Seal's Custom Battle rules, this game's addresses). Install sets the ROM
 // patch that prepares complete monster artwork.
-void tla_install_custom_battle(gbarecomp::RunOptions& options);
+void tla_install_custom_battle();
 void tla_custom_battle_on_entry(std::uint32_t pc);
 bool tla_custom_battle_text(std::uint32_t text_id, std::string& out);
 bool tla_custom_battle_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
@@ -185,7 +185,6 @@ void tla_spell_mesh_on_entry(std::uint32_t pc);
 // tla_*_text answers; the menu font for the runner's own windows (pixel 1
 // letter, 3 shadow, 4 background).
 void tla_install_text(gbarecomp::RunOptions& options);
-std::string tla_menu_label(const char* english);
 // Function entries: a replacement restarts with each pass over its line.
 void tla_text_on_entry(std::uint32_t pc);
 constexpr std::uint8_t kTlaGlyphLetter = 1u, kTlaGlyphShadow = 3u,
