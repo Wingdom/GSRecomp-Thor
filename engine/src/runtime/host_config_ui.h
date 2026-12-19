@@ -1,7 +1,7 @@
 // host_config_ui.h: Dear ImGui configuration UI for the host window.
 //
 // One Settings window with horizontal tabs (Video, Audio, optional Music, Controls,
-// Hotkeys, Speed, optional Game, Cheats and Help), usable by mouse,
+// Hotkeys, Speed, Savestates, optional Game, Cheats and Help), usable by mouse,
 // keyboard or controller. To bind, click a box then press a key or pad button.
 //
 // Strictly host-side. It runs at present time, after the guest frame has been
@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -121,6 +122,11 @@ struct DebugOverlayState {
     bool turbo_audio_uncapped = false;
 };
 
+// Savestate slots 1..9, the same files the F2..F10 keys use.
+inline constexpr int kSavestateSlots = 9;
+// When each slot was saved (Unix time); 0 = empty. Slot 1 is element 0.
+using SavestateTimes = std::array<std::int64_t, kSavestateSlots>;
+
 // Backend-provided choices keep the shared menu independent of each engine's
 // colour implementation. Missing choices leave the control visibly disabled.
 struct ConfigUiColourChoice {
@@ -195,6 +201,14 @@ struct ConfigUiState {
     float turbo_multiplier = 4.0f;  // fast-forward speed multiple; `uncapped` overrides it
     bool  uncapped = false;
     bool  mute_during_turbo = false;
+
+    // --- savestates ---------------------------------------------------------
+    SavestateTimes savestate_times{};
+    int   savestate_save = 0;       // slot the player chose, taken by pump()
+    int   savestate_load = 0;
+    enum class SavestateNote { None, Saved, SaveFailed, LoadFailed };
+    SavestateNote savestate_note = SavestateNote::None;
+    int   savestate_note_slot = 0;
 
     // --- optional enhancements --------------------------------------------
     bool  frame_interpolation_available = false;
@@ -401,6 +415,15 @@ struct UiTranslation {
     const char* text;
 };
 void config_ui_set_translations(const UiTranslation* table, int count);
+// Use an embedded TrueType font (CJK) for the menu text instead of the ROM's
+// 8x8 tiles. `data` must stay valid for the program's lifetime; call it
+// before the menu art is handed over (config_ui_set_menu_art).
+void config_ui_set_cjk_font(const void* data, int size);
+// Letters the ROM itself draws, for names read from it: `count` 12x12 one-bit
+// pictures (12 rows of 2 bytes, left bit first) at the code points from
+// `first`, in a private-use range. Copied. Set before the menu art, with a
+// font from config_ui_set_cjk_font.
+void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int count);
 // `english` in the installed language. "Label##id" keeps its "##id" (and so
 // its ImGui id), "##id" alone is returned as is. The result lives as long as
 // the table.

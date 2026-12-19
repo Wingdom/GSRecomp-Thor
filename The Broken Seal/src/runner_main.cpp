@@ -35,6 +35,7 @@
 #include "field_scene.h"
 #include "obj_y_continuity.h"
 #include "parked_characters_tbs.h"
+#include "player_window_margins.h"
 #include "effect_capture.h"
 #include "unpacker_catch.h"
 #define GSR_MAP_PANEL_JNI   // this unit emits the JNI entry point
@@ -92,6 +93,12 @@
 #include "../../shared_game/german_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#include "../../shared_game/chinese_menu.h"
+#include "../../shared_game/chinese_font.h"
+#include "../../shared_game/chinese_menu_glyphs.h"
+#include "../../shared_game/japanese_font.h"
+#include "../../shared_game/japanese_menu.h"
+#include "../../shared_game/japanese_menu_glyphs.h"
 #include "../../shared_game/gs_text_encode.h"
 #include "obj_placements.h"
 #include "runtime.h"
@@ -7550,23 +7557,11 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
                              cap.iwram.data(), cap.iwram.size(),
                              cap.rom, cap.rom_bytes)) {
             g_world_map_source_ok = true;
-            static std::uint32_t checked_generation = 0;
+            world_map.match_screen([&](const std::vector<std::uint8_t>& tiles) {
+                return renderer.world_map_agreement(cap.scene, tiles);
+            });
             renderer.upload_world_map(world_map.tiles().data(),
                                       world_map.generation());
-            // A rebuild the screen does not agree with, when an earlier map
-            // exists: keep the earlier one. Checked on
-            // the first frame that can be compared (a mode 2 world frame).
-            if (world_map.generation() != checked_generation) {
-                const int agree =
-                    renderer.world_map_agreement(cap.scene, nullptr);
-                if (agree >= 0 &&
-                    agree < gsr::FieldSceneRenderer::kRoomCheckMinAgreement &&
-                    world_map.restore_previous()) {
-                    renderer.upload_world_map(world_map.tiles().data(),
-                                              world_map.generation());
-                }
-                if (agree >= 0) checked_generation = world_map.generation();
-            }
         } else {
             g_world_map_source_ok = false;
             renderer.upload_world_map(nullptr, 0);
@@ -7639,14 +7634,19 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
         gs::ram(0x03001EBCu)));
     // The storm's rain continues into every margin (rain_margins.h), and a
     // slow backdrop whose art repeats continues left of its art
-    // (backdrop_margins.h); any other scene draws with no margin data.
+    // (backdrop_margins.h). So does the window that follows the leader
+    // (player_window_margins.h); any other scene draws with no margin data.
     gsr::SceneMargins margins;
     const bool rain = golden_sun_rain_margins(capture.scene, margins,
                                               capture.vram);
     const bool backdrop = golden_sun_backdrop_margins(
         capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
         static_cast<int>(width), static_cast<int>(height));
-    renderer.set_scene_margins(rain || backdrop ? &margins : nullptr);
+    const bool window = golden_sun_player_window_margins(
+        capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
+        capture.iwram.data(), capture.iwram.size(), gs::ram(0x03001E70u),
+        gs::ram(0x03001EBCu));
+    renderer.set_scene_margins(rain || backdrop || window ? &margins : nullptr);
     bool drawn = false;
     if (side_picture) {
         renderer.set_world_compose({});
@@ -8903,6 +8903,15 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
     }
     if (const int r = cheat_drop_branch(pc, original, out_decision); r >= 0)
         return r;
+    if (gs::wide_text() && pc == kDecodedCharPc) {
+        // Japan tests the decoded character where USA copies it: r0, kept in
+        // r10, against 0x1F (bls; config/ja/main.toml).
+        std::uint32_t value = g_cpu.R[0];
+        if (!golden_sun_thumb_alu_immediate(pc, value, &value)) return -1;
+        g_cpu.R[0] = g_cpu.R[10] = value;
+        *out_decision = value <= 0x1Fu ? 1 : 0;
+        return 1;
+    }
     if (const int r = gsr::save_files::tbs::branch(pc, original, out_decision); r >= 0)
         return r;
     if (gsr::walk_through_walls::is_branch(pc))
@@ -8913,10 +8922,10 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
         r >= 0) {
         return r;
     }
-    if (pc == gsr::hard_mode::kIdleBranchPc) {
-        // Auto-Sleep's idle timer is gone: always skip the counter.
-        *out_decision = 1u;
-        return original != 1u;
+    if (pc == gsr::hard_mode::kSleepBranchPc) {
+        // Sleep Mode is gone: ignore every request.
+        *out_decision = 0u;
+        return original != 0u;
     }
     if (pc == kIconBounceBranchPc) {
         if (g_cpu.R[6] != kMessageSpeedRow ||
@@ -9082,6 +9091,11 @@ int main(int argc, char** argv) {
         gsr::cartridge_label::write(*rom, label, program.c_str());
         if (std::uint32_t offsets = 0, base = 0; gs::plain_text(&offsets, &base))
             gsr::mods::set_plain_text({offsets, base});
+        if (gs::chinese()) {
+            gsr::chinese_text::load(*rom, gsr::chinese_text::kBrokenSeal);
+            gbarecomp::config_ui_set_private_letters(gsr::chinese_text::kLetters + gsr::chinese_text::kFirst,
+                gsr::chinese_text::letters.front().data(), static_cast<int>(gsr::chinese_text::letters.size()));
+        }
         gsr::custom_battle::prepare_animation_assets(rom);
     };
     // No Nintendo code runs by default: our own stand-ins
@@ -9189,9 +9203,10 @@ int main(int argc, char** argv) {
     // (shared_game/panel_touch.h). Nothing below sets keyinput_filter again.
     gsr::panel_touch::install(options);
     options.paused_overlay = cheat_menu_paint;
-    options.save_extension_bytes = gsr::save_files::tbs::kExtensionBytes;
+    options.save_extension_bytes = gsr::save_files::tbs::extension_bytes();
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
     install_quality_of_life();
+    gsr::japanese_rom = gs::japanese();
     // Localized and Portuguese ROMs get their own F1 menu and settings page two.
     if (gs::rom_version() == gs::RomVersion::Spain)
         gbarecomp::config_ui_set_translations(
@@ -9209,6 +9224,19 @@ int main(int argc, char** argv) {
         gbarecomp::config_ui_set_translations(
             gsr::german_menu::kTable,
             static_cast<int>(std::size(gsr::german_menu::kTable)));
+    else if (gs::japanese()) {
+        gbarecomp::config_ui_set_translations(gsr::japanese_menu::kTable,
+            static_cast<int>(std::size(gsr::japanese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::japanese_font::kData, gsr::japanese_font::kSize);
+        gsr::set_wide_font(gsr::japanese_menu_glyphs::kGlyphs);
+    }
+    else if (gs::chinese()) {
+        gbarecomp::config_ui_set_translations(
+            gsr::chinese_menu::kTable,
+            static_cast<int>(std::size(gsr::chinese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::chinese_font::kData, gsr::chinese_font::kSize);
+        gsr::set_wide_font(gsr::chinese_menu_glyphs::kGlyphs);
+    }
     else if (gs::portuguese())
         gbarecomp::config_ui_set_translations(
             gsr::portuguese_menu::kTable,

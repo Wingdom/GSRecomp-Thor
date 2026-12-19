@@ -43,6 +43,35 @@ The pages are **Developer Launcher** (both games or one, plus the launcher),
 **Regenerate code**, **Releases** and **Launcher & Android**. From a shell, the
 scripts in `scripts/` take the same options.
 
+### On Linux
+
+**Build Studio.sh** in the same folder opens the same window
+(`scripts/build_studio.py`, GTK 4: `gtk4` and `python-gobject` on CachyOS).
+Differences from Windows:
+
+- The ROM for each game is picked on **Developer Launcher** (default:
+  `ROMs/The Broken Seal.gba` and `ROMs/The Lost Age.gba`) and is used by every
+  page. Choices are kept in `local/build_studio_linux.json`.
+- It runs `scripts/build_linux.sh` (The Broken Seal, the launcher, `check`),
+  `The Lost Age/scripts/tla_build.sh` and `scripts/build_studio_targets.py`
+  (releases). Each run is one systemd user scope capped at 90% of CPU and RAM,
+  or 50% with **Use fewer system resources**; **Stop** ends the whole scope.
+- A full release regenerates both games' code first. Release scans need NumPy
+  (`python-numpy`).
+- **Windows x64** is cross-compiled with MinGW GCC 15+. It needs a MinGW64
+  SDL2/zlib prefix in `local/windows/mingw64` (or `GSR_WINDOWS_SDK`), an
+  unpacked Windows player release for the bundled compiler in
+  `local/windows/player-package` (or `GSR_WINDOWS_PLAYER_PACKAGE`), and Wine.
+  **Build Windows developer version** writes to `local/build-studio/windows-dev`.
+- **Linux x64 and ARM64** packages are built inside an Ubuntu 24.04 container
+  (`scripts/build_linux_release_container.sh`), which needs rootless Podman and
+  internet. Built directly on CachyOS they need its newer glibc and an AVX2
+  processor. ARM64 on an x64 PC also needs the QEMU AArch64 binfmt handler.
+- **Android** tools go in `~/Android` (`Sdk`, `jdk-21`, `SDL2-2.32.10`,
+  `llvm`), or set `ANDROID_HOME`, `JAVA_HOME` or
+  `local/android/toolchain.txt`. Regenerate both games first. A release uses
+  the key in `local/android/` (or `GSR_ANDROID_KEYSTORE`).
+
 ## Readiness
 
 Developer games show **Needs rebuilding** when their build record is missing,
@@ -54,7 +83,8 @@ match. The inputs are listed in `scripts/developer_build_inputs.txt`:
 - `The Lost Age/` changes affect The Lost Age.
 
 The cartridge indicators track game builds. The launcher cog builds the
-selected game. After changing `launcher/`, close the launcher and use
+selected game, on Windows and Linux (Linux: the scripts and limits of
+Build Studio). After changing `launcher/`, close the launcher and use
 Build Studio's **Rebuild launcher**.
 
 Checks run once in the background when the launcher opens (**Checking
@@ -104,22 +134,22 @@ scripts/build_dev.ps1 -CheckOnly         check dependencies; builds and writes n
 ```
 
 The Broken Seal builds for the language its launcher flag picks
-(`local/broken-seal-language.txt`; English, Spanish, Italian, French or German). Each
+(`local/broken-seal-language.txt`; English, Spanish, Italian, French, German or Japanese). Each
 language has its own ROM and saves: `ROMs/The Broken Seal.gba`, or the same
-name with ` (Spain)`, ` (Italy)`, ` (France)` or ` (Germany)` before `.gba`. USA/Europe uses
-`local/gs011`, Spain `local/es/gs011`, Italy `local/it/gs011`, France `local/fr/gs011`, and Germany
-`local/de/gs011`. `scripts/build_game.ps1` makes localized code with the player
-builder from `config/es`, `config/it`, `config/fr` or `config/de` the first time and whenever
+name with ` (Spain)`, ` (Italy)`, ` (France)`, ` (Germany)` or ` (Japan)` before `.gba`. USA/Europe uses
+`local/gs011`, Spain `local/es/gs011`, Italy `local/it/gs011`, France `local/fr/gs011`, Germany
+`local/de/gs011`, and Japan `local/ja/gs011`. `scripts/build_game.ps1` makes localized code with the player
+builder from `config/es`, `config/it`, `config/fr`, `config/de` or `config/ja` the first time and whenever
 the ROM, configs or gba_recompile change (`local/game_code_revision.txt`
 records the choice). Switching ROM recompiles all the game code.
 
-The Lost Age has the same five language flags, saved independently in
+The Lost Age has the same six language flags, saved independently in
 `local/lost-age-language.txt`. Localized ROMs use `ROMs/The Lost Age` with
-` (Spain)`, ` (Italy)`, ` (France)` or ` (Germany)` before `.gba`; each has its
+` (Spain)`, ` (Italy)`, ` (France)`, ` (Germany)` or ` (Japan)` before `.gba`; each has its
 own saves/states. Game code lives under `The Lost Age/local/es/tla`,
-`local/it/tla`, `local/fr/tla` or `local/de/tla`. Windows developer builds and
+`local/it/tla`, `local/fr/tla`, `local/de/tla` or `local/ja/tla`. Windows developer builds and
 Windows/Linux player builders use the corresponding `config/es`, `config/it`,
-`config/fr` or `config/de`. After changing launcher sources, close it and rebuild
+`config/fr`, `config/de` or `config/ja`. After changing launcher sources, close it and rebuild
 the launcher before selecting a new flag and building The Lost Age.
 
 The build-one/both question uses the flag of the game you selected. Save

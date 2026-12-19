@@ -1578,7 +1578,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     runtime_set_no_bios(args.no_bios ? 1 : 0);
     const bool boot_skip = args.bios_hle && !args.bios_hle_keep_intro &&
                            args.load_state.empty();
-    if (boot_skip) gba::bios_hle_boot_skip(0x08000000u);
+    if (boot_skip) gba::bios_hle_boot_skip(
+        opts.cart_entry ? opts.cart_entry : 0x08000000u);
     if (boot_skip && args.no_bios) {
         // What the BIOS leaves besides the CPU state: POSTFLG set, and the
         // protected-read value latched at its final `bx` to the cart
@@ -1914,6 +1915,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         uint64_t frame;
         unsigned long long vblank;
         uint64_t cycle;
+        HostWindow::AudioBridgeStats audio;
     };
     struct ReportInput {
         uint64_t dispatch;
@@ -1949,7 +1951,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         }
     };
 
-    auto maintain_report_checkpoints = [&]() {
+    auto maintain_report_checkpoints = [&](const HostWindow& win) {
         const auto frame = ppu.frame_count();
         if (report_checkpoints.empty() || frame != report_last_sample_frame) {
             report_party_stats_sample();
@@ -1959,14 +1961,15 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             frame - report_checkpoints.back().frame < FrameHistory::kFrames) return;
         if (report_checkpoints.size() == 2) report_checkpoints.pop_front();
         report_checkpoints.push_back({debug::capture_state(make_snapshot_ctx()), taken,
-                                      frame, g_runtime_vblank_starts, g_runtime_cycles});
+                                      frame, g_runtime_vblank_starts, g_runtime_cycles,
+                                      win.audio_bridge_stats()});
         while (!report_inputs.empty() &&
                report_inputs.front().dispatch < report_checkpoints.front().dispatch)
             report_inputs.pop_front();
         record_report_input(true, 0);
     };
 
-    auto write_report_history = [&](const std::string& folder) {
+    auto write_report_history = [&](const std::string& folder, const HostWindow& win) {
         if (report_checkpoints.empty() || report_inputs.empty()) return;
         const auto& checkpoint = report_checkpoints.front();
         const std::filesystem::path directory(folder);
@@ -1977,8 +1980,17 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         input << "# gbarecomp-cycle-keyinput-v2\n"
               << "# state=report_before.state\n"
               << "# start_dispatch=" << checkpoint.dispatch << "\n"
-              << "# end_dispatch=" << taken << "\n"
-              << "# cycle,keyinput_active_low,cheats,dispatch,frame,host_keys_active_low,host_pressed_mask\n";
+              << "# end_dispatch=" << taken << "\n";
+        const auto write_audio = [&](const char* point, const HostWindow::AudioBridgeStats& audio) {
+            if (!audio.available) return;
+            input << "# audio_" << point << " resets=" << audio.resets
+                  << " underrun_events=" << audio.underruns
+                  << " overflow_source_frames=" << audio.overflow_frames
+                  << " concealment_output_frames=" << audio.concealed_frames << '\n';
+        };
+        write_audio("checkpoint", checkpoint.audio);
+        write_audio("capture", win.audio_bridge_stats());
+        input << "# cycle,keyinput_active_low,cheats,dispatch,frame,host_keys_active_low,host_pressed_mask\n";
         for (const auto& row : report_inputs) {
             input << row.cycle - checkpoint.cycle << ",0x" << std::hex << row.keys << std::dec
                   << ',' << row.cheats << ',' << row.dispatch << ',' << row.frame << ",0x" << std::hex
@@ -2009,14 +2021,14 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
 
     // A present-in-place capture can run inside guest code or an IRQ.
     // Only the outer run loop can turn its request into a loadable state.
-    auto finish_report_savestates = [&]() {
+    auto finish_report_savestates = [&](const HostWindow& win) {
         for (const auto& request : take_report_savestate_requests()) {
             const auto frame = runtime_current_frame();
             std::string error;
             bool saved = false;
             if (request.state_epoch == g_runtime_state_epoch) {
                 saved = do_savestate_save(request.folder + "/report.state", error);
-                if (detailed_reports) write_report_history(request.folder);
+                if (detailed_reports) write_report_history(request.folder, win);
             } else {
                 error = "another savestate was loaded before the dispatch boundary";
             }
@@ -2951,6 +2963,21 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         p.replace_extension(".state" + std::to_string(slot));
         return p.string();
     };
+    auto publish_savestates = [&]() {
+        SavestateTimes times{};
+        for (int slot = 1; slot <= kSavestateSlots; ++slot) {
+            std::error_code ec;
+            const auto written = std::filesystem::last_write_time(slot_path(slot), ec);
+            if (ec) continue;
+            // file_clock has no portable conversion: go through both clocks' now.
+            const auto age = std::filesystem::file_time_type::clock::now() - written;
+            times[slot - 1] = std::chrono::system_clock::to_time_t(
+                std::chrono::system_clock::now() -
+                std::chrono::duration_cast<std::chrono::system_clock::duration>(age));
+        }
+        win.set_savestate_times(times);
+    };
+    if (args.window) publish_savestates();
 
     uint64_t last_presented_frame = ppu.frame_count();
 
@@ -3164,6 +3191,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             // next callback presents the current canonical endpoint.
             frame_interpolation.reset();
         }
+        // Turbo fills the sound queue to the brim, which would leave every
+        // sound late for the next half minute: start clean at normal speed.
+        if (fast_forward_active && !ev.fast_forward) win.reset_audio();
         fast_forward_active = ev.fast_forward;
         turbo_uncapped_active = ev.turbo_uncapped;
         turbo_multiplier_active = ev.turbo_multiplier;
@@ -3246,7 +3276,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (ev.save_slot) {
             std::string path = slot_path(ev.save_slot);
             std::string e;
-            if (do_savestate_save(path, e)) {
+            const bool ok = do_savestate_save(path, e);
+            win.savestate_finished(ev.save_slot, false, ok);
+            if (ok) {
+                publish_savestates();
                 std::printf("savestate_saved slot=%d path=\"%s\"\n",
                             ev.save_slot, path.c_str());
                 std::fflush(stdout);
@@ -3259,7 +3292,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (ev.load_slot) {
             std::string path = slot_path(ev.load_slot);
             std::string e;
-            if (do_savestate_load(path, e)) {
+            const bool ok = do_savestate_load(path, e);
+            win.savestate_finished(ev.load_slot, true, ok);
+            if (ok) {
                 discard_canonical_audio();
                 win.reset_audio();
                 std::printf("savestate_loaded slot=%d path=\"%s\" pc=0x%08x "
@@ -3886,7 +3921,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                            bus.pal_ptr());
                 gbarecomp::invoke_frame_present_override_hook(
                     live_fb.data(), ppu.render_width(), ppu.render_height());
-                finish_report_savestates();
+                finish_report_savestates(win);
                 view_redraw_pending = false;
             }
             if (opts.paused_overlay && live_fb.size() >= ppu.render_bytes()) {
@@ -3918,9 +3953,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                         input_replay_events.size() - input_replay_index - (replay_event_applied ? 1 : 0));
             break;
         }
-        if (detailed_reports) maintain_report_checkpoints();
+        if (detailed_reports) maintain_report_checkpoints(win);
         if (!step_once()) break;
-        finish_report_savestates();
+        finish_report_savestates(win);
         audio_service_pending = false;
         service_audio();
         // GBARECOMP_MEM_DUMP=<frame>:<path>: once the guest reaches that
@@ -3998,7 +4033,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 const bool two_x = present_paced(frame, view_changed,
                                                  turbo_do_present,
                                                  frames_to_pace(frame));
-                finish_report_savestates();
+                finish_report_savestates(win);
                 const uint32_t pre_pacer_us = present_pace_waited_us;
                 if (fast_forward_active) {
                     if (turbo_do_present) ++turbo_presented_frames;

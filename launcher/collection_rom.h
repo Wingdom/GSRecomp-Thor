@@ -1,5 +1,6 @@
 #pragma once
 
+#include "launcher_text.h"
 #include "collection_build.h"
 #include "collection_storage.h"
 #include "emulator_save.h"
@@ -132,7 +133,7 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     // `what`, when given, names the ROM asked for instead of `language`'s.
     const std::string rom = what ? std::string(what)
                                  : std::string(game.stem) + " ROM (" + game.rom_names[language] + ")";
-    const std::string title = *step ? std::string(step) + rom : "Select " + rom;
+    const std::string title = *step ? std::string(step) + rom : std::string(gsr_launcher::lt("Select ")) + rom;
     const std::string listed = std::string(kind.name) + " (" + patterns(kind, ", ", false) + ")";
 #ifdef _WIN32
     SDL_SysWMinfo info{};
@@ -230,8 +231,8 @@ inline void pad_short_rom(const fs::path& root, int choice, fs::path& selected) 
 inline bool confirm_rom_pick(SDL_Window* window, const std::string& title,
                              const std::string& message) {
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose ROM"},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, gsr_launcher::lt("Choose ROM")},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, gsr_launcher::lt("Cancel")}};
     const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, title.c_str(),
                                     message.c_str(), 2, buttons, nullptr};
     int answer = 0;
@@ -260,21 +261,17 @@ inline bool load_romhack(SDL_Window* window, const fs::path& collection, int cho
         rom_detail::pad_short_rom(root, choice, selected);
         std::string sha1;
         const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
-        if (!gsr_launcher::rom_is_romhack(game, found)) {
+        if (!gsr_launcher::rom_in_romhack_menu(game, found)) {
             std::string supported;
             for (int r = 0; r < gsr_launcher::rom_revision_count(game); ++r)
-                if (gsr_launcher::rom_is_romhack(game, r)) supported += std::string("\n") + game.rom_names[r];
+                if (gsr_launcher::rom_in_romhack_menu(game, r)) supported += std::string("\n") + game.rom_names[r];
             error = std::string("That is not a supported ") + game.stem + " romhack.\n\nSupported romhacks:" +
                     supported + "\n\nPatch the USA/Europe ROM with the hack's own patch file, then pick the result.";
             return false;
         }
-        const int previous = rom_language(root, choice);
-        if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, game.stem, managed, error)) {
-            set_rom_language(root, previous, choice);
-            return false;
-        }
+        if (!import_selected_rom(root, selected, game.stem, managed, error, found)) return false;
+        if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
         revision = found;
         return true;
     } catch (const std::exception& e) { error = "Cannot load the romhack: " + std::string(e.what()); return false; }
@@ -302,18 +299,18 @@ inline bool import_emulator_save(SDL_Window* window, const fs::path& collection,
         const int revision = rom_language(root, game);
         const auto files = managed_paths(root, identity.stem, revision);
         const std::string target = std::string(identity.stem) + " (" + identity.rom_names[revision] + ")";
-        const std::string question = "This is a save from " + std::string(identity.stem) + ".\n\n"
-            "Use it as your " + target + " save? Your current save is kept in Saves/Imported.\n\n"
-            "Loading a savestate made before this brings back the old save.";
+        const std::string question = gsr_launcher::trf(
+            "Use this save as your %s save? Your current save is kept in Saves/Imported.\n\nLoading a savestate made before this brings back the old save.",
+            target.c_str());
         const SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Use this save"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
-        const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, "Import emulator save",
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, gsr_launcher::lt("Use this save")},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, gsr_launcher::lt("Cancel")}};
+        const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, gsr_launcher::lt("Import emulator save"),
                                         question.c_str(), 2, buttons, nullptr};
         int answer = 0;
         if (SDL_ShowMessageBox(&dialog, &answer) != 0 || answer != 1) return false;
         emulator_save::install(image, files.save, files);
-        done = "Your " + target + " save is now the emulator save.";
+        done = gsr_launcher::trf("Your %s save is now the emulator save.", target.c_str());
         return true;
     } catch (const std::exception& e) { error = "Cannot import the save: " + std::string(e.what()); return false; }
 }
@@ -336,7 +333,8 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
         const auto cache = gsr_session::game_root(root, choice) / "local" / "launcher-rom.txt";
         const bool any_rom = gsr_session::load_launcher_audio_settings(
             gsr_session::game_root(root, choice)).any_rom;
-        int language = rom_language(root,choice);
+        const int previous = rom_language(root, choice);
+        int language = previous;
         fs::path selected;
         std::ifstream remembered;
         if (!ask) remembered.open(cache, std::ios::binary);
@@ -366,13 +364,10 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
                                              " (" + game.rom_names[language] + ")";
                 std::string message;
                 if (finished_game >= 0 && finished_game <= 1 && finished_game != choice) {
-                    message = std::string(gsr_launcher::kGames[finished_game].stem) +
-                              " is ready.\n\nNext, select your " + expected + " ROM.";
-                } else if (*step) {
-                    message = std::string(step) + expected + " ROM.";
-                } else {
-                    message = "Select your " + expected + " ROM.";
+                    message = gsr_launcher::trf("%s is ready.", gsr_launcher::lt(gsr_launcher::kGames[finished_game].stem)) + "\n\n";
                 }
+                message += *step ? step + expected + " ROM."
+                                 : gsr_launcher::trf("Select your %s ROM.", expected.c_str());
                 if (!rom_detail::confirm_rom_pick(window, game.stem, message)) return false;
             }
             if (!rom_detail::pick(window, root / "ROMs", choice, language, selected, error, step))
@@ -389,21 +384,19 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
             if (found >= 0 && found != language &&
                 gsr_launcher::rom_language_row(game, found) == gsr_launcher::rom_language_row(game, language)) {
-                if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
                 language = found;
             }
         }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, game.stem, managed, error)) return false;
+        if (!import_selected_rom(root, selected, game.stem, managed, error, language)) return false;
         if (!rom_detail::validate(managed.rom, choice, any_rom, error, language)) return false;
-        fs::create_directories(cache.parent_path());
-        std::ofstream output(cache, std::ios::binary | std::ios::trunc);
         const auto text = storage_detail::text(managed.rom) + "\n";
-        if (!output || !output.write(text.data(), static_cast<std::streamsize>(text.size()))) {
+        if (!gba::replace_file(cache, text.data(), text.size(), nullptr)) {
             error = "Cannot remember the selected ROM."; return false;
         }
-        output.close();
-        if (!output) { error = "Cannot remember the selected ROM."; return false; }
+        if (language != previous && !set_rom_language(root, language, choice)) {
+            error = "Could not save the ROM choice."; return false;
+        }
         rom = managed.rom;
         return true;
     } catch (const std::exception& e) { error = "Cannot prepare the ROM: " + std::string(e.what()); return false; }
@@ -420,8 +413,10 @@ inline bool clean_build_rom(SDL_Window* window, const fs::path& collection, int 
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, gsr_launcher::kGames[choice].title,
                              message.c_str(), window);
     fs::path clean;
-    if (!rom_detail::pick(window, collection / "ROMs", choice, rom_language(collection, choice),
-                          clean, error, "Step 1 of 2 - your CLEAN, unpatched ")) return false;
+    const int revision = rom_language(collection, choice);
+    const char* step = gsr_launcher::rom_is_language(gsr_launcher::kGames[choice], revision)
+        ? "Step 1 of 2 - your CLEAN, unpatched " : "Step 1 of 2 - the ROM to BUILD - ";
+    if (!rom_detail::pick(window, collection / "ROMs", choice, revision, clean, error, step)) return false;
     if (!check_clean_build_rom(clean, collection, choice, error)) return false;
     rom = clean;
     return true;

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 
+#include "menu_text.h"
 #include "new_game_flow.h"
 #include "run_code.h"
 

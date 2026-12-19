@@ -25,6 +25,12 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Recompiler and generated code
 
+- **Instructions that also serve as literal data.** A verified
+  `[[extra_func]]` may declare `overlaps_data = true` for one aligned
+  instruction inside a declared data range. The finder accepts the exact PC
+  and mode as code and keeps the full data range for other discovery. The
+  config requires an evidence note.
+
 - **Interpreter handoffs through import veneers.** An interpreted call can
   reach known native code through a tail branch in an unknown veneer, including
   Thumb LDR/BX imports. The bridge now hands off that pending call when its
@@ -145,6 +151,11 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### BIOS and no-BIOS mode
 
+- **VBlankIntrWait halts in no-BIOS mode.** SWI 0x05 takes the Halt path in
+  `runtime_swi` (`runtime_arm.cpp`) when no BIOS runs it.
+- **A game can name its cart entry.** `RunOptions::cart_entry` is where the
+  boot hand-off goes instead of 0x08000000 (0 keeps that), for a patched ROM
+  whose reset vector runs a loader first. From PR 56 by Tikily.
 - **No-BIOS mode.** `--no-bios` / `GBARECOMP_NO_BIOS=1` (`runtime_set_no_bios`,
   `g_runtime_no_bios`): no BIOS file is resolved, loaded or executed. Boot uses
   `bios_hle_boot_skip(0x08000000)`, POSTFLG = 1 and the post-boot open-bus word.
@@ -179,6 +190,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### PPU, wider views and the field renderer
 
+- **Bitmap modes 3 to 5.** Both scanline renderers (`gba_ppu.cpp`) draw BG2's
+  bitmap, page flip included; wide margins stay blank, and BG2's affine
+  registers are not applied. From PR 56 by Tikily.
 - **Optional full-precision affine margin gradients.** `SceneMarginLayer`
   accepts reference-X/Y and PA/PC gradients above/below the native rows. TLA
   validates its original world-map geometry against all captured rows before
@@ -302,8 +316,32 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   when `GSR_COVER_CARTRIDGE` names a 32-bit BMP (`GSR_COVER_CARTRIDGE_GAME` sets
   the glow colour), `draw_screen_veil` draws it centred over the black cover.
 
+### Savestates page
+
+- F1 > Savestates (`host_config_ui.cpp`, also a tile on the phone menu) lists
+  the nine F-key slots with their date and time. It sets the same
+  `Events::save_slot` / `load_slot` requests, asks before replacing or loading
+  a slot, and reports a failed save or load. A load that worked closes the menu.
+
 ### Audio and music mods
 
+- **Music, effects and speech volumes (#50).** F1 > Audio saves three percentages
+  in `game_options.ini`; `local_music_m4a.h` scales each voice's gain at the
+  Music mod's existing hooks, by the voice's m4a player. 100% leaves the
+  driver's own path untouched. Recordings follow the music volume.
+- **Sound while the game falls behind (#26).** The resampler's stall
+  concealment loops recent audio for at most one cushion (`target_ms`), then
+  fades to silence and primes again. It used to loop, buzzing, without end.
+- **Sound delay after Turbo.** Releasing Turbo empties the sound queue, which
+  Turbo left full (about 290 ms), and a reset in play primes at the steady
+  cushion (60 ms). Only the boot waits for the 250 ms pre-roll. The servo
+  needed about 40 s to drain either.
+- **Linux windows in the background (#26).** When the game window loses focus,
+  the host presents without waiting for VSync. A hidden window's synchronized
+  present blocks 50-100 ms, which slowed the game and starved the sound.
+- **Audio queue overflow.** The resampler advances its read cursor before
+  an overflowing write would overwrite any sample in its interpolation
+  window. This keeps the resumed playback from sampling newly wrapped data.
 - **Area soundtrack integration.** The host exposes an
   optional game-owned F1 Music page (hidden unless registered), and a shared
   `AreaMusic` enable key. Integer options support batch edits and prefix resets under
@@ -351,6 +389,28 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Host window, input, hotkeys and menus
 
+- **An outline font for the F1 menu.** `config_ui_set_cjk_font` replaces the
+  ROM's 8x8 letters with an embedded TrueType/OpenType font, for languages
+  those tiles cannot hold (Chinese, Japanese). From PR 56 by Tikily.
+  `config_ui_set_private_letters` adds 12x12 letters copied from the ROM, for
+  names written in a ROM's own character set.
+- **Android filter colours.** When screen filters are available on OpenGL ES,
+  the CPU-rendered picture is uploaded as RGBA32. Raw filter shaders can
+  sample its channels directly with the same order as GPU-rendered scenes.
+- **Android floating controls.** Menu and speed-up positions share the
+  on-screen button layout settings. Drag them during play or in the
+  layout editor. At their default side positions, they tuck away when idle.
+- **Nvidia Shield remotes.** The Shield's virtual remotes (18D1:0100) are
+  used only when no other controller is attached, and a controller
+  connected later takes over from them. On Android TV the F1 menu listens
+  to every gamepad, as the launcher does.
+- **SoundBias keeps the output rate.** The high-level BIOS call changed the
+  whole SOUNDBIAS register. It now moves only the level (bits 0-9), as the
+  BIOS does. The Broken Seal calls it when it wakes from sleep mode, which
+  halved the mixer rate and made every sound play twice as fast.
+- **Controller disconnect.** The active pad closes on removal. The game
+  clears its debounced trigger and stick states and opens the first
+  compatible controller still attached.
 - **Text editing takes input priority.** A shared active-
   editor predicate combines ImGui's requested text capture with its immediate
   active InputText state. Menu/Cheats overrides, held Turbo, global paging/
@@ -514,6 +574,12 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Crash reports, F12 captures and diagnostics
 
+- **Audio in detailed reports.** `report_inputs.csv` includes the host
+  audio bridge's reset count, underruns, overflow drops and concealment
+  at both the replay checkpoint and the capture.
+- **Android fault location.** The ARM64 crash report writes the instruction
+  address and registers from the signal context, as on Linux. Android still
+  leaves the native backtrace to the system crash log.
 - **Shared crash-state writer.** `memory_snapshot.cpp` owns
   `gsr_install_crash_snapshot_writer` (callback for `crash_memory.bin` and, with
   the F1 Crash log option, `crash_trail.csv`); both runners install it right
@@ -529,6 +595,18 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **Mali report readback.** On Android, a manual capture with Detailed bug
   reports enabled saves the visible picture and available field texture on
   Mali GPUs. Automatic GPU fault captures only read pixels in Mali test mode.
+- **Mali-G52 background depth.** Android Mali-G52 uses the original
+  per-fragment background depth in both background shaders. The existing
+  safe GL switch also selects it for replay and diagnostics.
+- **Intel Iris Xe shaders.** On Windows driver 31.0.101.4502, the shared
+  field renderer selects the existing single-record sprite path and
+  general background shader automatically.
+- **Game-supplied window in the margins.** `IrisWindow::margins_only` lets a
+  game place its window exactly outside the 240x160 picture while the
+  console's own rows still decide inside it.
+- **Clipped blend circles.** When a circular blend window is clipped at
+  the top of the console picture, the renderer can extend it from two
+  scanlines. The original scanline edges still control native pixels.
 - **Host profiler** (`runtime_bus_bridge.cpp`). While the target is suspended
   only registers and phase/frame atomics are read; the earlier in-process
   Windows x64 caller unwind (it could block behind the loader lock) was removed.
@@ -641,6 +719,14 @@ All null or off by default and installed by the game's runner. `RunOptions`:
   bars, flat-colour fades, Lighthouse beam glow, seamless world-map quakes, the
   zoomed R-button map and the 512x384 Select map are composed on the GPU for
   both PC and phones without copying pictures back to the CPU.
+
+- **World-map copy chosen per frame** (`src/runtime/world_map_source.*`
+  `match_screen`, replacing `restore_previous`): the map built from the
+  game's memory is used unless the one used before it matches the screen
+  better, decided anew each frame. A half-refilled tile table could pass the
+  old 80% test, become the fallback, and then stay for good. When both match
+  equally, a map from memory that still changes loses: the part outside the
+  screen is refilled last.
 
 ## What was left out of this copy
 

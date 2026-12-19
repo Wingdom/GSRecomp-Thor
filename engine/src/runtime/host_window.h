@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "host_config_ui.h"
+
 namespace gbarecomp {
 
 // Optional host-side music playback (music mods) from the recordings in
@@ -124,6 +126,10 @@ public:
     void adjust_scale(int delta);       // integer window scale, clamped 1..8
     void set_volume(int pct);           // 0..100, applied to pushed samples
     int  volume() const;
+    // F1 > Savestates: when each slot was saved, and how a save or load of a
+    // slot went. A load that worked closes the menu.
+    void set_savestate_times(const SavestateTimes& times);
+    void savestate_finished(int slot, bool load, bool ok);
     void set_fps_readout(bool on);      // presents-per-second in the title bar
     bool fps_readout() const;
     double display_refresh_hz() const;
@@ -173,10 +179,16 @@ public:
     void set_turbo_audio_muted(bool on);
     // Flush host-side audio history after a guest savestate load.
     void reset_audio();
-    // Read bounded host bridge loss counters. The Turbo wall path treats any
-    // new loss after activation as a fatal fallback condition.
-    void audio_bridge_stats(std::uint64_t* underruns,
-                            std::uint64_t* overflows) const;
+    struct AudioBridgeStats {
+        bool available = false;
+        std::uint64_t resets = 0;
+        std::uint64_t underruns = 0;
+        std::uint64_t overflow_frames = 0;
+        std::uint64_t concealed_frames = 0;
+    };
+    // Sample the host bridge for a detailed report. Loss counters start over
+    // each time the bridge is reset.
+    AudioBridgeStats audio_bridge_stats() const;
 
     struct Events {
         bool     quit = false;

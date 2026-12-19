@@ -86,6 +86,7 @@
 #include <string>
 #include <vector>
 
+#include "../../shared_game/field_character.h"
 #include "gba_bus.h"
 #include "runtime.h"
 #include "runtime_arm.h"
@@ -296,7 +297,7 @@ const rp::Game& rp_game() {
     // story levels (hero table +0x96).
     static const rp::Game g{
         0x02000030u, kRecords, kRecordSize, TLA_ROM(0x080AF4E4u), TLA_ROM(0x080B2364u),
-        {TLA_ROM(0x080C15F4u), kClasses, true},
+        {TLA_ROM(0x080C15F4u), kClasses, true, kClasses},
         8, {28, 28, 28, 28, 5, 5, 5, 18},
         kKeys, static_cast<int>(std::size(kKeys)),
         kStarters,  // Felix and Jenna, there from the first scene
@@ -494,14 +495,10 @@ std::uint32_t g_return = 0;
 
 std::string hero_name(unsigned id) {
     gba::GbaBus* b = bus();
-    std::string name;
-    for (std::uint32_t i = 0; b && i < 14u; ++i) {
-        const std::uint8_t c = b->read8(record(id) + i);
-        if (c == 0) break;
-        if (c < 0x20u) { name.clear(); break; }
-        name += static_cast<char>(c);
-    }
-    return name.empty() ? kHeroNames[id] : name;
+    const std::string name = gsr::record_name([&](std::size_t i) -> std::uint8_t {
+        return b ? b->read8(record(id) + static_cast<std::uint32_t>(i)) : std::uint8_t{0};
+    });
+    return name.empty() ? gsr::menu_text(kHeroNames[id]) : gsr::rom_name(name);
 }
 
 gsr::new_game::Options flow_options() {
@@ -517,7 +514,7 @@ gsr::new_game::Options flow_options() {
     o.heroes.assign(std::begin(kPickOrder), std::end(kPickOrder));
     o.hero_name = hero_name;
     o.fresh_seed = [] { return rp::fresh_seed(); };
-    o.text = [](const char* s) { return tla_menu_label(s); };
+    o.text = [](const char* s) { return gsr::menu_text(s); };
     o.ask_code = gsr::code_box::asker(o.text);
     return o;
 }
@@ -957,7 +954,7 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h, bool touch 
         },
         [](const std::string& text) { return static_cast<int>(tla_menu_text_width(text)); },
         put,
-        [](const char* s) { return tla_menu_label(s); },
+        [](const char* s) { return gsr::menu_text(s); },
         kTlaGlyphLetter, kTlaGlyphShadow, 3, 17, gsr::new_game::View::kLabelX, touch);
 }
 

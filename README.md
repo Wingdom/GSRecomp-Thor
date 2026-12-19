@@ -16,10 +16,10 @@ temporarily run through an interpreter while it is compiled into native code.
 
 No game data is in this repository or in the releases. You supply your own
 legally obtained ROMs; the game code is generated from them on your machine.
-English (USA/Europe), Spanish, Italian, French and German ROMs are supported,
-along with the Brazilian Portuguese and Polish fan translations and several
-romhacks (listed below). The launcher checks each ROM's SHA-1 unless you enable
-**Skip the ROM check**.
+English (USA/Europe), Spanish, Italian, French, German and Japanese ROMs are
+supported, along with the Brazilian Portuguese and Polish fan translations, Chinese
+fan translations for both games and several romhacks (listed below). The
+launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 
 > [!WARNING]
 > **Work in progress.** Both games are in public testing (pre-release
@@ -48,6 +48,18 @@ Control bindings live in `Controls/` and are shared; other F1 settings remain
 per game. On first launch, existing bindings from that game seed the shared
 settings.
 
+Save states are on the **Savestates** page of the in-game menu (F1, or the
+menu button on Android): nine slots, usable by touch, controller or mouse.
+With a keyboard, **Shift + F2** saves to slot 1 and **F2** loads it; **F3**
+through **F10** work the same way for slots 2 through 9. Loading one also puts
+back the in-game save from that moment.
+
+To play a romhack, open **Romhack** under that game's cartridge and select
+the hack. Use **Load another romhack** the first time. The launcher shows
+the selected hack under the cartridge. Select a language flag to switch
+back to that language's regular game. Each supported revision has its own
+build, save and savestates.
+
 Each game's README describes its features and game-specific build steps:
 [The Broken Seal](The%20Broken%20Seal/README.md) and
 [The Lost Age](The%20Lost%20Age/README.md). The
@@ -56,11 +68,11 @@ version changed; updating can make the launcher prepare your game code again.
 
 ## Features
 
-- **Languages and romhacks.** English, Spanish, Italian, French and German
-  ROMs, plus the Brazilian Portuguese and Polish fan translations (flags under
-  each cartridge). The **Romhack** button takes Golden Sun Reloaded, Dawn of
-  Djinn, Jenna Edition, Maheo Hack and Polish Balance Age from a patched ROM.
-  Each has its own saves.
+- **Languages and romhacks.** English, Spanish, Italian, French, German and
+  Japanese ROMs, plus the Brazilian Portuguese and Polish fan translations and Chinese
+  fan translations for both games (flags under each cartridge). The **Romhack**
+  button takes Golden Sun Reloaded, Dawn of Djinn, Jenna Edition, Maheo Hack
+  and Polish Balance Age from a patched ROM. Each has its own saves.
 - **Quality of Life.** Pause → Quality of Life: walking speed, encounter rate,
   battle speed (2x or 4x), view size, Better Psynergy, trackers and more.
   New Game offers a Randomizer and Challenge Mode.
@@ -132,7 +144,7 @@ generated code stay in its own folder.
 ## Building
 
 See [BUILDING.md](BUILDING.md). In short: the launcher builds a game from its
-cartridge or the gold cog, and **Build Studio.bat** handles developer builds,
+cartridge or the gold cog, and **Build Studio.bat** (Linux: **Build Studio.sh**) handles developer builds,
 code regeneration and releases.
 
 ## Credits

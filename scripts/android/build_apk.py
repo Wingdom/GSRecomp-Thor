@@ -16,7 +16,7 @@ the APK, so it can be shared like the PC release.
   --package-only  repack without compiling.
 
 Tools (BUILDING.md "Android"): NDK r29, build-tools, platform, JDK 21, the
-SDL 2.32.10 and LLVM 21.1.8 sources under %LOCALAPPDATA%\\Android.
+SDL 2.32.10 and LLVM 21.1.8 sources in the configured Android tools directory.
 """
 
 from __future__ import annotations
@@ -76,6 +76,8 @@ def installed(parent: Path, pinned: str, glob: str) -> Path:
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from release_builder_data import tbs_data, tla_data
 
 TOOLCHAIN_LOCATION = ROOT / "local" / "android" / "toolchain.txt"
 configured_location = (
@@ -110,6 +112,7 @@ if not WINDOWS and not (JDK / "bin" / "javac").exists():
         if not _javac:
             fail("set GSR_JDK to a JDK home, or put javac on PATH")
         JDK = Path(_javac).resolve().parent.parent
+EXE = ".exe" if WINDOWS else ""
 SDL2_SOURCE = ANDROID_DIR / "SDL2-2.32.10"
 LLVM_SOURCE = ANDROID_DIR / "llvm"            # llvm-project 21.1.8 (llvm, clang, lld)
 LLVM_BUILD = ANDROID_DIR / "llvm-build"
@@ -135,7 +138,9 @@ DEBUGGABLE = True
 # (--version); without one, the build time.
 APP_VERSION = None
 
-KEYSTORE = ROOT / "local" / "android" / "gsrecomp-sideload.keystore"
+KEYSTORE = Path(os.environ.get(
+    "GSR_ANDROID_KEYSTORE", ROOT / "local" / "android" / "gsrecomp-sideload.keystore"
+)).expanduser()
 KEY_ALIAS = "gsrecomp"
 # Android only needs the same key every time, so a new APK installs over the
 # old one and keeps the player's saves; this is not a secret.
@@ -149,7 +154,12 @@ TLA_BUILD = TLA / "build" / "tla_android"
 
 def missing_tools() -> list[Path]:
     return [
-        path for path in (NDK, BUILD_TOOLS, ANDROID_JAR, JDK, SDL2_SOURCE, LLVM_SOURCE / "llvm")
+        path for path in (ANDROID_TOOLCHAIN, BUILD_TOOLS / f"aapt2{EXE}",
+                          BUILD_TOOLS / ("apksigner.bat" if WINDOWS else "apksigner"),
+                          BUILD_TOOLS / ("d8.bat" if WINDOWS else "d8"),
+                          BUILD_TOOLS / f"zipalign{EXE}", ANDROID_JAR, JDK / "bin" / f"javac{EXE}",
+                          NDK_LLVM / "bin" / f"llvm-strip{EXE}",
+                          SDL2_SOURCE / "include" / "SDL.h", LLVM_SOURCE / "llvm" / "CMakeLists.txt")
         if not path.exists()
     ]
 
@@ -178,20 +188,18 @@ def ninja() -> str:
 
 def no_other_build() -> None:
     """Only one build may run at a time: overlapping builds corrupt libraries."""
-    # Windows lists processes with tasklist (CSV); POSIX with ps. Match on the
-    # command name only, so a path containing "clang" is not a false positive.
-    names = {exe(n) for n in (
-        "cmake", "ninja", "make", "mingw32-make",
-        "gcc", "g++", "cc", "c++", "cc1", "cc1plus",
-        "clang", "clang++", "lto1", "lto-wrapper",
-        "ld", "ld.lld", "collect2", "gsr_builder", "tla_builder")}
+    watched = {
+        "cmake.exe", "ninja.exe", "make.exe", "mingw32-make.exe",
+        "gcc.exe", "g++.exe", "cc.exe", "c++.exe", "cc1.exe", "cc1plus.exe",
+        "clang.exe", "clang++.exe", "lto1.exe", "lto-wrapper.exe",
+        "ld.exe", "ld.lld.exe", "collect2.exe", "gsr_builder.exe", "tla_builder.exe",
+    }
     if WINDOWS:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+        out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True)
         running = {row[0].lower() for row in csv.reader(out.splitlines()) if row}
     else:
-        out = subprocess.run(["ps", "-eo", "comm="], capture_output=True, text=True).stdout
-        running = {line.strip().lower() for line in out.splitlines()}
-    busy = sorted(names & running)
+        running = {name + ".exe" for name in subprocess.check_output(["ps", "-eo", "comm="], text=True).split()}
+    busy = sorted(watched & running)
     if busy:
         fail("another build is running (" + ", ".join(busy) + "). Wait for it to finish.")
 
@@ -207,8 +215,6 @@ def android_cmake(source: Path, build: Path, extra: list) -> None:
         if (Path(entries.get("CMAKE_TOOLCHAIN_FILE", "")) != ANDROID_TOOLCHAIN
                 or Path(entries.get("GSR_ANDROID_SDL2_DIR", "")) != SDL2_SOURCE):
             fresh = ["--fresh"]
-        elif (build / "build.ninja").exists():
-            return
     print(f"Configuring {build} ...")
     run(["cmake", *fresh, "-S", source, "-B", build, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja()}",
          f"-DCMAKE_TOOLCHAIN_FILE={ANDROID_TOOLCHAIN}",
@@ -229,19 +235,17 @@ def build_phone_llvm() -> Path:
         return llvm
     host = LLVM_BUILD / "host"
     tblgen = host / "bin"
+    host_compilers = (["-DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe",
+                       "-DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe"] if WINDOWS else [])
     common = ["-DCMAKE_BUILD_TYPE=Release", "-DLLVM_TARGETS_TO_BUILD=AArch64",
               "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
               "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DCLANG_INCLUDE_TESTS=OFF",
               "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_LIBXML2=OFF"]
-    if not (tblgen / exe("clang-tblgen")).exists():
+    if not (tblgen / f"clang-tblgen{EXE}").exists():
         print("Building LLVM's table generators for this PC ...")
         run(["cmake", "-S", LLVM_SOURCE / "llvm", "-B", host, "-G", "Ninja",
              f"-DCMAKE_MAKE_PROGRAM={ninja()}",
-             # Windows builds the tablegens with MinGW; on Linux the
-             # system compiler is the right one, so let CMake find it.
-             *(["-DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe",
-                "-DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe"]
-               if WINDOWS else []),
+             *host_compilers,
              "-DLLVM_ENABLE_PROJECTS=clang", *common])
         run([ninja(), "-C", host, "llvm-tblgen", "clang-tblgen", "llvm-min-tblgen"])
     if not (android / "build.ninja").exists():
@@ -254,8 +258,8 @@ def build_phone_llvm() -> Path:
              "-DLLVM_HOST_TRIPLE=aarch64-linux-android",
              f"-DLLVM_DEFAULT_TARGET_TRIPLE=aarch64-linux-android{MIN_SDK}",
              f"-DLLVM_NATIVE_TOOL_DIR={tblgen}",
-             f"-DLLVM_TABLEGEN={tblgen / exe("llvm-tblgen")}",
-             f"-DCLANG_TABLEGEN={tblgen / exe("clang-tblgen")}",
+             f"-DLLVM_TABLEGEN={tblgen / ('llvm-tblgen' + EXE)}",
+             f"-DCLANG_TABLEGEN={tblgen / ('clang-tblgen' + EXE)}",
              "-DLLVM_TOOL_LLVM_DRIVER_BUILD=ON", "-DLLVM_INCLUDE_DOCS=OFF",
              "-DLLVM_INCLUDE_UTILS=OFF", "-DCLANG_INCLUDE_DOCS=OFF",
              "-DCLANG_ENABLE_ARCMT=OFF", "-DCLANG_ENABLE_STATIC_ANALYZER=OFF",
@@ -270,9 +274,10 @@ def build_phone_llvm() -> Path:
     run([ninja(), "-C", android, "llvm-driver", "clang-resource-headers"])
     # The driver build "links" every tool name to the program; Windows makes
     # each a full copy (about 1.5 GB each, 65 GB in all). Only llvm is used.
-    for copy in (android / "bin").iterdir():
-        if copy.name != "llvm":
-            copy.unlink()
+    if WINDOWS:
+        for copy in (android / "bin").iterdir():
+            if copy.name != "llvm":
+                copy.unlink()
     return llvm
 
 
@@ -281,7 +286,7 @@ def build_phone_llvm() -> Path:
 def corpus(path: Path, check: str) -> Path:
     if not (path / check).exists():
         fail(f"no generated game code in {path}. The Android build configures from this PC's "
-             "game code (as the Linux release does); build both games on Windows first.")
+             "game code; regenerate both games in Build Studio first.")
     return path
 
 
@@ -303,7 +308,7 @@ def release_settings(version: str | None) -> list[str]:
 
 def build_native(check_games: bool, version: str | None, profiling: bool = False) -> None:
     tbs_corpus = corpus(TBS / "local" / "gs011_block", "main/dispatch_table.cpp")
-    tla_corpus = corpus(TLA / "local" / "tla_block", "main/dispatch_table.cpp")
+    tla_corpus = corpus(TLA / "local" / ("tla_block" if WINDOWS else "tla_linux_block"), "main/dispatch_table.cpp")
     android_cmake(TBS, TBS_BUILD, [
         "-DGSR_BUILD_LOCAL_RUNNER=ON", "-DGSR_SPLIT_GAME_CODE=ON", "-DGSR_ENABLE_LTO=OFF",
         "-DGSR_DEBUG_SYMBOLS=OFF", "-DGSR_GAME_CODE_OPT=-Og",
@@ -334,7 +339,7 @@ def audit_tail_jumps(objects_dir: Path) -> None:
     """Every guest jump must be a host jump (scripts/tail_jump_audit.py)."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import tail_jump_audit
-    objdump = str(NDK_LLVM / "bin" / exe("llvm-objdump"))
+    objdump = str(NDK_LLVM / "bin" / f"llvm-objdump{EXE}")
     try:
         bad = tail_jump_audit.audit([objects_dir], objdump, "arm64")
     except (RuntimeError, subprocess.CalledProcessError) as error:
@@ -344,40 +349,6 @@ def audit_tail_jumps(objects_dir: Path) -> None:
 
 
 # ---- the files the app unpacks on the phone --------------------------------
-
-def tbs_data(add) -> None:
-    """The Broken Seal's builder/data."""
-    def language(source: Path, dest: str, extra: list[str]) -> None:
-        for name in ["game_code_plan.txt", "main.toml", "overlay-registry.inc", *extra]:
-            add(source / name, f"{dest}/{name}")
-        for line in (source / "game_code_plan.txt").read_text(encoding="utf-8").splitlines():
-            parts = line.split("#", 1)[0].split()
-            if len(parts) >= 3 and parts[0] == "transient":
-                add(source / parts[2], f"{dest}/{parts[2]}")
-        for toml in sorted((source / "overlays").glob("*.toml")):
-            add(toml, f"{dest}/overlays/{toml.name}")
-    data = "games/The Broken Seal/builder/data"
-    language(TBS / "config" / "usa", data, [])
-    for code in later_revisions(TBS / "src" / "rom_revisions.inc"):
-        language(TBS / "config" / code, f"{data}/{code}", ["overlay-sources.txt"])
-
-
-def later_revisions(revision_list: Path) -> list[str]:
-    """Every revision code after USA/Europe (languages, then patched ROMs)."""
-    codes = re.findall(r'^GSR_ROM_REVISION\("([a-z]{2})"', revision_list.read_text(encoding="utf-8"), re.M)
-    return codes[1:]
-
-
-def tla_data(add) -> None:
-    data = "games/The Lost Age/builder/data"
-    add(TLA / "config" / "tla" / "main.toml", f"{data}/main.toml")
-    for toml in sorted((TLA / "config" / "tla" / "reloc").glob("*.toml")):
-        add(toml, f"{data}/reloc/{toml.name}")
-    for code in later_revisions(TLA / "src" / "tla_rom_revisions.inc"):
-        add(TLA / "config" / code / "main.toml", f"{data}/{code}/main.toml")
-        for toml in sorted((TLA / "config" / code / "reloc").glob("*.toml")):
-            add(toml, f"{data}/{code}/reloc/{toml.name}")
-
 
 def payload(path: Path, llvm_build: Path) -> None:
     files: dict[str, Path] = {}
@@ -401,8 +372,8 @@ def payload(path: Path, llvm_build: Path) -> None:
         add(ROOT / "assets" / asset, f"assets/{asset}")
     if (ROOT / "assets" / "cartridge_shell.png").stat().st_size < 10_000:
         fail("assets/cartridge_shell.png is a placeholder: restore it from git")
-    tbs_data(add)
-    tla_data(add)
+    tbs_data(TBS, add)
+    tla_data(TLA, add)
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
@@ -434,6 +405,8 @@ def payload(path: Path, llvm_build: Path) -> None:
     # Licences of what the app carries.
     add(ROOT / "engine" / "LICENSE", "licenses/ENGINE_LICENSE.txt")
     add(ROOT / "engine" / "THIRD_PARTY_ATTRIBUTION.md", "licenses/THIRD_PARTY_ATTRIBUTION.md")
+    for font in sorted((ROOT / "licenses").glob("*-OFL.txt")):  # the Chinese and Japanese letters
+        add(font, f"licenses/{font.name}")
     add(LLVM_SOURCE / "llvm" / "LICENSE.TXT", "licenses/LLVM_LICENSE.txt")
     add(SDL2_SOURCE / "LICENSE.txt", "licenses/SDL2_LICENSE.txt")
     add(NDK / "NOTICE", "licenses/ANDROID_NDK_NOTICE.txt")
@@ -450,14 +423,14 @@ def payload(path: Path, llvm_build: Path) -> None:
 def strip_into(source: Path, dest: Path) -> None:
     if not source.exists():
         fail(f"missing {source}")
-    run([NDK_LLVM / "bin" / exe("llvm-strip"), "--strip-unneeded", "-o", dest, source])
+    run([NDK_LLVM / "bin" / f"llvm-strip{EXE}", "--strip-unneeded", "-o", dest, source])
 
 
 def ensure_keystore() -> None:
     if KEYSTORE.exists():
         return
     KEYSTORE.parent.mkdir(parents=True, exist_ok=True)
-    run([JDK / "bin" / exe("keytool"), "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS,
+    run([JDK / "bin" / f"keytool{EXE}", "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS,
          "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
          "-storepass", KEY_PASSWORD, "-keypass", KEY_PASSWORD,
          "-dname", "CN=Golden Sun Recompiled sideload"], env=tool_env())
@@ -514,7 +487,7 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
 
     sources = [*sorted((HERE / "java").rglob("*.java")),
                *sorted((SDL2_SOURCE / "android-project" / "app" / "src" / "main" / "java").rglob("*.java"))]
-    run([JDK / "bin" / exe("javac"), "-source", "8", "-target", "8", "-nowarn",
+    run([JDK / "bin" / f"javac{EXE}", "-source", "8", "-target", "8", "-nowarn",
          "-Xlint:-options", "-encoding", "UTF-8", "-bootclasspath",
          os.pathsep.join([str(ANDROID_JAR), str(BUILD_TOOLS / "core-lambda-stubs.jar")]),
          "-d", stage / "java", *sources], env=env)
@@ -522,7 +495,7 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
     with zipfile.ZipFile(classes, "w") as jar:  # one jar: d8.bat's command line is short
         for cls in sorted((stage / "java").rglob("*.class")):
             jar.write(cls, cls.relative_to(stage / "java").as_posix())
-    run([BUILD_TOOLS / bat("d8"), "--release", "--min-api", str(MIN_SDK),
+    run([BUILD_TOOLS / ("d8.bat" if WINDOWS else "d8"), "--release", "--min-api", str(MIN_SDK),
          "--lib", ANDROID_JAR, "--output", stage, classes], env=env)
 
     manifest = (HERE / "AndroidManifest.xml.in").read_text(encoding="utf-8")
@@ -532,9 +505,9 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
     res = stage / "res"
     app_icon(res)
     compiled = stage / "res.zip"
-    run([BUILD_TOOLS / exe("aapt2"), "compile", "--dir", res, "-o", compiled])
+    run([BUILD_TOOLS / f"aapt2{EXE}", "compile", "--dir", res, "-o", compiled])
     base = stage / "base.apk"
-    run([BUILD_TOOLS / exe("aapt2"), "link", "-o", base, "-I", ANDROID_JAR,
+    run([BUILD_TOOLS / f"aapt2{EXE}", "link", "-o", base, "-I", ANDROID_JAR,
          "--manifest", stage / "AndroidManifest.xml",
          "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
          "--version-code", str(int(time.time() // 60)),  # newer builds install over older
@@ -567,13 +540,13 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
         for lib in sorted(libs.iterdir()):
             apk.write(lib, f"lib/{ABI}/{lib.name}")
     aligned = stage / "aligned.apk"
-    run([BUILD_TOOLS / exe("zipalign"), "-P", "16", "-f", "4", unsigned, aligned])
+    run([BUILD_TOOLS / f"zipalign{EXE}", "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
     output.parent.mkdir(parents=True, exist_ok=True)
-    run([BUILD_TOOLS / bat("apksigner"), "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
+    run([BUILD_TOOLS / ("apksigner.bat" if WINDOWS else "apksigner"), "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
          "--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}",
          "--out", output, aligned], env=env)
-    run([BUILD_TOOLS / bat("apksigner"), "verify", output], env=env)
+    run([BUILD_TOOLS / ("apksigner.bat" if WINDOWS else "apksigner"), "verify", output], env=env)
     return output
 
 
@@ -584,6 +557,7 @@ def main() -> None:
     parser.add_argument("--package-only", action="store_true")
     parser.add_argument("--check-tools", action="store_true", help="check Android prerequisites without building")
     parser.add_argument("--release-progress", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--output", type=Path, help="write the signed APK to this path")
     parser.add_argument("--version", help="release version the launcher reports (default: the last release's)")
     parser.add_argument("--release", action="store_true",
                         help="an APK to share: not open to adb's debugging")
@@ -597,6 +571,8 @@ def main() -> None:
     if args.mali_test and (args.release or args.profiling):
         fail("--mali-test cannot be used with --release or --profiling")
     missing = missing_tools()
+    if args.release and not KEYSTORE.is_file():
+        missing.append(KEYSTORE)
     if args.check_tools:
         for path in missing:
             print(f"Missing Android tool: {path}")
@@ -608,6 +584,8 @@ def main() -> None:
     global DEBUGGABLE, APP_VERSION, OUTPUT
     if args.profiling:
         OUTPUT = PROFILING_OUTPUT
+    if args.output:
+        OUTPUT = args.output.resolve()
     if args.release:
         DEBUGGABLE = False
     if args.version and args.version != "dev":
