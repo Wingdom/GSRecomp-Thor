@@ -182,8 +182,6 @@ BLOG_POST*.html
 !/tests/cpp/
 /scripts/*
 !/scripts/gs.ps1
-!/scripts/make_release_linux.sh
-!/scripts/make_release.ps1
 !/scripts/release_tool.ps1
 /tools/*
 !/tools/audit_public_repo.py
