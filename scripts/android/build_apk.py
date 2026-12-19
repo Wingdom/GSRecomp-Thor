@@ -286,7 +286,7 @@ def corpus(path: Path, check: str) -> Path:
 
 
 def release_settings(version: str | None) -> list[str]:
-    """What makes the launcher an official one, as make_release.ps1 sets it:
+    """What makes the launcher an official one:
     the release version (default: the one the last release used, from
     Releases/make_release.log) and the report service's address
     (The Broken Seal/local/report_host.txt, never in git). The report
@@ -346,7 +346,7 @@ def audit_tail_jumps(objects_dir: Path) -> None:
 # ---- the files the app unpacks on the phone --------------------------------
 
 def tbs_data(add) -> None:
-    """The Broken Seal's builder/data, as scripts/make_release_linux.sh."""
+    """The Broken Seal's builder/data."""
     def language(source: Path, dest: str, extra: list[str]) -> None:
         for name in ["game_code_plan.txt", "main.toml", "overlay-registry.inc", *extra]:
             add(source / name, f"{dest}/{name}")
@@ -586,7 +586,7 @@ def main() -> None:
     parser.add_argument("--release-progress", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--version", help="release version the launcher reports (default: the last release's)")
     parser.add_argument("--release", action="store_true",
-                        help="an APK to share: not open to adb's debugging (make_release.ps1 -Android)")
+                        help="an APK to share: not open to adb's debugging")
     parser.add_argument("--profiling", action="store_true",
                         help="developer launcher: cost probe, present cadence and frame timing CSVs in every session")
     parser.add_argument("--mali-test", action="store_true",

@@ -59,9 +59,8 @@ Build from the repository root (CMake 3.21+ and Python 3.10+):
 bash scripts/tla_build.sh --rom "/path/to/Golden Sun - The Lost Age (USA, Europe).gba"
 ```
 
-This builds the game's Linux engine/library only. Build the unified Linux
-launcher through the collection's root `scripts/make_release_linux.sh --dev`
-flow, then launch `GoldenSunLauncher` from the resulting collection.
+This builds the game's Linux engine/library only, for measurement. This
+fork ships Android only; there is no Linux launcher package.
 
 The first build fetches the engine's pinned ImGui, toml++ and dr_flac dependencies,
 builds the native recompiler, checks the ROM SHA-1 and generates game code.

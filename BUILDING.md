@@ -33,7 +33,7 @@ older version-2 builder successfully rebuilds and its output is verified.
 
 **Build Studio.bat** opens one window for every developer build script:
 the developer launcher and games (`build_dev.ps1`), code regeneration (GS1 `gs.ps1 -To recompile`,
-TLA `tla_recompile.ps1`), player releases (`make_release.ps1`), the launcher
+TLA `tla_recompile.ps1`), the launcher
 alone (`build_dev.ps1 -Game None`) and the Android app (`build_apk.py`). It
 only starts those scripts with the options picked; their own checks still
 apply. One build runs at a time, and the window refuses to start one while
@@ -217,107 +217,14 @@ Needs Android 9 and OpenGL ES 3.1. The app icon is made from
 
 ## Player releases
 
-**"Message from Jim"** (the line under the launcher logo) is loaded from
-`launcher_message.txt` on GitHub's `main` branch each time the launcher
-starts, so it changes without a release: edit that file and push. The
-built-in copy (`kBuiltInMessageFromJim` in `launcher/collection_main.cpp`)
-shows until it arrives and when offline; update it before a release if needed.
+This fork ships one thing: the Android APK for the AYN Thor. There are no
+Windows or Linux player packages; upstream's `make_release.ps1` and
+`make_release_linux*.sh` are gone.
 
-Open Build Studio's **Releases** page and select any combination of Windows x64,
-Linux x64, Linux ARM64 and Android. The page shows the active build stage,
-completed stages, elapsed time and live output. Packages and logs go to
-root `Releases/`. `scripts/make_release.ps1 -CheckOnly` checks the release layout
-without building. Player packages put the game folders under `games/` beside
-the launcher; **Launcher only** packages update the launcher, artwork and
-runtime files.
-
-Set **Release version** to the GitHub tag and enable the packaged-builder
-tests for desktop packages. Use a full release for engine/compiler updates;
-**Launcher only** does not update either game's engine or bundled builder.
-Keep builds sequential. Packaging creates local archives; it does not commit,
-push, tag or publish a GitHub release.
-
-**Publishing** (only when Jimmy asks): there is no `gh` CLI on this PC. Use the
-GitHub REST API from a script that reads the token with `git credential fill`
-and never prints it. Check first that each package was built after the last
-source change and that its launcher reports the new version. Create the
-release as a draft (tag = version, target `main`, `prerelease: true`, notes
-from `docs/CHANGELOG_<version>.md`), upload
-`GoldenSunRecompiled-<version>-windows.zip`, `-linux.zip` and `-android.apk`
-(the dated files in `Releases/`), then set `draft: false`, so the update check
-never sees a release without its downloads. Commit and push the release source
-first.
-
-Player launchers offer **Install update**, **Open GitHub**, and **Not now**
-when a newer release is available. Keep the normal platform and edition
-markers in the asset filenames. GitHub supplies the SHA-256 digest for each
-uploaded asset. The launcher uses the matching full package when available
-and a matching launcher-only ZIP for a launcher-only release. Use numeric
-release tags such as `0.9.2` or `v0.9.2` to enable automatic installation.
-
-Windows and Linux install into the existing extracted folder and reopen the
-launcher. ROMs, saves, controls, settings, music, and prior game builds are
-kept. A game may prompt to rebuild when its engine changes. Linux uses
-`curl`, `sha256sum` and `unzip` to download and unpack updates. Android opens
-the system installer with the verified APK. The APK must use the same app
-signing key and a higher Android version code.
-
-**Android** (select it in the window, or use `-Android`): Android runs after
-any selected desktop builds. Android prerequisites are checked before any
-selected platform starts. `scripts/android/build_apk.py --release` makes
-`Releases/GoldenSunRecompiled-android-<date>.apk`, with the release version as
-the app's version and not open to adb debugging. Needs the Android tools
-under "Android launcher (sideload)". The ROM scan reads inside the APK and
-inside the collection it unpacks on the phone. For phone testing with adb,
-keep using Build Studio's **Build app** (a debuggable APK).
-
-The release prints how long each part took when it ends (or stops).
-
-The tests prepare each game's code using the packaged tools and your ROM.
-The release flow also scans the output for protected game data. ROMs, BIOS
-files, saves, generated game code and compiled game libraries must not ship.
-Successful packaging does not replace a gameplay check of the release.
-
-Both packages include the player notes from `scripts/release/` (one copy
-for both platforms): `README.txt` at the top and `Music/README.txt` about
-music mods. They also include `licenses/ENGINE_LICENSE.txt` (PolyForm
-Noncommercial), `licenses/THIRD_PARTY_ATTRIBUTION.md` and the platform's
-`THIRD_PARTY_NOTICES.txt`. Keep these files in the download.
-
-Linux by hand: `bash scripts/make_release_linux.sh` on a 64-bit Linux
-machine or WSL (built and tested on Ubuntu 24.04) with GCC 15, CMake, Ninja
-and the SDL2/zlib development packages makes
-`Releases/linux/GoldenSunRecompiled-linux-<date>.zip`; `--launcher-only`
-makes a launcher-only update. Players need a glibc at least as new as the
-build machine's (2.38 on Ubuntu 24.04).
-
-**Linux ARM64** (select it in the window, or use `-LinuxArm64`):
-`scripts/make_release_linux_arm64.sh` runs the same Linux script inside an
-ARM Ubuntu 24.04 that QEMU emulates in WSL, so the launcher, engines,
-builders and bundled GCC 15 are 64-bit ARM. Output goes to
-`Releases/linux-arm64/GoldenSunRecompiled-linux-arm64-<date>.zip`. The first
-run installs `qemu-user-static` and `mmdebstrap` in WSL and creates the ARM
-system in `/root/gsr-arm64-root` (`--prepare` does only that). Emulation
-makes it far slower than the x86 Linux build. The launcher's update check
-picks the zip with "arm64" in its name on ARM Linux and skips it elsewhere.
-On a real ARM Linux machine, run `make_release_linux.sh` directly.
-
-TLA player-release mode excludes the private harvested play cache from both
-the runtime table and compilation. Developer builds retain it. This skips
-unused release work; it does not reduce the code generated from a player's
-ROM. Raw local caches contain game code and are not release assets.
-
-Linux releases require GCC 15 or newer for guaranteed tail transfers
-([GCC 15 release notes](https://gcc.gnu.org/gcc-15/changes.html)). The
-release script defaults to `gcc-15` / `g++-15`, uses them for both games and
-bundles that same C++ compiler for players. `CC` and `CXX` can select another
-installed GCC 15+ pair; an older compiler is rejected before building.
-When the selected compiler differs from a cached build's compiler, the script
-reapplies the full release configuration after CMake resets its cached options.
-On the Ubuntu 24.04 release host, install them with:
-
-```text
-sudo add-apt-repository ppa:ubuntu-toolchain-r/test
-sudo apt-get update
-sudo apt-get install gcc-15 g++-15
-```
+`scripts/android/build_apk.py --release` makes
+`Releases/GoldenSunRecompiled-android-<date>.apk`, with the release version
+as the app's version and not open to adb debugging. Needs the Android tools
+under "Android launcher (sideload)". For phone testing with adb, build the
+debuggable APK (no `--release`). The APK packs `scripts/release/`'s player
+notes, the licences and `assets/cartridge_shell.png`; ROMs, saves, generated
+game code and compiled game libraries must never ship.
