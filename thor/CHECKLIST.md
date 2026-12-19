@@ -10,6 +10,7 @@ under **Completed** in `CLAUDE.md`. Detail for every item: `thor/ROADMAP.md`.
 - [ ] **Pause cursor offsets on non-USA revisions** — field context +0x8A70 (TLA) / +0x6D30 (TBS) measured on USA only
 
 ## Known bugs, shippable
+- [ ] **Verify the 0.9.6 merge (296d2a4)** — both games and the APK build; not yet run: `menu-regress.sh` vs c6d01e2-era binaries, Thor install and smoke test. Wide-text (Japanese/Chinese) new-game rows use the fork's fixed 12 px pitch
 - [ ] **Hero missing on top after loading a savestate made inside a full-screen menu** — no field frame to hold (`thor/notes/2026-12-08-held-sprites.md` §5); accepted 2026-12-08
 - [ ] **Field water animates two frames late under the menus** (held backgrounds trail the game; `thor/notes/2026-12-08-held-backgrounds.md` §5)
 - [ ] **Name entry and menu lists abort in non-USA revisions** — `TLA_ROM(0x0804476A)` / `GS_ROM(0x08020DCA)`, the list sites (`thor/notes/2026-12-09-list-touch.md` §2) the Djinn screen and confirmation sites and the shop / target / Current Djinn sites (`2026-12-09-more-lists-touch.md` §1) and the battle sites (`2026-12-09-battle-touch.md` §2) and tap-to-use's grid and workspace offsets (`2026-12-10-tap-to-use.md`) and the drags' Status site (`2026-12-10-drag.md`) and the Sanctum picks (`2026-12-18-inn-sanctum.md` §3) and TBS Repair's item grid (`2026-12-18-artifacts-repair.md`) (`2026-12-09-djinn-touch.md` §2, `2026-12-09-djinn-confirm.md` §2) are unmapped there; USA unaffected; part of Romhack parity
