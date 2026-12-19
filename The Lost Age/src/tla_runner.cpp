@@ -28,6 +28,8 @@
 #include "memory_snapshot.h"
 #include "runtime.h"
 #include "view_config.h"
+#include "tla_rom_unpack.h"
+#include "../../shared_game/cartridge_label.h"
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/panel_touch.h"
@@ -168,6 +170,17 @@ int main(int argc, char** argv) {
     tla_install_spell_sparks(options);
     tla_install_gs_save_import(options, headless);
     tla_install_custom_battle(options);
+    // The picker's cartridge label, from this ROM's title logo (asset 34;
+    // shared_game/cartridge_label.h), then Custom Battle's patch.
+    {
+        static void (*custom_battle_patch)(std::vector<std::uint8_t>*) = options.rom_patch;
+        static const std::string program = argc > 0 ? argv[0] : "";
+        options.rom_patch = [](std::vector<std::uint8_t>* rom) {
+            static const gsr::cartridge_label::Game label{&tla_rom::asset_offset, 34u};
+            gsr::cartridge_label::write(*rom, label, program.c_str());
+            if (custom_battle_patch) custom_battle_patch(rom);
+        };
+    }
     tla_install_enemy_hp_bar();
     // Command [sb-0xC], battle state [sb-0x10] (shared_game/battle_retarget.h).
     static const gsr::battle_retarget::Game retarget = {

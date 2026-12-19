@@ -218,6 +218,7 @@ struct Texture {
     int width = 0, height = 0;
     gbarecomp::cartridge_art::Glow glow_info;  // cartridges only (cartridge_art.h)
     std::vector<unsigned char> pixels;         // cartridges only: the cut-out RGBA
+    int crop_left = 0, crop_top = 0;           // where the texture starts in the image
     ~Texture() {
         if (texture) SDL_DestroyTexture(texture);
         if (glow) SDL_DestroyTexture(glow);
@@ -247,15 +248,25 @@ struct Texture {
         if (surface) SDL_FreeSurface(surface);
         return saved;
     }
-    bool load(SDL_Renderer* renderer, const fs::path& path, bool cartridge = false) {
+    // A PNG file as RGBA.
+    static bool read_png(const fs::path& path, std::vector<unsigned char>& rgba, int& width, int& height) {
         std::ifstream input(path, std::ios::binary | std::ios::ate);
         if (!input) return false;
         const auto size = input.tellg();
         if (size <= 0 || size > 64 * 1024 * 1024) return false;
-        std::vector<unsigned char> bytes(static_cast<std::size_t>(size)), rgba;
+        std::vector<unsigned char> bytes(static_cast<std::size_t>(size));
         input.seekg(0);
-        if (!input.read(reinterpret_cast<char*>(bytes.data()), size) ||
-            !gsr_launcher::decode_png(bytes.data(), bytes.size(), &rgba, &width, &height)) return false;
+        return input.read(reinterpret_cast<char*>(bytes.data()), size) &&
+               gsr_launcher::decode_png(bytes.data(), bytes.size(), &rgba, &width, &height);
+    }
+    bool load(SDL_Renderer* renderer, const fs::path& path, bool cartridge = false) {
+        std::vector<unsigned char> rgba;
+        return read_png(path, rgba, width, height) && make(renderer, std::move(rgba), cartridge);
+    }
+    // The texture (and a cartridge's glow) from RGBA of width x height.
+    bool make(SDL_Renderer* renderer, std::vector<unsigned char> rgba, bool cartridge) {
+        if (texture) { SDL_DestroyTexture(texture); texture = nullptr; }
+        if (glow) { SDL_DestroyTexture(glow); glow = nullptr; }
         // Cutout exports may include large transparent margins. Fit the actual
         // visible cartridge/logo, rather than the export canvas, into the layout.
         int left = width, top = height, right = -1, bottom = -1;
@@ -274,6 +285,7 @@ struct Texture {
                             rgba.data() + (std::size_t(y + top) * width + left) * 4, std::size_t(cropped_width) * 4);
             rgba.swap(cropped); width = cropped_width; height = cropped_height;
         }
+        crop_left = left; crop_top = top;
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, width, height);
         if (!texture) return false;
         if (SDL_UpdateTexture(texture, nullptr, rgba.data(), width * 4) != 0) {
@@ -933,10 +945,46 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         return 1;
     }
     const auto directories = asset_directories(root);
-    const char* filenames[] = {"launcher_logo.png", "cartridge_broken_seal.png", "cartridge_lost_age.png"};
+    // One blank cartridge shell ships; each game's label comes from the
+    // player's ROM, written by the game beside its engine (cartridge_art.h).
+    std::vector<unsigned char> shell;
+    int shell_width = 0, shell_height = 0;
+    for (const auto& directory : directories)
+        if (Texture::read_png(directory / gbarecomp::cartridge_art::kShellFile, shell, shell_width, shell_height)) break;
+    const auto label_file = [&](int game) {
+        return gsr_session::engine(gsr_session::game_root(root, game), game).parent_path() /
+               gbarecomp::cartridge_art::kLabelFile;
+    };
+    std::array<bool, 2> labelled{};               // the cartridge wears its ROM's label
+    std::array<fs::file_time_type, 2> label_time{};
+    // The shell with game `game`'s label laid into kShellLabel, or the bare
+    // shell (the name is drawn over it) while the game has written none.
+    const auto make_cartridge = [&](int game) {
+        namespace art = gbarecomp::cartridge_art;
+        if (shell.empty()) return;
+        std::vector<unsigned char> rgba = shell, label;
+        int w = 0, h = 0;
+        std::error_code ec;
+        label_time[game] = fs::last_write_time(label_file(game), ec);
+        labelled[game] = !ec && Texture::read_png(label_file(game), label, w, h) &&
+            w == art::kShellLabel.x1 - art::kShellLabel.x0 && h == art::kShellLabel.y1 - art::kShellLabel.y0 &&
+            art::kShellLabel.x1 <= shell_width && art::kShellLabel.y1 <= shell_height;
+        if (labelled[game])
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    unsigned char* to = &rgba[(std::size_t(y + art::kShellLabel.y0) * shell_width + x + art::kShellLabel.x0) * 4];
+                    const unsigned char* from = &label[(std::size_t(y) * w + x) * 4];
+                    to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = 255;
+                }
+        cartridges[game].width = shell_width; cartridges[game].height = shell_height;
+        cartridges[game].make(renderer, std::move(rgba), true);
+    };
+    for (int game = 0; game < 2; ++game) make_cartridge(game);
+    Uint64 label_checked = SDL_GetTicks64();
+    const char* filenames[] = {"launcher_logo.png", gbarecomp::cartridge_art::kShellFile, gbarecomp::cartridge_art::kShellFile};
     Texture* textures[] = {&logo, &cartridges[0], &cartridges[1]};
     for (int i = 0; i < 3; ++i) {
-        for (const auto& directory : directories) if (textures[i]->load(renderer, directory / filenames[i], i > 0)) break;
+        for (const auto& directory : directories) if (textures[i]->texture || textures[i]->load(renderer, directory / filenames[i], i > 0)) break;
         if (!textures[i]->texture) {
             const std::string message = std::string("Cannot load assets/") + filenames[i] + ". Please extract the complete release.";
             std::fprintf(stderr, "%s\n", message.c_str());
@@ -1226,6 +1274,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (preview.empty()) for (int game = 0; game < 2; ++game) {
             const int ready = readiness.result(game);
             if (ready >= 0) { built[game] = ready == 1; checking_builds[game] = false; }
+        }
+        // A game writes its cartridge label as it starts (cartridge_art.h):
+        // look about once a second and wear a new or changed one.
+        if (const Uint64 now = SDL_GetTicks64(); now - label_checked >= 1000) {
+            label_checked = now;
+            for (int game = 0; game < 2; ++game) {
+                std::error_code ec;
+                const auto time = fs::last_write_time(label_file(game), ec);
+                if (ec ? labelled[game] : time != label_time[game]) make_cartridge(game);
+            }
         }
         const auto build = builder.snapshot();
         if (building_choice >= 0 && build.finished) {
@@ -1697,6 +1755,23 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 else
                     draw->AddImage(reinterpret_cast<ImTextureID>(piece.kind == art::Piece::Image ? image.texture : image.glow),
                                    {piece.x0, piece.y0}, {piece.x1, piece.y1}, {0, 0}, {1, 1}, color);
+            }
+            // A blank shell (the game has not written its label yet): the
+            // game's name in plain text on the label.
+            if (!labelled[i] && image.texture) {
+                const float sx = image_width / image.width, sy = image_height / image.height;
+                const float lx0 = x - image_width / 2 + (art::kShellLabel.x0 - image.crop_left) * sx;
+                const float lx1 = x - image_width / 2 + (art::kShellLabel.x1 - image.crop_left) * sx;
+                const float ly0 = image_y - image_height / 2 + (art::kShellLabel.y0 - image.crop_top) * sy;
+                const float ly1 = image_y - image_height / 2 + (art::kShellLabel.y1 - image.crop_top) * sy;
+                const char* lines[] = {"Golden Sun", gsr_launcher::kGames[i].stem};
+                float size = (ly1 - ly0) * 0.24f;
+                for (const char* line : lines)
+                    size = std::min(size, size * (lx1 - lx0) * 0.86f / body->CalcTextSizeA(size, FLT_MAX, 0, line).x);
+                const float top = (ly0 + ly1) / 2 - size * 1.1f;
+                for (int line = 0; line < 2; ++line)
+                    centered_text(draw, body, size, (lx0 + lx1) / 2, top + line * size * 1.2f,
+                                  IM_COL32(214, 214, 218, int(255 * opacity)), lines[line]);
             }
             draw->PopClipRect();
             if (!starting) {

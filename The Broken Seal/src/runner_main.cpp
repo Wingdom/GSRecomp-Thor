@@ -60,6 +60,8 @@
 #include "save_editor_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
+#include "../../shared_game/cartridge_label.h"
+#include "tbs_flat_map.h"
 #include "host_config_ui.h"
 #include "seamless_mode.h"
 #include "save_files_tbs.h"
@@ -9071,8 +9073,13 @@ int main(int argc, char** argv) {
     static const gsr::battle_retarget::Game retarget = {
         GS_ROM(0x080BE18Cu), -0x10, -0x0C, 0x02000500u, gs::ram(0x03001F28u)};
     gsr::battle_retarget::install(retarget);
+    static const std::string program = argc > 0 ? argv[0] : "";
     options.rom_patch = [](std::vector<std::uint8_t>* rom) {
         set_revision_identities(*rom);
+        // The picker's cartridge label, from this ROM's title logo (asset
+        // 26; shared_game/cartridge_label.h).
+        static const gsr::cartridge_label::Game label{&tbs_flat_map::asset_offset, 26u};
+        gsr::cartridge_label::write(*rom, label, program.c_str());
         if (std::uint32_t offsets = 0, base = 0; gs::plain_text(&offsets, &base))
             gsr::mods::set_plain_text({offsets, base});
         gsr::custom_battle::prepare_animation_assets(rom);

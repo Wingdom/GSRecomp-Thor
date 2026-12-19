@@ -393,16 +393,14 @@ def payload(path: Path, llvm_build: Path) -> None:
             if f.is_file() and not any(rel.startswith(s) for s in skip):
                 add(f, f"{name}/{rel}")
 
-    for asset in ("launcher_logo.png", "cartridge_broken_seal.png", "cartridge_lost_age.png"):
+    # One blank cartridge shell (committed, about 17 KB); each game's label is
+    # made on the phone from the player's ROM (shared_game/cartridge_label.h).
+    # No label art is packed. A 2-3 KB stand-in once showed as an empty frame
+    # on the picker, so a shell that small is refused.
+    for asset in ("launcher_logo.png", "cartridge_shell.png"):
         add(ROOT / "assets" / asset, f"assets/{asset}")
-    # The cartridge art is gitignored upstream and here; upstream ships it only
-    # in its releases. A locally made stand-in (2-3 KB) showed as an empty
-    # frame on the picker from 2026-11-28 to 2026-12-18. The real art is about
-    # 40 KB: take it from an upstream release's assets/payload.zip.
-    for asset in ("cartridge_broken_seal.png", "cartridge_lost_age.png"):
-        if (ROOT / "assets" / asset).stat().st_size < 10_000:
-            fail(f"assets/{asset} is a placeholder: copy it from an upstream release "
-                 "(the APK's assets/payload.zip, assets/)")
+    if (ROOT / "assets" / "cartridge_shell.png").stat().st_size < 10_000:
+        fail("assets/cartridge_shell.png is a placeholder: restore it from git")
     tbs_data(add)
     tla_data(add)
     scripts_dir = str(ROOT / "scripts")
