@@ -13,6 +13,18 @@
 
 namespace gbarecomp::cartridge_art {
 
+// The picker's cartridges: one blank shell ships (assets/kShellFile, 180x127,
+// cut from The Lost Age's cartridge art with its label cleared), and each
+// game writes its label from the player's ROM beside its engine as
+// kLabelFile (shared_game/cartridge_label.h). The launcher lays the label
+// into kShellLabel; until a game has written one, the shell shows the game's
+// name instead.
+inline constexpr const char* kShellFile = "cartridge_shell.png";
+inline constexpr const char* kLabelFile = "cartridge_label.png";
+struct Rect { int x0, y0, x1, y1; };                  // x1, y1 exclusive
+inline constexpr Rect kShellLabel{25, 34, 155, 107};  // 130x73, in the shell
+inline constexpr std::uint8_t kShellLabelFill[3] = {0, 0, 0};  // the title menu's black
+
 // The soft light behind a cartridge, from its alpha silhouette: a white
 // RGBA image `padding` pixels larger than the scaled cartridge on each side.
 struct Glow {

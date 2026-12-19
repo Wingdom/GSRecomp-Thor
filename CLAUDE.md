@@ -158,3 +158,4 @@ It sets `argv[0]` to the AppImage and injects `GDK_BACKEND=x11`, so config paths
 - 2026-12-18 · ≡ menu home is an Android dialog grid of Material tiles (same 12 entries, Resume); quit and controller questions are Android dialogs; pages unchanged.
 - 2026-12-18 · Settings grid on the bottom screen: ≡ shows it there, tiles open their page on top and switch pages; top dialog only without the panel.
 - 2026-12-18 · Quit question on the bottom screen in the settings grid's style (Cancel / Quit Game tiles, Don't ask again); top dialog only without the panel.
+- 2026-12-18 · Picker cartridges: APK ships one blank shell; each game writes its label from the ROM's title logo at start, picker lays it in; `2026-12-18-cartridge-label.md`.

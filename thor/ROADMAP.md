@@ -638,6 +638,13 @@ panels cannot.
       upstream and here, and our builds packed 2.7 KB local placeholders. Real
       art (~40 KB each) comes from an upstream release's `assets/payload.zip`;
       `build_apk.py` now refuses files under 10 KB. Not the 3efb660 merge.
+- [x] **Cartridge labels from the player's ROM** (2026-12-18). The APK
+      packs one blank shell (`assets/cartridge_shell.png`, from TLA's art,
+      label 130x73 at 25,34 cleared to black) and no label art. Each game
+      decodes its title-menu logo (TLA asset 34, TBS 26, via `TLA_ROM` /
+      `GS_ROM`) at startup and writes `cartridge_label.png` beside its engine;
+      the picker lays it into the shell. Before a game first starts: the
+      shell with its name. `notes/2026-12-18-cartridge-label.md`.
 - [x] **Android side buttons** (2026-12-18). ≡ and >> are Android views
       (`GameOverlay.java`): Material filled tonal icon buttons centred in the
       black bars, never over the picture, >> in the accent colour while on.
