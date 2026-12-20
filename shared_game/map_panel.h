@@ -818,10 +818,6 @@ struct Paint {
                 }
         }
     }
-    void text_centred(int y, const char* s, int scale,
-                      std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
-        text((pw - text_width(s, scale)) / 2, y, s, scale, r, g, b);
-    }
 };
 
 // One map pixel. A row of tiles is `row_stride` bytes of 8x8 tiles.

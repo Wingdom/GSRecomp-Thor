@@ -45,21 +45,6 @@ bool tbs_new_game_tap(std::uint16_t down, int at);
 
 namespace tbs_map_panel {
 
-using gsr::map_panel::kDumpOptionKey;
-using gsr::map_panel::kDumpSwitchLabel;
-using gsr::map_panel::kDumpSwitchCaption;
-using gsr::map_panel::set_dump_enabled;
-using gsr::map_panel::snapshot_generation;
-using gsr::map_panel::Marker;
-// The top-screen hold, while the game's own map is up (map_panel.h explains
-// why the field cannot simply be revealed underneath). runner_main.cpp's
-// golden_sun_present_override() reads hold_top_frame() a few lines after
-// calling publish_from_bus(), which is what sets it.
-using gsr::map_panel::kHoldOptionKey;
-using gsr::map_panel::kHoldSwitchLabel;
-using gsr::map_panel::kHoldSwitchCaption;
-using gsr::map_panel::hold_top_frame;
-
 constexpr int kMapW = tbs_flat_map::kWidth;    // 240
 constexpr int kMapH = tbs_flat_map::kHeight;   // 160
 // The same shared rule The Lost Age uses: 5 here, so 1200x800 of 1240x1080.
@@ -140,7 +125,7 @@ constexpr double kWorldToMapY = kWorldToMapX * 3.0 / 2.0;   // 25.6, 240 / 160
 constexpr int kWorldOriginX = 4258, kWorldOriginY = -218;
 constexpr std::size_t kWorldPosX = 0x30CDAu, kWorldPosY = 0x30CE2u;
 
-inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
+inline gsr::map_panel::Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
     static constexpr gsr::panel_frame::Projection kProjection{
         kWorldPosX, kWorldPosY, kWorldOriginX, kWorldOriginY, kWorldToMapX, kWorldToMapY, kMapW, kMapH};
     const bool world = ewram != nullptr && ewram_bytes >= kWorldPosY + 2u &&

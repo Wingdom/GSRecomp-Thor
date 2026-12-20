@@ -8015,7 +8015,7 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     // and not `rgb`: around the transition the ring holds the field
     // renderer's refusal, and `rgb` is an output buffer nobody fills while
     // the card is drawing. Both were tried; both gave a black top screen.
-    const bool map_hold = tbs_map_panel::hold_top_frame() &&
+    const bool map_hold = gsr::map_panel::hold_top_frame() &&
         gsr::map_panel::hold_ready(int(width), int(height));
     const bool held = spell_hold || map_hold;
     const bool held_on_card = spell_hold && last_scene && g_history.back(0).gpu_drawn &&

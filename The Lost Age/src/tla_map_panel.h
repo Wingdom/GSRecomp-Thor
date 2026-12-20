@@ -40,23 +40,6 @@ bool tla_new_game_tap(std::uint16_t down, int at);
 
 namespace tla_map_panel {
 
-// The panel's own names, kept so the F1 Game page and tla_rewind.cpp read the
-// same as they did before the composer moved.
-using gsr::map_panel::kDumpOptionKey;
-using gsr::map_panel::kDumpSwitchLabel;
-using gsr::map_panel::kDumpSwitchCaption;
-using gsr::map_panel::set_dump_enabled;
-using gsr::map_panel::snapshot_generation;
-using gsr::map_panel::Marker;
-// The top-screen hold, while the game's own map is up (map_panel.h explains
-// why the field cannot simply be revealed underneath). tla_rewind.cpp's
-// present hook reads hold_top_frame() a few lines after calling
-// publish_from_bus(), which is what sets it.
-using gsr::map_panel::kHoldOptionKey;
-using gsr::map_panel::kHoldSwitchLabel;
-using gsr::map_panel::kHoldSwitchCaption;
-using gsr::map_panel::hold_top_frame;
-
 constexpr int kMapW = tla_flat_map::kWidth;    // 512
 constexpr int kMapH = tla_flat_map::kHeight;   // 384
 // The largest whole scale that still fits the Thor's bottom screen, from the
@@ -127,7 +110,7 @@ constexpr std::size_t kWorldPosX = 0x30D5Eu, kWorldPosY = 0x30D66u;
 
 // Off the world map the game reuses these words -- a town reads 0 there -- so
 // the map number has to agree before they mean anything.
-inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
+inline gsr::map_panel::Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
     static constexpr gsr::panel_frame::Projection kProjection{
         kWorldPosX, kWorldPosY, kWorldOriginX, kWorldOriginY, kWorldToMapX, kWorldToMapY, kMapW, kMapH};
     const bool world = ewram != nullptr && ewram_bytes >= kWorldPosY + 2u &&

@@ -218,14 +218,14 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // The bottom-screen panel's PNG dump. It used to be GSR_MAP_PANEL alone,
     // which an Android app can never be given -- and the Thor's bottom screen
     // is the only reason the panel exists. The variable still wins when set.
-    {tla_map_panel::kDumpSwitchLabel, tla_map_panel::kDumpSwitchCaption,
-     tla_map_panel::kDumpOptionKey},
+    {gsr::map_panel::kDumpSwitchLabel, gsr::map_panel::kDumpSwitchCaption,
+     gsr::map_panel::kDumpOptionKey},
     // The bottom screen rests on the party and the map is summoned with R.
     // This is the top screen's half of that: while the game's own map is up,
     // keep showing the last picture of the field. On by default -- it is the
     // chosen arrangement, and the switch is there to feel it both ways.
-    {tla_map_panel::kHoldSwitchLabel, tla_map_panel::kHoldSwitchCaption,
-     tla_map_panel::kHoldOptionKey, 1},
+    {gsr::map_panel::kHoldSwitchLabel, gsr::map_panel::kHoldSwitchCaption,
+     gsr::map_panel::kHoldOptionKey, 1},
     // PRESS START, the title menu and its save lists on the bottom screen.
     {gsr::pregame::kSwitchLabel, gsr::pregame::kSwitchCaption,
      gsr::pregame::kOptionKey, 1},
