@@ -589,7 +589,7 @@ inline void bg0_cells(const std::uint8_t* io, const std::uint8_t* vram, Cells* o
 // command box (half over it) and showed a list's hand and icon on top on
 // the frame the list opened, before its box drew
 // (thor/notes/2026-12-10-battle-pointer.md).
-inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
+inline unsigned battle_pointers(const std::uint8_t* oam,
                                 std::array<Obj, gba::kPanelKeepObjMax>* out, bool target) {
     static const bool trace = std::getenv("GSR_PREGAME_TRACE") != nullptr;
     unsigned n = 0;
@@ -614,16 +614,10 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
         o.attr2 = std::uint16_t(a2);
         if (o.x + o.w <= 0 || o.x >= kW || o.y + o.h <= 0 || o.y >= kH) continue;
         if (o.y + o.h > kBattleBand) continue;
-        int covered = 0;
-        for (int y = std::max(0, o.y); y < std::min(kH, o.y + o.h); ++y)
-            for (int x = std::max(0, o.x); x < std::min(kW, o.x + o.w); ++x)
-                covered += cells[y / 8][x / 8] ? 1 : 0;
-        const bool keep = true;
         if (trace)
-            std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d mode=%u aff=%d bg0=%d/%d %s\n", i,
-                         o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, mode, int(affine), covered, o.w * o.h,
-                         keep ? "keep" : "-");
-        if (keep) (*out)[n++] = o;
+            std::fprintf(stderr, "[pointer] idx=%d tile=%u at %d,%d %dx%d mode=%u aff=%d\n", i,
+                         o.attr2 & 0x3FFu, o.x, o.y, o.w, o.h, mode, int(affine));
+        (*out)[n++] = o;
     }
     return n;
 }
@@ -2502,7 +2496,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             gsr::menu_lists::View tv;
             ml_target = gsr::menu_lists::view(bus, ppu->frame_count(), &tv) &&
                         tv.kind == gsr::menu_lists::Kind::Target;
-            n_pointers = battle_pointers(oam, cells, &pointers, ml_target);
+            n_pointers = battle_pointers(oam, &pointers, ml_target);
         }
         for (unsigned k = 0; k < gba::g_panel_keep_obj_n && k < gba::kPanelKeepObjMax; ++k) {
             Obj o;
