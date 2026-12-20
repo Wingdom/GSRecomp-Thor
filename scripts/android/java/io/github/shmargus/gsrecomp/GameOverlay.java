@@ -160,12 +160,10 @@ final class GameOverlay {
         IconButton(Context context, int icon) {
             super(context);
             this.icon = icon;
-            boolean dynamic = Build.VERSION.SDK_INT >= 31;
-            containerColor = dynamic ? withAlpha(color(context, android.R.color.system_neutral2_800), 0.85f)
-                                     : 0xD92B2930;
-            iconColor = dynamic ? color(context, android.R.color.system_neutral2_100) : 0xFFE6E1E5;
-            containerOnColor = dynamic ? color(context, android.R.color.system_accent1_200) : 0xFFD0BCFF;
-            iconOnColor = dynamic ? color(context, android.R.color.system_accent1_800) : 0xFF381E72;
+            containerColor = withAlpha(themed(context, android.R.color.system_neutral2_800, 0xFF2B2930), 0.85f);
+            iconColor = themed(context, android.R.color.system_neutral2_100, 0xFFE6E1E5);
+            containerOnColor = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
+            iconOnColor = themed(context, android.R.color.system_accent1_800, 0xFF381E72);
             container.setShape(GradientDrawable.OVAL);
             container.setColor(containerColor);
             GradientDrawable mask = new GradientDrawable();
@@ -178,8 +176,6 @@ final class GameOverlay {
             setSoundEffectsEnabled(false);
             paint.setStyle(Paint.Style.FILL);
         }
-
-        private static int color(Context c, int id) { return c.getResources().getColor(id, null); }
 
         private static int withAlpha(int c, float a) {
             return (Math.round(a * 255) << 24) | (c & 0xFFFFFF);
@@ -386,30 +382,36 @@ final class GameOverlay {
         choose(gridSerial, button == 0 ? 0 : questionTick != null && questionTick.isChecked() ? 2 : 1);
     }
 
-    private View questionView(Context context, String title, String message, String[] items) {
+    // A Material 3 system colour (Android 12+), or its baseline value before.
+    private static int themed(Context context, int id, int fallback) {
+        return Build.VERSION.SDK_INT >= 31 ? context.getResources().getColor(id, null) : fallback;
+    }
+
+    // The bottom screen's surface: a padded column on the panel, with a title.
+    private static LinearLayout headedColumn(Context context, String title) {
         float density = context.getResources().getDisplayMetrics().density;
-        boolean dynamic = Build.VERSION.SDK_INT >= 31;
-        int surface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_900, null)
-                              : 0xFF1C1B1F;
-        int onSurface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_100, null)
-                                : 0xFFE6E1E5;
-        int variant = dynamic ? context.getResources().getColor(android.R.color.system_neutral2_200, null)
-                              : 0xFFCAC4D0;
-        int accent = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
-                             : 0xFFD0BCFF;
         int pad = Math.round(24 * density);
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_VERTICAL);
-        column.setBackgroundColor(surface);
+        column.setBackgroundColor(themed(context, android.R.color.system_neutral1_900, 0xFF1C1B1F));
         column.setPadding(pad, pad, pad, pad);
         column.setClickable(true);  // the panel underneath takes no touches
         android.widget.TextView heading = new android.widget.TextView(context);
         heading.setText(title);
-        heading.setTextColor(onSurface);
+        heading.setTextColor(themed(context, android.R.color.system_neutral1_100, 0xFFE6E1E5));
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         heading.setPadding(Math.round(6 * density), 0, 0, Math.round(12 * density));
         column.addView(heading);
+        return column;
+    }
+
+    private View questionView(Context context, String title, String message, String[] items) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int onSurface = themed(context, android.R.color.system_neutral1_100, 0xFFE6E1E5);
+        int variant = themed(context, android.R.color.system_neutral2_200, 0xFFCAC4D0);
+        int accent = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
+        LinearLayout column = headedColumn(context, title);
         android.widget.TextView body = new android.widget.TextView(context);
         body.setText(message);
         body.setTextColor(variant);
@@ -445,26 +447,8 @@ final class GameOverlay {
 
     private View bottomGrid(Context context, String title, String resume, String[] items) {
         float density = context.getResources().getDisplayMetrics().density;
-        boolean dynamic = Build.VERSION.SDK_INT >= 31;
-        int surface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_900, null)
-                              : 0xFF1C1B1F;
-        int onSurface = dynamic ? context.getResources().getColor(android.R.color.system_neutral1_100, null)
-                                : 0xFFE6E1E5;
-        int accent = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
-                             : 0xFFD0BCFF;
-        int pad = Math.round(24 * density);
-        LinearLayout column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER_VERTICAL);
-        column.setBackgroundColor(surface);
-        column.setPadding(pad, pad, pad, pad);
-        column.setClickable(true);  // the panel underneath takes no touches
-        android.widget.TextView heading = new android.widget.TextView(context);
-        heading.setText(title);
-        heading.setTextColor(onSurface);
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        heading.setPadding(Math.round(6 * density), 0, 0, Math.round(12 * density));
-        column.addView(heading);
+        int accent = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
+        LinearLayout column = headedColumn(context, title);
         Button[] tiles = new Button[items.length];
         column.addView(tileGrid(context, items, tiles, COLUMNS, 16, which -> {
             cursor = -1;
@@ -583,15 +567,10 @@ final class GameOverlay {
     private static View tileGrid(Context context, String[] items, Button[] out, int columns,
                                  int textSp, java.util.function.IntConsumer onPick) {
         float density = context.getResources().getDisplayMetrics().density;
-        boolean dynamic = Build.VERSION.SDK_INT >= 31;
-        int fill = dynamic ? context.getResources().getColor(android.R.color.system_accent2_700, null)
-                           : 0xFF4A4458;
-        int text = dynamic ? context.getResources().getColor(android.R.color.system_accent2_100, null)
-                           : 0xFFE8DEF8;
-        int focus = dynamic ? context.getResources().getColor(android.R.color.system_accent1_200, null)
-                            : 0xFFD0BCFF;
-        int onFocus = dynamic ? context.getResources().getColor(android.R.color.system_accent1_800, null)
-                              : 0xFF381E72;
+        int fill = themed(context, android.R.color.system_accent2_700, 0xFF4A4458);
+        int text = themed(context, android.R.color.system_accent2_100, 0xFFE8DEF8);
+        int focus = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
+        int onFocus = themed(context, android.R.color.system_accent1_800, 0xFF381E72);
         float radius = 20 * density;
         int stroke = Math.round(3 * density);
         int gap = Math.round(6 * density);
