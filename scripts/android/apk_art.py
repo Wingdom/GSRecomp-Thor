@@ -1,13 +1,10 @@
 """The APK's own pictures, made at build time (GSRecomp-Thor).
 
-- shell(): the blank cartridge for the picker, drawn here from rectangles; no
-  photo or render of a real cartridge, no marks. The label well is
-  cartridge_art.h's kShellLabel, left black for the ROM's label.
 - ribbon(): the "RECOMPILED" ribbon cut out of upstream's
   assets/launcher_logo.png, without the Golden Sun wordmark above it. It is the
   picker's logo, the app icon and the TV banner.
 
-    python3 scripts/android/apk_art.py OUT_DIR   # writes both, to look at
+    python3 scripts/android/apk_art.py OUT_DIR   # writes them, to look at
 """
 from __future__ import annotations
 
@@ -15,40 +12,6 @@ import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
-
-SHELL_SIZE = (180, 127)
-SHELL_LABEL = (25, 34, 155, 107)  # cartridge_art.h kShellLabel; x1/y1 exclusive
-
-
-def shell() -> Image.Image:
-    s = 4  # drawn 4x, then reduced: smooth edges
-    w, h = SHELL_SIZE[0] * s, SHELL_SIZE[1] * s
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-
-    def box(x0, y0, x1, y1):  # shell pixels, x1/y1 inclusive
-        return (x0 * s, y0 * s, (x1 + 1) * s - 1, (y1 + 1) * s - 1)
-
-    # Body: a top tab with shoulders, then the full-width body.
-    d.rounded_rectangle(box(10, 0, 169, 20), radius=5 * s, fill=(70, 72, 75, 255))
-    d.rounded_rectangle(box(0, 9, 179, 126), radius=9 * s, fill=(70, 72, 75, 255))
-    d.rounded_rectangle(box(1, 10, 178, 125), radius=8 * s, fill=(84, 86, 89, 255))
-    d.rounded_rectangle(box(11, 1, 168, 18), radius=4 * s, fill=(84, 86, 89, 255))
-    d.rectangle(box(2, 11, 177, 12), fill=(98, 100, 103, 255))  # top light
-    d.rectangle(box(12, 2, 167, 3), fill=(98, 100, 103, 255))
-    # Grip ridges on the tab.
-    for y in (8, 13):
-        d.rectangle(box(40, y, 139, y), fill=(66, 68, 71, 255))
-        d.rectangle(box(40, y + 1, 139, y + 1), fill=(96, 98, 101, 255))
-    # Label well, its 1-px dark border, and the black label.
-    d.rounded_rectangle(box(18, 27, 161, 114), radius=4 * s, fill=(62, 64, 67, 255))
-    im = im.resize(SHELL_SIZE, Image.LANCZOS)
-    d = ImageDraw.Draw(im)
-    x0, y0, x1, y1 = SHELL_LABEL
-    d.rectangle((x0 - 1, y0 - 1, x1, y1), fill=(28, 29, 31, 255))
-    d.rectangle((x0, y0, x1 - 1, y1 - 1), fill=(0, 0, 0, 255))
-    return im
-
 
 def _small_components(im: Image.Image, below: int) -> None:
     p = im.load()
@@ -145,7 +108,6 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    shell().save(out / "cartridge_shell.png")
     rib = ribbon(root / "assets" / "launcher_logo.png")
     rib.save(out / "ribbon.png")
     icon_foreground(rib).save(out / "ic_launcher_foreground.png")

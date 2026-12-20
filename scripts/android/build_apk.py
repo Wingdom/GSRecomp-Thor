@@ -364,8 +364,7 @@ https://github.com/Shmargus/GSRecomp). The engine is under the PolyForm
 Noncommercial License 1.0.0 (ENGINE_LICENSE.txt). The MPL-2.0 files derived
 from mGBA (engine/src/runtime/bios_hle.h, bios_hle.cpp) are in that source.
 
-Pictures: the cartridge is drawn by the build (scripts/android/apk_art.py);
-the RECOMPILED ribbon is cut from GSRecomp's own launcher logo; each
+Pictures: the RECOMPILED ribbon is cut from GSRecomp's own launcher logo; each
 cartridge label is made on your device from your ROM.
 """
 
@@ -383,17 +382,20 @@ def payload(path: Path, llvm_build: Path) -> None:
             if f.is_file() and not any(rel.startswith(s) for s in skip):
                 add(f, f"{name}/{rel}")
 
-    # The picker's pictures, made here (apk_art.py): a blank cartridge drawn
-    # from rectangles, and as the logo only upstream's RECOMPILED ribbon, no
-    # Golden Sun wordmark. Each game's label is made on the phone from the
-    # player's ROM (shared_game/cartridge_label.h). No label art is packed.
+    # The picker's pictures: the blank cartridge shell (committed, about
+    # 17 KB, label cleared) and as the logo only upstream's RECOMPILED ribbon
+    # (apk_art.py), no Golden Sun wordmark. Each game's label is made on the
+    # phone from the player's ROM (shared_game/cartridge_label.h). No label
+    # art is packed. A 2-3 KB stand-in once showed as an empty frame on the
+    # picker, so a shell that small is refused.
     import apk_art
     art = path.parent / "art"
     art.mkdir(parents=True, exist_ok=True)
-    apk_art.shell().save(art / "cartridge_shell.png")
     apk_art.ribbon(ROOT / "assets" / "launcher_logo.png").save(art / "launcher_logo.png")
-    for asset in ("launcher_logo.png", "cartridge_shell.png"):
-        add(art / asset, f"assets/{asset}")
+    add(art / "launcher_logo.png", "assets/launcher_logo.png")
+    add(ROOT / "assets" / "cartridge_shell.png", "assets/cartridge_shell.png")
+    if (ROOT / "assets" / "cartridge_shell.png").stat().st_size < 10_000:
+        fail("assets/cartridge_shell.png is a placeholder: restore it from git")
     tbs_data(TBS, add)
     tla_data(TLA, add)
     scripts_dir = str(ROOT / "scripts")
