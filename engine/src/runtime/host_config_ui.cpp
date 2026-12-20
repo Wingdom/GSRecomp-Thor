@@ -2446,6 +2446,8 @@ void fit_phone_menu() {
 }
 
 enum ConfigPage : int {
+    kPageBlank = -5,       // phone grid: an empty cell kept for a future tile
+    kPageSaveState = -4,
     kPageSaveCapture = -3,
     kPageQuit = -2,
     kPageHome = -1,
@@ -2508,7 +2510,8 @@ void draw_settings_page(ConfigUiState* st, int page_id) {
 
 void draw_phone_menu(ConfigUiState* st) {
     struct Tile { const char* name; int id; };  // id: ConfigPage
-    Tile tiles[std::size(kDesktopPages) + 3];  // Trackers, Save capture, Quit Game
+    // Trackers, Save capture, up to 3 blanks to end its row, last row.
+    Tile tiles[std::size(kDesktopPages) + 9];
     int count = 0;
     // First, so a glance at the trackers is the menu button and one tap.
     if (g_trackers_page_draw) tiles[count++] = {"Trackers", kPageTrackers};
@@ -2517,11 +2520,21 @@ void draw_phone_menu(ConfigUiState* st) {
         tiles[count++] = {p.name, p.id};
     }
     tiles[count++] = {"Save capture", kPageSaveCapture};  // what F12 saves on a computer
+    // The last row: Save state | blank | blank | Quit Game.
+    while (count % 4) tiles[count++] = {"", kPageBlank};
+    tiles[count++] = {"Save state", kPageSaveState};
+    tiles[count++] = {"", kPageBlank};
+    tiles[count++] = {"", kPageBlank};
     tiles[count++] = {"Quit Game", kPageQuit};
     // A tile chosen: true to resume the game.
     const auto pick_tile = [&](int i) {
-        if (tiles[i].id == kPageQuit) {
+        if (tiles[i].id == kPageBlank) {
+        } else if (tiles[i].id == kPageQuit) {
             st->request_quit = true;
+        } else if (tiles[i].id == kPageSaveState) {
+            // Back to the game, saved to slot 1 as Shift+F2 saves.
+            st->savestate_save = 1;
+            return true;
         } else if (tiles[i].id == kPageSaveCapture) {
             // Back to the game; the next presented frame saves
             // the last two seconds as F12 does.
@@ -2559,10 +2572,10 @@ void draw_phone_menu(ConfigUiState* st) {
             }
         } else if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open) {
             // The list's message is its Resume button.
-            const char* names[12];
+            const char* names[std::size(tiles)];
             int open = -1;
             for (int i = 0; i < count; ++i) {
-                names[i] = ui_text(tiles[i].name);
+                names[i] = tiles[i].id == kPageBlank ? "" : ui_text(tiles[i].name);
                 if (g_phone_page >= 0 && tiles[i].id == g_phone_page) open = i;
             }
             android_dialog_want(kAndroidDialogList, ui_text("Settings"), ui_text("Resume"),
@@ -2652,7 +2665,8 @@ void draw_phone_menu(ConfigUiState* st) {
                 if (i % kColumns) ImGui::SameLine(0, gap);
                 else if (i) ImGui::Dummy(ImVec2(0, gap - style.ItemSpacing.y));
                 ImGui::PushID(i);
-                if (native_button(tiles[i].name, ImVec2(tile_w, tile_h)) && pick_tile(i))
+                if (tiles[i].id == kPageBlank) ImGui::Dummy(ImVec2(tile_w, tile_h));
+                else if (native_button(tiles[i].name, ImVec2(tile_w, tile_h)) && pick_tile(i))
                     resume = true;
                 ImGui::PopID();
             }

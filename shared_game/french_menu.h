@@ -44,6 +44,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Help", "Aide"},
     {"Back", "Retour"},
     {"Save capture", "Enregistrer une capture"},
+    {"Save state", "Sauvegarder l'état"},
     {"Quit Game", "Quitter le jeu"},
     {"Progress could not be saved to the PC.", "La progression n'a pas pu être enregistrée sur le PC."},
     {"Check free disk space. Retrying...", "Vérifiez l'espace disque libre. Nouvel essai..."},

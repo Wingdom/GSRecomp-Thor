@@ -40,6 +40,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Help", "ヘルプ"},
     {"Back", "もどる"},
     {"Save capture", "キャプチャを保存"},
+    {"Save state", "ステートを保存"},
     {"Quit Game", "ゲームを終了"},
     {"Progress could not be saved to the PC.", "進行状況をPCに保存できませんでした。"},
     {"Check free disk space. Retrying...", "ディスクの空き容量を確認してください。再試行中…"},

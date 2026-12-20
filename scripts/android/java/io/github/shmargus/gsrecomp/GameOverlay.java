@@ -508,7 +508,12 @@ final class GameOverlay {
         if (move != 0 && down) {
             int n = gridTiles.length;
             if (cursor < 0) cursor = 0;
-            else if (cursor + move >= 0 && cursor + move < n) cursor += move;
+            else {
+                int next = cursor + move;  // past blank cells
+                while (next >= 0 && next < n && gridTiles[next].getVisibility() != View.VISIBLE)
+                    next += move;
+                if (next >= 0 && next < n) cursor = next;
+            }
         }
         for (int i = 0; i < gridTiles.length; i++) gridTiles[i].setSelected(i == cursor);
         return true;
@@ -600,6 +605,12 @@ final class GameOverlay {
             lp.width = 0;
             lp.height = Math.round(TILE_DP * density);
             lp.setMargins(gap, gap, gap, gap);
+            if (items[i].isEmpty()) {
+                // A blank cell (engine's kPageBlank): keeps its place, takes nothing.
+                tile.setVisibility(View.INVISIBLE);
+                tile.setClickable(false);
+                tile.setFocusable(false);
+            }
             grid.addView(tile, lp);
             if (out != null) out[i] = tile;
             else if (i == 0) tile.post(tile::requestFocus);
