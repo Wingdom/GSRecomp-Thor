@@ -2968,6 +2968,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         for (int slot = 1; slot <= kSavestateSlots; ++slot) {
             std::error_code ec;
             const auto written = std::filesystem::last_write_time(slot_path(slot), ec);
+            config_ui_savestate_info_read(slot, slot_path(slot), !ec);  // Thor fork
             if (ec) continue;
             // file_clock has no portable conversion: go through both clocks' now.
             const auto age = std::filesystem::file_time_type::clock::now() - written;
@@ -3279,6 +3280,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             const bool ok = do_savestate_save(path, e);
             win.savestate_finished(ev.save_slot, false, ok);
             if (ok) {
+                config_ui_savestate_saved(path);  // Thor fork: its .info
                 publish_savestates();
                 std::printf("savestate_saved slot=%d path=\"%s\"\n",
                             ev.save_slot, path.c_str());

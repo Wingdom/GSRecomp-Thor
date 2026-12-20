@@ -8,6 +8,7 @@
 #include "runtime.h"
 
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -79,6 +80,56 @@ const char* ui_text(const char* english) {
 void config_ui_set_game_page(void (*draw)()) { g_game_page_draw = draw; }
 void config_ui_set_music_page(void (*draw)()) { g_music_page_draw = draw; }
 void config_ui_set_trackers_page(void (*draw)()) { g_trackers_page_draw = draw; }
+
+// Thor fork: what a savestate holds besides its time (place, play time,
+// party), from the game's own reading (config_ui_set_savestate_summary),
+// kept beside the state as <state>.info. The state file is upstream's.
+namespace {
+std::mutex g_slot_info_mutex;
+std::string g_savestate_summary;
+std::array<std::string, kSavestateSlots> g_slot_info;
+}  // namespace
+void config_ui_set_savestate_summary(const char* place, int play_frames, const char* party) {
+    std::string line = place ? place : "";
+    if (play_frames >= 0) {
+        char time[24];
+        std::snprintf(time, sizeof time, "%d:%02d", play_frames / 216000, play_frames / 3600 % 60);
+        line += (line.empty() ? "" : " - ") + std::string(time);
+    }
+    if (party && *party) line += "\n" + std::string(party);
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    g_savestate_summary = line;
+}
+void config_ui_savestate_saved(const std::string& state_path) {
+    std::string summary;
+    {
+        std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+        summary = g_savestate_summary;
+    }
+    const std::string info = state_path + ".info";
+    if (summary.empty()) { std::remove(info.c_str()); return; }
+    if (std::FILE* f = std::fopen(info.c_str(), "wb")) {
+        std::fwrite(summary.data(), 1, summary.size(), f);
+        std::fclose(f);
+    }
+}
+void config_ui_savestate_info_read(int slot, const std::string& state_path, bool exists) {
+    if (slot < 1 || slot > kSavestateSlots) return;
+    std::string text;
+    if (exists) {
+        if (std::FILE* f = std::fopen((state_path + ".info").c_str(), "rb")) {
+            char buffer[256];
+            text.assign(buffer, std::fread(buffer, 1, sizeof buffer, f));
+            std::fclose(f);
+        }
+    }
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    g_slot_info[slot - 1] = text;
+}
+std::string savestate_slot_info(int slot) {
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    return slot >= 1 && slot <= kSavestateSlots ? g_slot_info[slot - 1] : std::string();
+}
 void config_ui_set_cheats_page(void (*draw)()) { g_cheats_page_draw = draw; }
 void config_ui_set_game_switches(const GameOptionSwitch* switches, int count) {
     g_game_switches = switches;
@@ -1683,6 +1734,20 @@ struct SavestateQuestion {
     bool load = false;
 };
 SavestateQuestion g_savestate_question;
+// Thor fork: the phone menu's Save state slots (draw_phone_menu), and the
+// full slot it asks about before replacing.
+bool g_slot_picker = false;
+int g_replace_slot = 0;
+
+// "date time" for a slot, or empty.
+std::string savestate_when(const ConfigUiState* st, int slot) {
+    const std::time_t saved = static_cast<std::time_t>(st->savestate_times[slot - 1]);
+    char when[32] = "";
+    if (saved)
+        if (const std::tm* local = std::localtime(&saved))
+            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", local);
+    return when;
+}
 
 std::string savestate_slot_name(int slot) {
     return std::string(ui_text("Slot")) + " " + std::to_string(slot);
@@ -1722,6 +1787,11 @@ void draw_savestates_page(ConfigUiState* st) {
         ImGui::AlignTextToFramePadding();
         if (saved) ImGui::TextUnformatted(when);
         else ImGui::TextDisabled("%s", ui_text("Empty"));
+        if (std::string info = saved ? savestate_slot_info(slot) : std::string(); !info.empty()) {
+            std::replace(info.begin(), info.end(), '\n', ' ');
+            ImGui::SameLine();
+            ImGui::TextDisabled("  %s", info.c_str());
+        }
         ImGui::TableNextColumn();
         if (native_button("Save")) {
             if (saved) g_savestate_question = {slot, false};
@@ -2288,7 +2358,8 @@ void config_ui_set_visible(bool on) {
     if (!g_ready) return;
     if (on && !g_visible) g_config_window_recover = true;
     g_visible = on;
-    if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_savestate_question = {}; }
+    if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_savestate_question = {};
+               g_slot_picker = false; g_replace_slot = 0; }
 }
 
 void config_ui_toggle() { config_ui_set_visible(!g_visible); }
@@ -2532,9 +2603,9 @@ void draw_phone_menu(ConfigUiState* st) {
         } else if (tiles[i].id == kPageQuit) {
             st->request_quit = true;
         } else if (tiles[i].id == kPageSaveState) {
-            // Back to the game, saved to slot 1 as Shift+F2 saves.
-            st->savestate_save = 1;
-            return true;
+            // The slots to save into: Android's grid, else the Savestates page.
+            if (android_dialogs_active()) g_slot_picker = true;
+            else g_phone_page = g_selected_page = kPageSavestates;
         } else if (tiles[i].id == kPageSaveCapture) {
             // Back to the game; the next presented frame saves
             // the last two seconds as F12 does.
@@ -2570,6 +2641,37 @@ void draw_phone_menu(ConfigUiState* st) {
                 st->controller_prompt = false;
                 choice = -1;  // resume, as the ImGui question does
             }
+        } else if (g_slot_picker && g_replace_slot) {
+            // A full slot: replace it? (the Savestates page asks the same).
+            const char* items[] = {ui_text("Cancel"), ui_text("Replace")};
+            android_dialog_want(kAndroidDialogConfirm, savestate_slot_name(g_replace_slot).c_str(),
+                                ui_text("Replace this savestate? The old one is lost."), items, 2);
+            choice = android_dialog_take(kAndroidDialogConfirm);
+            if (choice == 0) g_replace_slot = 0;  // back to the slots
+            if (choice >= 1) { st->savestate_save = g_replace_slot; g_replace_slot = 0; }
+            choice = choice >= 1 ? -1 : kAndroidNoChoice;
+        } else if (g_slot_picker) {
+            // Save state: the nine slots and what each holds; an empty one
+            // saves at a tap and resumes, Back returns to the grid.
+            std::string text[kSavestateSlots];
+            const char* names[kSavestateSlots];
+            for (int slot = 1; slot <= kSavestateSlots; ++slot) {
+                const std::string when = savestate_when(st, slot);
+                const std::string info = savestate_slot_info(slot);
+                text[slot - 1] = savestate_slot_name(slot) + "\n" +
+                    (when.empty() ? std::string(ui_text("Empty"))
+                                  : when + (info.empty() ? "" : "\n" + info));
+                names[slot - 1] = text[slot - 1].c_str();
+            }
+            android_dialog_want(kAndroidDialogSlots, ui_text("Save state"), ui_text("Back"),
+                                names, kSavestateSlots);
+            choice = android_dialog_take(kAndroidDialogSlots);
+            if (choice == -1) g_slot_picker = false;
+            if (choice >= 0 && choice < kSavestateSlots) {
+                if (st->savestate_times[choice]) g_replace_slot = choice + 1;
+                else st->savestate_save = choice + 1;
+            }
+            choice = choice >= 0 && !g_replace_slot ? -1 : kAndroidNoChoice;
         } else if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open) {
             // The list's message is its Resume button.
             const char* names[std::size(tiles)];

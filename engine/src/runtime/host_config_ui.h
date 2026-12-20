@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "screen_filter.h"
@@ -405,6 +406,13 @@ void config_ui_set_music_page(void (*draw)());
 // Optional game-owned page on the phone menu only (a Trackers tile): what a
 // computer shows in its own windows, a full screen to glance at.
 void config_ui_set_trackers_page(void (*draw)());
+// Thor fork: the game's summary of the moment (place, play time in frames or
+// -1, party names), written beside each savestate saved as <state>.info and
+// shown on the phone menu's Save state slots and the Savestates page.
+void config_ui_set_savestate_summary(const char* place, int play_frames, const char* party);
+void config_ui_savestate_saved(const std::string& state_path);
+void config_ui_savestate_info_read(int slot, const std::string& state_path, bool exists);
+std::string savestate_slot_info(int slot);
 // The F1 menu's words in another language: a game installs {English, text}
 // pairs, UTF-8. The menu draws the ROM's font, whose codes 0xA0..0xFF are
 // Latin-1 (á = 0xE1, ñ = 0xF1, ¿ = 0xBF), so accented letters show as such.

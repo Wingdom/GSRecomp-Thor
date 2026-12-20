@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "gba_bus.h"
+#include "host_config_ui.h"
 #include "flag_bank.h"
 #include "map_panel.h"
 #include "panel_chrome.h"
@@ -132,6 +133,18 @@ inline const map_panel::Resting* resting(const portrait::Game& faces,
     panel_chrome::install(chrome());
     if (gba::GbaBus* bus = gbarecomp::active_bus(); bus != nullptr && r.members > 0)
         panel_chrome::read(*bus, &r, map_number);
+    // What a savestate saved now holds, for the ≡ menu's slots: place, play
+    // time, the party's names (host_config_ui's savestate summary).
+    std::string party;
+    for (int i = 0; i < r.members && i < map_panel::kPartySlots; ++i)
+        if (r.party[i].name[0]) party += (party.empty() ? "" : ", ") + std::string(r.party[i].name.data());
+    const std::string place = r.members > 0 ? std::string(r.location.data()) : std::string();
+    const int play = r.members > 0 ? int(r.play_frames) : -1;
+    static std::string last;
+    if (std::string key = place + '|' + std::to_string(play / 3600) + '|' + party; key != last) {
+        last = std::move(key);
+        gbarecomp::config_ui_set_savestate_summary(place.c_str(), play, party.c_str());
+    }
     return &r;
 }
 

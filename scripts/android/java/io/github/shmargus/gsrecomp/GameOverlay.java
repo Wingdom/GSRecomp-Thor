@@ -38,7 +38,7 @@ final class GameOverlay {
     private static final long POLL_MS = 50;
     private static final int MENU = 0, SPEED = 1;
     private static final int VIEW_MENU = 1, VIEW_SPEED = 2, VIEW_SPEED_ON = 4;
-    private static final int DIALOG_LIST = 1, DIALOG_CONFIRM = 2;
+    private static final int DIALOG_LIST = 1, DIALOG_CONFIRM = 2, DIALOG_SLOTS = 3;
 
     private static native int nativeButtons(float[] out);
     private static native void nativeButtonTap(int which);
@@ -227,12 +227,15 @@ final class GameOverlay {
         // The grid and the questions (quit, controller): on the Thor's bottom
         // screen, if they fit there; otherwise dialogs on top, the grid on
         // the menu's home only.
-        FrameLayout host = kind == DIALOG_LIST ? bottomHost(items.length)
-                         : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS) : null;
-        if (host != null && kind == DIALOG_LIST) showBottom(host, serial, title, message, items, selected);
+        // Save state's slots (DIALOG_SLOTS) are a list: three larger tiles a row.
+        boolean list = kind == DIALOG_LIST || kind == DIALOG_SLOTS;
+        int columns = kind == DIALOG_SLOTS ? SLOT_COLUMNS : COLUMNS;
+        FrameLayout host = list ? bottomHost(items.length, columns)
+                         : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS, COLUMNS) : null;
+        if (host != null && list) showBottom(host, serial, kind, title, message, items, selected);
         else if (host != null) showQuestion(host, serial, title, message, items);
         else hideBottom();
-        boolean topWanted = serial != 0 && host == null && !(kind == DIALOG_LIST && selected >= 0);
+        boolean topWanted = serial != 0 && host == null && !(list && selected >= 0);
         if (dialog != null && (serial != dialogSerial || !topWanted)) {
             dialog.dismiss();  // the engine moved on (no listener runs)
             dialog = null;
@@ -242,8 +245,9 @@ final class GameOverlay {
         final int shown = serial;
         AlertDialog.Builder b = new AlertDialog.Builder(activity,
                 android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
-        if (kind == DIALOG_LIST) {
-            b.setView(tileGrid(b.getContext(), items, null, COLUMNS, 18, which -> {
+        if (list) {
+            b.setView(tileGrid(b.getContext(), items, null, columns, kind == DIALOG_SLOTS ? 14 : 18,
+                    tileDp(columns), which -> {
                 AlertDialog open = dialog;
                 answer(shown, which);
                 if (open != null) open.dismiss();
@@ -274,7 +278,7 @@ final class GameOverlay {
         dialog = b.create();
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
-        if (kind == DIALOG_LIST && dialog.getWindow() != null) {
+        if (list && dialog.getWindow() != null) {
             // Most of the screen, as the engine's own grid was.
             android.util.DisplayMetrics m = activity.getResources().getDisplayMetrics();
             dialog.getWindow().setLayout(Math.round(m.widthPixels * 0.88f),
@@ -294,6 +298,9 @@ final class GameOverlay {
     // ---- the grid on the bottom screen ---------------------------------------
 
     private static final int TILE_DP = 84, MIN_TILE_W_DP = 100, COLUMNS = 4;
+    private static final int SLOT_TILE_DP = 112, SLOT_COLUMNS = 3;
+    private static int tileDp(int columns) { return columns == SLOT_COLUMNS ? SLOT_TILE_DP : TILE_DP; }
+    private int gridColumns = COLUMNS;
     private FrameLayout gridHost;   // the panel root the grid or question is in, or null
     private View gridView;
     private int bottomKind;         // DIALOG_LIST, DIALOG_CONFIRM, or 0 for none
@@ -309,25 +316,26 @@ final class GameOverlay {
     // at least MIN_TILE_W_DP wide, the rows TILE_DP tall, with the title and
     // Resume. The Thor's 1240x1080 panel at 320 dpi is 620x540 dp: tiles of
     // about 134x84 dp, about 440 dp of height.
-    private static FrameLayout bottomHost(int count) {
+    private static FrameLayout bottomHost(int count, int columns) {
         FrameLayout host = ThorPanel.overlayHost();
         if (host == null || !host.isAttachedToWindow() || host.getWidth() <= 0) return null;
         float d = host.getResources().getDisplayMetrics().density;
         float w = host.getWidth() / d, h = host.getHeight() / d;
-        int rows = (count + COLUMNS - 1) / COLUMNS;
-        float tileW = (w - 2 * 24 - (COLUMNS - 1) * 12) / COLUMNS;
-        float height = 2 * 24 + 48 + rows * TILE_DP + (rows - 1) * 12 + 64;
+        int rows = (count + columns - 1) / columns;
+        float tileW = (w - 2 * 24 - (columns - 1) * 12) / columns;
+        float height = 2 * 24 + 48 + rows * tileDp(columns) + (rows - 1) * 12 + 64;
         return tileW >= MIN_TILE_W_DP && height <= h ? host : null;
     }
 
-    private void showBottom(FrameLayout host, int serial, String title, String resume,
+    private void showBottom(FrameLayout host, int serial, int kind, String title, String resume,
                             String[] items, int selected) {
-        if (bottomKind != DIALOG_LIST || host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
+        if (bottomKind != kind || host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
             hideBottom();
-            bottomKind = DIALOG_LIST;
+            bottomKind = kind;
             gridHost = host;
             gridItems = items;
-            gridView = bottomGrid(host.getContext(), title, resume, items);
+            gridColumns = kind == DIALOG_SLOTS ? SLOT_COLUMNS : COLUMNS;
+            gridView = bottomGrid(host.getContext(), title, resume, items, gridColumns);
             host.addView(gridView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -436,18 +444,19 @@ final class GameOverlay {
             questionTick = tick;
         }
         Button[] buttons = new Button[2];
-        column.addView(tileGrid(context, new String[] { items[0], items[1] }, buttons, 2, 16,
+        column.addView(tileGrid(context, new String[] { items[0], items[1] }, buttons, 2, 16, TILE_DP,
                 this::answerQuestion));
         questionButtons = buttons;
         return column;
     }
 
-    private View bottomGrid(Context context, String title, String resume, String[] items) {
+    private View bottomGrid(Context context, String title, String resume, String[] items, int columns) {
         float density = context.getResources().getDisplayMetrics().density;
         int accent = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
         LinearLayout column = headedColumn(context, title);
         Button[] tiles = new Button[items.length];
-        column.addView(tileGrid(context, items, tiles, COLUMNS, 16, which -> {
+        column.addView(tileGrid(context, items, tiles, columns, columns == COLUMNS ? 16 : 14,
+                tileDp(columns), which -> {
             cursor = -1;
             choose(gridSerial, which);
         }));
@@ -483,8 +492,8 @@ final class GameOverlay {
         switch (key) {
             case android.view.KeyEvent.KEYCODE_DPAD_LEFT: move = -1; break;
             case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: move = 1; break;
-            case android.view.KeyEvent.KEYCODE_DPAD_UP: move = -COLUMNS; break;
-            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: move = COLUMNS; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP: move = -gridColumns; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: move = gridColumns; break;
             case android.view.KeyEvent.KEYCODE_BUTTON_A:
             case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
             case android.view.KeyEvent.KEYCODE_ENTER:
@@ -567,7 +576,7 @@ final class GameOverlay {
     // controller (focused or selected), the accent colour for the page open
     // on top (activated). `out` receives the tiles, if not null.
     private static View tileGrid(Context context, String[] items, Button[] out, int columns,
-                                 int textSp, java.util.function.IntConsumer onPick) {
+                                 int textSp, int tileDp, java.util.function.IntConsumer onPick) {
         float density = context.getResources().getDisplayMetrics().density;
         int fill = themed(context, android.R.color.system_accent2_700, 0xFF4A4458);
         int text = themed(context, android.R.color.system_accent2_100, 0xFFE8DEF8);
@@ -581,7 +590,18 @@ final class GameOverlay {
         for (int i = 0; i < items.length; i++) {
             final int index = i;
             Button tile = new Button(context);
-            tile.setText(items[i]);
+            int firstBreak = items[i].indexOf('\n');
+            if (firstBreak > 0) {
+                // A tile with detail lines (a slot): its name bold, the rest
+                // as small as it takes to fit.
+                android.text.SpannableString label = new android.text.SpannableString(items[i]);
+                label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0,
+                        firstBreak, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                tile.setText(label);
+                tile.setAutoSizeTextTypeUniformWithConfiguration(9, textSp, 1, TypedValue.COMPLEX_UNIT_SP);
+            } else {
+                tile.setText(items[i]);
+            }
             tile.setAllCaps(false);
             tile.setTextColor(new ColorStateList(
                     new int[][] { { android.R.attr.state_activated }, {} },
@@ -598,12 +618,16 @@ final class GameOverlay {
             states.addState(new int[0], rounded(radius, fill, 0, 0));
             tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), states,
                     rounded(radius, Color.WHITE, 0, 0)));
+            if (firstBreak > 0) {
+                tile.setPadding(Math.round(8 * density), Math.round(4 * density),
+                        Math.round(8 * density), Math.round(4 * density));
+            }
             tile.setOnClickListener(v -> onPick.accept(index));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                    GridLayout.spec(GridLayout.UNDEFINED),
+                    GridLayout.spec(GridLayout.UNDEFINED, GridLayout.TOP),  // not baselines
                     GridLayout.spec(GridLayout.UNDEFINED, 1f));
             lp.width = 0;
-            lp.height = Math.round(TILE_DP * density);
+            lp.height = Math.round(tileDp * density);
             lp.setMargins(gap, gap, gap, gap);
             if (items[i].isEmpty()) {
                 // A blank cell (engine's kPageBlank): keeps its place, takes nothing.

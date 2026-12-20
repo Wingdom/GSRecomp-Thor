@@ -89,6 +89,7 @@ enum AndroidDialogKind : int {
     kAndroidDialogList = 1,     // items; choice = item index, -1 = Resume/Back;
                                 // `selected`: the item whose page is open, -1 none
     kAndroidDialogConfirm = 2,  // items = {no, yes[, checkbox]}; 0 no/Back, 1 yes, 2 yes + ticked
+    kAndroidDialogSlots = 3,    // as List, three larger tiles a row (Save state's slots)
 };
 constexpr int kAndroidNoChoice = -1000;
 // Whether Java is up to show them (it polls GameOverlay.nativeButtons).
