@@ -233,6 +233,17 @@ bool link_shared_folders(std::string* error) {
         }
         return true;
     }
+    // GSRecomp-Thor: the visible folder was named after the app's label,
+    // "Golden Sun Recompiled". Move it across once, so ROMs, saves and music
+    // stay where the app finds them.
+    const fs::path legacy = shared.parent_path() / "Golden Sun Recompiled";
+    if (fs::is_directory(legacy, ec) && !fs::exists(shared, ec)) {
+        fs::rename(legacy, shared, ec);
+        if (ec) {
+            *error = "Could not rename " + legacy.string() + " to " + shared.string() + ": " + ec.message();
+            return false;
+        }
+    }
     for (const char* folder : {"ROMs", "Saves", "Music"}) {
         const fs::path in_app = root / folder, visible = shared / folder;
         fs::create_directories(visible, ec);

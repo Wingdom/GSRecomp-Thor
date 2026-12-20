@@ -1369,7 +1369,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // Any event, transition or fade brings back 60, until a second after the
     // last touch or press.
     Uint64 last_input = SDL_GetPerformanceCounter();
-    // The visible "Golden Sun Recompiled" folder (android_host.h): asked at
+    // The visible "GSRecomp" folder (android_host.h): asked at
     // each start until allowed; checked again when the app comes back from
     // Android's settings page.
     bool request_files_prompt = preview.empty() && !gsr_android::has_file_access() &&
@@ -2727,7 +2727,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(files_prompt_open)) {
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s", gsr_launcher::lt("Your files"));
             ImGui::Separator();
-            ImGui::TextWrapped("%s", gsr_launcher::lt("Golden Sun Recompiled can keep your ROMs, saves and music in a folder called \"Golden Sun Recompiled\" on your device, so you can open it with your file manager or from a PC. Put a save there to bring it into The Lost Age, or recordings for the Music mod.\n\nAndroid will ask you to allow \"All files access\" for this app."));
+            ImGui::TextWrapped("%s", gsr_launcher::lt("Golden Sun Recompiled can keep your ROMs, saves and music in a folder called \"GSRecomp\" on your device, so you can open it with your file manager or from a PC. Put a save there to bring it into The Lost Age, or recordings for the Music mod.\n\nAndroid will ask you to allow \"All files access\" for this app."));
             ImGui::Separator();
             if (ImGui::Button(gsr_launcher::lt("Allow"))) { gsr_android::ask_file_access(); ImGui::CloseCurrentPopup(); }
             ImGui::SetItemDefaultFocus();

@@ -407,9 +407,10 @@ public abstract class GsrActivity extends SDLActivity {
 
     // ---- the visible app folder (ROMs, Saves, Music) ----
 
+    // GSRecomp-Thor: a fixed name, not the app's label. Upstream's folder,
+    // "Golden Sun Recompiled", is renamed to it once (link_shared_folders).
     public String sharedFolder() {
-        String label = getApplicationInfo().loadLabel(getPackageManager()).toString();
-        return new File(Environment.getExternalStorageDirectory(), label).getPath();
+        return new File(Environment.getExternalStorageDirectory(), "GSRecomp").getPath();
     }
 
     public boolean hasFileAccess() {

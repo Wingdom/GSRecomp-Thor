@@ -124,7 +124,9 @@ MIN_SDK = 28   # player_builder kAndroidApi; posix_spawn in bionic
 TARGET_SDK = 35
 ABI = "arm64-v8a"
 PACKAGE = "io.github.shmargus.gsrecomp"
-LABEL = "Golden Sun Recompiled"
+# GSRecomp-Thor: the fork's own name on the home screen (the package id is
+# still upstream's). The visible folder is "GSRecomp" (GsrActivity.sharedFolder).
+LABEL = "GSRecomp Thor"
 OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled.apk"
 # --profiling: the developer launcher (GSR_LINUX_DEV_LAUNCHER), so every game
 # session runs the cost probe and present cadence and writes the frame
@@ -350,6 +352,23 @@ def audit_tail_jumps(objects_dir: Path) -> None:
 
 # ---- the files the app unpacks on the phone --------------------------------
 
+THOR_NOTICE = """GSRecomp Thor
+=============
+
+An unofficial, noncommercial fan project. Not affiliated with, endorsed or
+sponsored by Nintendo or Camelot Software Planning. Golden Sun is a trademark
+of Nintendo. You need your own legally obtained ROMs; none are included.
+
+Source: https://github.com/Wingdom/GSRecomp-Thor (a fork of
+https://github.com/Shmargus/GSRecomp). The engine is under the PolyForm
+Noncommercial License 1.0.0 (ENGINE_LICENSE.txt). The MPL-2.0 files derived
+from mGBA (engine/src/runtime/bios_hle.h, bios_hle.cpp) are in that source.
+
+Pictures: the cartridge is drawn by the build (scripts/android/apk_art.py);
+the RECOMPILED ribbon is cut from GSRecomp's own launcher logo; each
+cartridge label is made on your device from your ROM.
+"""
+
 def payload(path: Path, llvm_build: Path) -> None:
     files: dict[str, Path] = {}
 
@@ -364,14 +383,17 @@ def payload(path: Path, llvm_build: Path) -> None:
             if f.is_file() and not any(rel.startswith(s) for s in skip):
                 add(f, f"{name}/{rel}")
 
-    # One blank cartridge shell (committed, about 17 KB); each game's label is
-    # made on the phone from the player's ROM (shared_game/cartridge_label.h).
-    # No label art is packed. A 2-3 KB stand-in once showed as an empty frame
-    # on the picker, so a shell that small is refused.
+    # The picker's pictures, made here (apk_art.py): a blank cartridge drawn
+    # from rectangles, and as the logo only upstream's RECOMPILED ribbon, no
+    # Golden Sun wordmark. Each game's label is made on the phone from the
+    # player's ROM (shared_game/cartridge_label.h). No label art is packed.
+    import apk_art
+    art = path.parent / "art"
+    art.mkdir(parents=True, exist_ok=True)
+    apk_art.shell().save(art / "cartridge_shell.png")
+    apk_art.ribbon(ROOT / "assets" / "launcher_logo.png").save(art / "launcher_logo.png")
     for asset in ("launcher_logo.png", "cartridge_shell.png"):
-        add(ROOT / "assets" / asset, f"assets/{asset}")
-    if (ROOT / "assets" / "cartridge_shell.png").stat().st_size < 10_000:
-        fail("assets/cartridge_shell.png is a placeholder: restore it from git")
+        add(art / asset, f"assets/{asset}")
     tbs_data(TBS, add)
     tla_data(TLA, add)
     scripts_dir = str(ROOT / "scripts")
@@ -410,6 +432,12 @@ def payload(path: Path, llvm_build: Path) -> None:
     add(LLVM_SOURCE / "llvm" / "LICENSE.TXT", "licenses/LLVM_LICENSE.txt")
     add(SDL2_SOURCE / "LICENSE.txt", "licenses/SDL2_LICENSE.txt")
     add(NDK / "NOTICE", "licenses/ANDROID_NDK_NOTICE.txt")
+    # Compiled into the launcher and the builder, fetched by CMake (MIT).
+    add(TBS_BUILD / "_deps" / "imgui-src" / "LICENSE.txt", "licenses/DEAR_IMGUI_LICENSE.txt")
+    add(TBS_BUILD / "_deps" / "tomlplusplus-src" / "LICENSE", "licenses/TOMLPLUSPLUS_LICENSE.txt")
+    notice = path.parent / "GSRECOMP_THOR_NOTICE.txt"
+    notice.write_text(THOR_NOTICE, encoding="utf-8")
+    add(notice, "licenses/GSRECOMP_THOR_NOTICE.txt")
     add(ROOT / "scripts" / "release" / "README.txt", "README.txt")
     add(ROOT / "scripts" / "release" / "MUSIC_README.txt", "Music/README.txt")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -437,29 +465,18 @@ def ensure_keystore() -> None:
 
 
 def app_icon(res: Path) -> None:
-    """The app icon: the launcher logo (assets/launcher_logo.png) on the
-    launcher's own dark blue (collection_main.cpp), as an Android adaptive
-    icon. The foreground is 108 dp at xxxhdpi (432 px); launchers show the
-    middle 72 dp through their mask, so the logo is 270 px wide (about 68 dp)
-    to keep its corners in for round masks."""
-    from PIL import Image
-    logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
-    width = 270
-    logo = logo.resize((width, round(logo.height * width / logo.width)), Image.LANCZOS)
-    foreground = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-    foreground.alpha_composite(logo, ((432 - logo.width) // 2, (432 - logo.height) // 2))
+    """The app icon: the RECOMPILED ribbon on the launcher's own dark blue
+    (collection_main.cpp), as an Android adaptive icon. The foreground is
+    108 dp at xxxhdpi (432 px); launchers show the middle 72 dp."""
+    # GSRecomp-Thor: the RECOMPILED ribbon only (apk_art.py), no Golden Sun
+    # wordmark.
+    import apk_art
+    ribbon = apk_art.ribbon(ROOT / "assets" / "launcher_logo.png")
     (res / "drawable-xxxhdpi").mkdir(parents=True)
-    foreground.save(res / "drawable-xxxhdpi" / "ic_launcher_foreground.png")
-    # Android TV banner (320x180 xhdpi): the same launcher logo on dark blue.
-    banner_logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
-    scale = min(260 / banner_logo.width, 132 / banner_logo.height)
-    banner_logo = banner_logo.resize(
-        (max(1, round(banner_logo.width * scale)), max(1, round(banner_logo.height * scale))),
-        Image.LANCZOS)
-    banner = Image.new("RGBA", (320, 180), (10, 22, 32, 255))
-    banner.alpha_composite(banner_logo, ((320 - banner_logo.width) // 2, (180 - banner_logo.height) // 2))
+    apk_art.icon_foreground(ribbon).save(res / "drawable-xxxhdpi" / "ic_launcher_foreground.png")
+    # Android TV banner (320x180 xhdpi): the ribbon on dark blue.
     (res / "drawable-xhdpi").mkdir(parents=True)
-    banner.save(res / "drawable-xhdpi" / "tv_banner.png")
+    apk_art.tv_banner(ribbon).save(res / "drawable-xhdpi" / "tv_banner.png")
     (res / "values").mkdir()
     (res / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'

@@ -3,6 +3,11 @@
 > Upstream's Windows, Linux and Steam Deck builds are not maintained here —
 > the desktop build survives only as a research instrument. For the real
 > project, go to [Shmargus/GSRecomp](https://github.com/Shmargus/GSRecomp).
+>
+> Unofficial, noncommercial fan project. Not affiliated with, endorsed or
+> sponsored by Nintendo or Camelot Software Planning; Golden Sun is a
+> trademark of Nintendo. You need your own legally obtained ROMs; none are
+> included, and none may be added here.
 
 # Golden Sun Recompiled
 
