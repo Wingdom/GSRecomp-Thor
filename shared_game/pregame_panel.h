@@ -481,6 +481,11 @@ inline std::uint16_t io16(const std::uint8_t* io, unsigned at) {
     return std::uint16_t(io[at] | (io[at + 1] << 8));
 }
 
+// A sprite's width and height in pixels, by OAM shape and size.
+inline constexpr int kWH[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
+                                     {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
+                                     {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
+
 // The sprites actually on screen (the games park unused ones at 192,192).
 struct Census {
     int n = 0;
@@ -488,10 +493,6 @@ struct Census {
     int x0 = kW, y0 = kH, x1 = 0, y1 = 0;   // [x0,x1) x [y0,y1), clipped
 };
 inline Census census(const std::uint8_t* oam) {
-    static constexpr int kWH[3][4][2] = {
-        {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
-        {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
-        {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     Census c;
     for (int i = 0; i < 128; ++i) {
         const std::uint8_t* e = oam + i * 8;
@@ -544,9 +545,6 @@ inline int field_sprites(const std::uint8_t* oam) {
 inline constexpr int kBattleBand = 136;   // the bottom band's first row
 struct Obj { int idx = -1, x = 0, y = 0, w = 0, h = 0; std::uint16_t attr2 = 0; };
 inline bool obj_at(const std::uint8_t* oam, int i, Obj* o) {
-    static constexpr int kWH[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
-                                         {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
-                                         {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     const std::uint8_t* e = oam + i * 8;
     const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
     if (a0 & 0x0300u) return false;                 // affine, or disabled
@@ -600,9 +598,6 @@ inline unsigned battle_pointers(const std::uint8_t* oam, const Cells& cells,
     // 1) sprites, so they are read here with their affine box too
     // (thor/notes/2026-12-10-range-pointers.md). Only mode-0 plain ones are
     // drawn below, over a label; the side ones stay on top only.
-    static constexpr int kWH[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
-                                         {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
-                                         {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     for (int i = 0; i < 128 && n < gba::kPanelKeepObjMax; ++i) {
         const std::uint8_t* e = oam + i * 8;
         const unsigned a0 = e[0] | (e[1] << 8), a1 = e[2] | (e[3] << 8), a2 = e[4] | (e[5] << 8);
@@ -846,10 +841,6 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
         return false;
     }
 
-    static constexpr int kWH[3][4][2] = {
-        {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
-        {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
-        {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
     struct Icon { int x, y; bool lit, twice; };
     std::array<Icon, 128> seen{};
     int k = 0, lit_at = -1;
