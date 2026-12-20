@@ -1734,10 +1734,12 @@ struct SavestateQuestion {
     bool load = false;
 };
 SavestateQuestion g_savestate_question;
-// Thor fork: the phone menu's Save state slots (draw_phone_menu), and the
-// full slot it asks about before replacing.
-bool g_slot_picker = false;
-int g_replace_slot = 0;
+// Thor fork: the phone menu's slot grid (draw_phone_menu): 0 closed, or
+// Save state / Load state; and the slot it asks about before replacing or
+// loading it.
+enum SlotMode { kSlotsClosed, kSlotsSave, kSlotsLoad };
+int g_slot_mode = kSlotsClosed;
+int g_ask_slot = 0;
 
 // "date time" for a slot, or empty.
 std::string savestate_when(const ConfigUiState* st, int slot) {
@@ -2359,7 +2361,7 @@ void config_ui_set_visible(bool on) {
     if (on && !g_visible) g_config_window_recover = true;
     g_visible = on;
     if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_savestate_question = {};
-               g_slot_picker = false; g_replace_slot = 0; }
+               g_slot_mode = kSlotsClosed; g_ask_slot = 0; }
 }
 
 void config_ui_toggle() { config_ui_set_visible(!g_visible); }
@@ -2519,6 +2521,7 @@ void fit_phone_menu() {
 enum ConfigPage : int {
     kPageBlank = -5,       // phone grid: an empty cell kept for a future tile
     kPageSaveState = -4,
+    kPageLoadState = -6,
     kPageSaveCapture = -3,
     kPageQuit = -2,
     kPageHome = -1,
@@ -2591,10 +2594,10 @@ void draw_phone_menu(ConfigUiState* st) {
         tiles[count++] = {p.name, p.id};
     }
     tiles[count++] = {"Save capture", kPageSaveCapture};  // what F12 saves on a computer
-    // The last row: Save state | blank | blank | Quit Game.
+    // The last row: Save state | Load state | blank | Quit Game.
     while (count % 4) tiles[count++] = {"", kPageBlank};
     tiles[count++] = {"Save state", kPageSaveState};
-    tiles[count++] = {"", kPageBlank};
+    tiles[count++] = {"Load state", kPageLoadState};
     tiles[count++] = {"", kPageBlank};
     tiles[count++] = {"Quit Game", kPageQuit};
     // A tile chosen: true to resume the game.
@@ -2602,9 +2605,10 @@ void draw_phone_menu(ConfigUiState* st) {
         if (tiles[i].id == kPageBlank) {
         } else if (tiles[i].id == kPageQuit) {
             st->request_quit = true;
-        } else if (tiles[i].id == kPageSaveState) {
-            // The slots to save into: Android's grid, else the Savestates page.
-            if (android_dialogs_active()) g_slot_picker = true;
+        } else if (tiles[i].id == kPageSaveState || tiles[i].id == kPageLoadState) {
+            // The slots: Android's grid, else the Savestates page.
+            if (android_dialogs_active())
+                g_slot_mode = tiles[i].id == kPageSaveState ? kSlotsSave : kSlotsLoad;
             else g_phone_page = g_selected_page = kPageSavestates;
         } else if (tiles[i].id == kPageSaveCapture) {
             // Back to the game; the next presented frame saves
@@ -2641,18 +2645,25 @@ void draw_phone_menu(ConfigUiState* st) {
                 st->controller_prompt = false;
                 choice = -1;  // resume, as the ImGui question does
             }
-        } else if (g_slot_picker && g_replace_slot) {
-            // A full slot: replace it? (the Savestates page asks the same).
-            const char* items[] = {ui_text("Cancel"), ui_text("Replace")};
-            android_dialog_want(kAndroidDialogConfirm, savestate_slot_name(g_replace_slot).c_str(),
-                                ui_text("Replace this savestate? The old one is lost."), items, 2);
+        } else if (g_slot_mode != kSlotsClosed && g_ask_slot) {
+            // Replace a full slot, or load one? (the Savestates page asks the same).
+            const bool load = g_slot_mode == kSlotsLoad;
+            const char* items[] = {ui_text("Cancel"), ui_text(load ? "Load" : "Replace")};
+            android_dialog_want(kAndroidDialogConfirm, savestate_slot_name(g_ask_slot).c_str(),
+                ui_text(load ? "Load this savestate? The game goes back to that moment, and so does your in-game save."
+                             : "Replace this savestate? The old one is lost."), items, 2);
             choice = android_dialog_take(kAndroidDialogConfirm);
-            if (choice == 0) g_replace_slot = 0;  // back to the slots
-            if (choice >= 1) { st->savestate_save = g_replace_slot; g_replace_slot = 0; }
+            if (choice == 0) g_ask_slot = 0;  // back to the slots
+            if (choice >= 1) {
+                (load ? st->savestate_load : st->savestate_save) = g_ask_slot;
+                g_ask_slot = 0;
+            }
             choice = choice >= 1 ? -1 : kAndroidNoChoice;
-        } else if (g_slot_picker) {
-            // Save state: the nine slots and what each holds; an empty one
-            // saves at a tap and resumes, Back returns to the grid.
+        } else if (g_slot_mode != kSlotsClosed) {
+            // Save state / Load state: the nine slots and what each holds.
+            // Saving into an empty one is a tap; replacing or loading asks
+            // first; an empty one takes no load. Back returns to the grid.
+            const bool load = g_slot_mode == kSlotsLoad;
             std::string text[kSavestateSlots];
             const char* names[kSavestateSlots];
             for (int slot = 1; slot <= kSavestateSlots; ++slot) {
@@ -2663,15 +2674,14 @@ void draw_phone_menu(ConfigUiState* st) {
                                   : when + (info.empty() ? "" : "\n" + info));
                 names[slot - 1] = text[slot - 1].c_str();
             }
-            android_dialog_want(kAndroidDialogSlots, ui_text("Save state"), ui_text("Back"),
-                                names, kSavestateSlots);
+            android_dialog_want(kAndroidDialogSlots, ui_text(load ? "Load state" : "Save state"),
+                                ui_text("Back"), names, kSavestateSlots);
             choice = android_dialog_take(kAndroidDialogSlots);
-            if (choice == -1) g_slot_picker = false;
-            if (choice >= 0 && choice < kSavestateSlots) {
-                if (st->savestate_times[choice]) g_replace_slot = choice + 1;
-                else st->savestate_save = choice + 1;
-            }
-            choice = choice >= 0 && !g_replace_slot ? -1 : kAndroidNoChoice;
+            if (choice == -1) g_slot_mode = kSlotsClosed;
+            const bool full = choice >= 0 && choice < kSavestateSlots && st->savestate_times[choice];
+            if (full) g_ask_slot = choice + 1;
+            else if (choice >= 0 && choice < kSavestateSlots && !load) st->savestate_save = choice + 1;
+            choice = choice >= 0 && !full && !load ? -1 : kAndroidNoChoice;
         } else if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open) {
             // The list's message is its Resume button.
             const char* names[std::size(tiles)];
