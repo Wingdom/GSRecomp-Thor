@@ -19,12 +19,7 @@
 #include "tla_flat_map.h"
 #include "tla_rom_version.h"
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
-#include "../../shared_game/flag_bank.h"
-#include "../../shared_game/map_panel.h"
-#include "../../shared_game/party_status.h"
-#include "../../shared_game/panel_chrome.h"
-#include "../../shared_game/party_items.h"
-#include "../../shared_game/pregame_panel.h"
+#include "../../shared_game/panel_frame.h"
 
 // The save box's own painter (tla_save_files.cpp), drawn into the bottom
 // screen's mirror while the title menu is down there; and the START menu's
@@ -133,18 +128,11 @@ constexpr std::size_t kWorldPosX = 0x30D5Eu, kWorldPosY = 0x30D66u;
 // Off the world map the game reuses these words -- a town reads 0 there -- so
 // the map number has to agree before they mean anything.
 inline Marker project_world(const std::uint8_t* ewram, std::size_t ewram_bytes) {
-    Marker out;
-    if (ewram == nullptr || ewram_bytes < kWorldPosY + 2u) return out;
-    auto u16 = [&](std::size_t at) {
-        return int(unsigned(ewram[at]) | (unsigned(ewram[at + 1]) << 8));
-    };
-    if (!tla_world_map(unsigned(u16(tla_flat_map::kMapNumber)))) return out;
-    const int wx = u16(kWorldPosX), wy = u16(kWorldPosY);
-    if (wx == 0 && wy == 0) return out;
-    out.x = int((double(wx - kWorldOriginX) / kWorldToMapX) + 0.5);
-    out.y = int((double(wy - kWorldOriginY) / kWorldToMapY) + 0.5);
-    out.valid = out.x >= 0 && out.y >= 0 && out.x < kMapW && out.y < kMapH;
-    return out;
+    static constexpr gsr::panel_frame::Projection kProjection{
+        kWorldPosX, kWorldPosY, kWorldOriginX, kWorldOriginY, kWorldToMapX, kWorldToMapY, kMapW, kMapH};
+    const bool world = ewram != nullptr && ewram_bytes >= kWorldPosY + 2u &&
+                       tla_world_map(gsr::map_panel::reg(ewram, tla_flat_map::kMapNumber));
+    return gsr::panel_frame::project(ewram, ewram_bytes, kProjection, world);
 }
 
 // The party's portraits, from the cartridge's own asset table -- the same
@@ -158,28 +146,18 @@ inline constexpr std::uint32_t kPortraitAsset = 470u;
 inline const gsr::portrait::Game kPortraitGame{&tla_rom::asset_offset, kPortraitAsset,
                                                gsr::portrait::kHeroes};
 
-// What rests on the panel: the active party, read through the tables both
-// runners already install (shared_game/party_status.h -- no new address).
-// Re-read once per presented frame, on the emulation thread, and composed
-// there too, so the Android reader never sees half of it. A read that fails
-// leaves every number -1 and the composer draws its placeholder.
-inline const gsr::map_panel::Resting* tla_resting(bool running, unsigned map_number) {
-    gsr::portrait::install(kPortraitGame);
-    static gsr::map_panel::Resting resting;
-    gsr::party_status::read(&resting, running);
-    // The status strip: the save-header builder (play time) and the file
-    // picker's area-text load (place names), the two places the game's own
-    // Continue screen takes them from (shared_game/panel_chrome.h).
+// What rests on the panel (panel_frame.h resting). The status strip: the
+// save-header builder (play time) and the file picker's area-text load
+// (place names), the two places the game's own Continue screen takes them
+// from (shared_game/panel_chrome.h).
+inline const gsr::panel_chrome::Game& tla_chrome() {
     static const gsr::panel_chrome::Game chrome{TLA_ROM(0x08043358u), TLA_ROM(0x08043CD8u) + 0x29Au};
-    gsr::panel_chrome::install(chrome);
-    if (gba::GbaBus* bus = gbarecomp::active_bus(); bus != nullptr && resting.members > 0)
-        gsr::panel_chrome::read(*bus, &resting, map_number);
-    return &resting;
+    return chrome;
+}
+inline const gsr::map_panel::Resting* tla_resting(bool running, unsigned map_number) {
+    return gsr::panel_frame::resting(kPortraitGame, &tla_chrome, running, map_number);
 }
 
-// One frame's panel, straight from the running machine. Called once per
-// presented frame from tla_rewind.cpp, which is the seam that runs whatever
-// renderer is in use; it needs no screen of its own to be on.
 // The title menu's copyright notice is BG2 rows 116..126 on black, with black
 // from 107 to 115 and from 127 to 131 (measured on the menu with BG0 and the
 // sprites hidden; thor/notes/2026-12-02-title-screens.md). Painted out over
@@ -208,25 +186,15 @@ inline const gsr::pregame::NewGame kPregameNewGame{&tla_new_game_view, &tla_new_
 // workspace [0x030000DC] set; no shop, inn, Sanctum, Artifacts, Repair, main
 // menu or R map does (thor/notes/2026-12-18-tla-port.md §1). The same rule
 // as TBS's.
+inline constexpr gsr::panel_frame::FieldMenus kFieldMenus{
+    0x0300006Cu, 0x030000DCu, 0x15Au, 0x15Eu, 0x8A70u, tla_flat_map::kFirstPlayableMap};
 inline bool pregame_field_menu_open(gba::GbaBus* bus, unsigned map) {
-    if (bus == nullptr || map < tla_flat_map::kFirstPlayableMap) return false;
-    const auto word = [bus](std::uint32_t at) -> std::uint32_t {
-        const std::uint8_t* p = bus->iwram_ptr() + (at & 0x7FFFu);
-        return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
-    };
-    const std::uint32_t ctx = word(0x0300006Cu);
-    if (ctx < 0x02000000u || ctx + 0x15Fu > 0x02040000u) return false;
-    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
-    if (f[0x15Au] == 1u || f[0x15Eu] == 1u) return true;
-    return word(0x030000DCu) != 0u && gsr::read_flag(bus->ewram_ptr(), 0x152u) &&
-           gsr::read_flag(bus->ewram_ptr(), 0x166u);
+    return gsr::panel_frame::field_menu_open(bus, map, kFieldMenus);
 }
 // Battle: allocation slot 0x24 (tla.h kTlaBattleSlot), non-zero exactly
 // during battles, its entry fade included.
 inline bool pregame_battle_active(gba::GbaBus* bus) {
-    if (bus == nullptr || bus->iwram_ptr() == nullptr) return false;
-    const std::uint8_t* iw = bus->iwram_ptr() + 0x24u;   // 0x03000024
-    return (iw[0] | iw[1] | iw[2] | iw[3]) != 0u;
+    return gsr::panel_frame::slot_set(bus, 0x03000024u);
 }
 // A shop: the menu workspace [0x030000DC] (tla_new_game.cpp's Djinn and
 // field-item hooks read it; The Broken Seal's [0x03001F2C]) is set from the
@@ -234,26 +202,13 @@ inline bool pregame_battle_active(gba::GbaBus* bus) {
 // and in battle; the Item, Djinn and Save screens set it too, but the menu
 // bytes claim those first (thor/notes/2026-12-08-shop-bottom.md).
 inline bool pregame_shop_open(gba::GbaBus* bus, unsigned map) {
-    if (bus == nullptr || map < tla_flat_map::kFirstPlayableMap) return false;
-    const auto word = [bus](std::uint32_t at) -> std::uint32_t {
-        const std::uint8_t* p = bus->iwram_ptr() + (at & 0x7FFFu);
-        return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
-    };
-    const std::uint32_t ctx = word(0x0300006Cu);
-    if (ctx < 0x02000000u || ctx + 0x15Fu > 0x02040000u) return false;   // null in battle
-    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
-    return word(0x030000DCu) != 0u && f[0x15Au] == 0u && f[0x15Eu] == 0u;
+    return gsr::panel_frame::shop_open(bus, map, kFieldMenus);
 }
 // The Pause menu's cursor: a byte of the field context, +0x8A70 (The Broken
 // Seal +0x6D30), 0..2 as Down moves it; read only while the Pause byte
 // +0x15E is set (thor/notes/2026-12-09-menu-touch.md).
 inline int pregame_pause_cursor(gba::GbaBus* bus) {
-    if (bus == nullptr) return -1;
-    const std::uint8_t* iw = bus->iwram_ptr() + 0x6Cu;   // 0x0300006C
-    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
-    if (ctx < 0x02000000u || ctx + 0x8A71u > 0x02040000u) return -1;
-    const std::uint8_t* f = bus->ewram_ptr() + (ctx - 0x02000000u);
-    return f[0x15Eu] == 1u ? int(f[0x8A70u]) : -1;
+    return gsr::panel_frame::pause_cursor(bus, kFieldMenus);
 }
 // Tap-to-use (shared_game/member_use.h): the menu lists its walk goes
 // through (tla_new_game.cpp's list sites), and the item command grid's item
@@ -273,160 +228,17 @@ inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_shop_open, &tla_save_files_list,
                                          &pregame_pause_cursor, &tla_qol_list, &pregame_use_sites};
 
+inline const gsr::panel_frame::GameMap kGameMap{
+    kMapW, kMapH, kScale, tla_flat_map::kRowBytes, tla_flat_map::kMapNumber,
+    tla_flat_map::kFirstPlayableMap, true, &tla_flat_map::is_map_screen, &tla_flat_map::map_rows,
+    &tla_flat_map::map_palette, &project_world, &tla_resting, &kPregame};
+
 // The VBlank boundary (tla_gpu_field.cpp capture, through tla_rewind.cpp),
 // before the card decides whether to stand down (pregame_panel.h at_capture).
-inline void at_capture() {
-    gba::GbaBus* bus = gbarecomp::active_bus();
-    if (bus == nullptr || bus->ewram_ptr() == nullptr) return;
-    gsr::pregame::at_capture(kPregame, bus, gbarecomp::active_ppu(),
-                             gsr::map_panel::reg(bus->ewram_ptr(), tla_flat_map::kMapNumber));
-}
+inline void at_capture() { gsr::panel_frame::at_capture(kGameMap); }
 
-inline void publish_from_bus() {
-    using gsr::map_panel::reg;
-    static unsigned long long seen = 0;
-    const bool say = (seen++ % 60ull) == 0ull;   // ~1 Hz
-    // The F1 switch's position, read at the same ~1 Hz as the log line. The
-    // dump is a diagnostic, so a second's delay in noticing a toggle costs
-    // nothing and the file read stays off the per-frame path.
-    if (say) {
-        set_dump_enabled(gbarecomp::game_option_get(kDumpOptionKey, 0) != 0);
-        gsr::map_panel::refresh_hold_enabled();
-        gsr::pregame::refresh_enabled();
-    }
-    // Released FIRST, every frame, and only put back by a positive map
-    // detection below. A frame that cannot read the bus at all therefore
-    // releases the top screen instead of wedging it on one held picture --
-    // a stuck hold is a far worse bug than a missing feature.
-    gsr::map_panel::set_hold_top(false);
-#if defined(__ANDROID__) && defined(GSR_MAP_PANEL_JNI)
-    gsr::map_panel::register_bridge();
-#endif
-    gba::GbaBus* bus = gbarecomp::active_bus();
-    if (bus == nullptr) { if (say) GSR_PANEL_LOG("no active bus"); return; }
-    const std::uint8_t* rom = bus->rom_ptr();
-    const std::uint8_t* ewram = bus->ewram_ptr();
-    const std::uint8_t* io = bus->io().raw();
-    if (rom == nullptr || ewram == nullptr || io == nullptr) {
-        if (say) GSR_PANEL_LOG("bus has no rom/ewram/io");
-        return;
-    }
-    constexpr std::size_t kEwramBytes = 0x40000u;
-    // The pre-game screens, decided before anything below can return early:
-    // what it decides is applied at the end of this present and cleared for
-    // the next, so a skipped decision hides nothing (pregame_panel.h).
-    const unsigned map_number = reg(ewram, tla_flat_map::kMapNumber);
-    const gsr::map_panel::PreGameView* pregame =
-        gsr::pregame::update(kPregame, bus, gbarecomp::active_ppu(), map_number);
-
-    // The map itself is unpacked from the CARTRIDGE, so it is available on
-    // every screen -- a dungeon, a shop, a battle. Only two things need the
-    // map screen: the live palette, and the viewport rectangle. So the panel
-    // always shows Weyard, and gains the window marker when the game is
-    // actually showing the map. A bottom screen that is blank until you press
-    // a button is not a second screen; it is a popup.
-    const bool on_map =
-        tla_flat_map::is_map_screen(io, 0x400u, ewram, kEwramBytes);
-    // Set here rather than at the end, because what follows can still return
-    // early (an unreadable map file) and the top screen must not be held on
-    // the strength of a frame the panel gave up on.
-    gsr::map_panel::set_hold_top(on_map && gsr::map_panel::hold_enabled());
-
-    // The party, and the item list a tap on one of its rows opens
-    // (shared_game/party_items.h). Here, before the map can return early,
-    // because every tap is taken or dropped there once a frame. A file is
-    // loaded: the map number is 0 until one is (party_status.h says more), and
-    // not while the title menu's screens are up, whatever the number says:
-    // mid-Copy it reads 2, the chosen file's own map (pregame_panel.h).
-    const gsr::map_panel::Resting* resting =
-        tla_resting(map_number >= tla_flat_map::kFirstPlayableMap && !gsr::pregame::in_menu(),
-                    map_number);
-    const gsr::map_panel::Items* items =
-        gsr::party_items::update(!on_map && pregame == nullptr, resting);
-
-    std::uint32_t generation = 0;
-    const std::vector<std::uint8_t>& rows =
-        tla_flat_map::map_rows(rom, bus->rom_size(), &generation);
-    if (say) GSR_PANEL_LOG("on_map=%d rows=%zu rom=%zu", int(on_map),
-                           rows.size(), bus->rom_size());
-    // The resting panel does not need the map, so an unreadable map file
-    // costs the map and not the bottom screen.
-    if (rows.empty() && on_map) return;
-
-    // The map's colours come out of the CARTRIDGE, with the map rows
-    // themselves (tla_flat_map::map_palette). The live BG palette is only the
-    // map's own while the map is on screen, so reading it meant the panel was
-    // miscoloured until the player had visited the map once. The ROM copy is
-    // right on the first frame after boot and needs no calibration visit.
-    // The live palette stays as the fallback for a revision whose map file is
-    // shaped differently: worse colours beat no map.
-    const std::vector<std::uint16_t>& rom_palette =
-        tla_flat_map::map_palette(rom, bus->rom_size());
-    static std::vector<std::uint16_t> live_palette;
-    const std::uint16_t* palette = nullptr;
-    if (rom_palette.size() >= 256u) {
-        palette = rom_palette.data();
-    } else {
-        const std::uint16_t* live =
-            reinterpret_cast<const std::uint16_t*>(bus->pal_ptr());
-        if (on_map || live_palette.empty()) live_palette.assign(live, live + 256);
-        palette = live_palette.data();
-    }
-
-    // The party's world position while it is on the world map, and otherwise
-    // the last position we knew.
-    //
-    // Holding is deliberate. Inside a town, a dungeon or a battle the party is
-    // still somewhere on Weyard, and that somewhere is exactly the town you
-    // walked into, so dropping the marker there would throw away a true fact
-    // and leave the panel saying less than it knows. A marker that vanishes
-    // whenever you step indoors is the popup behaviour this panel exists to
-    // avoid. It is held, never invented: before the first world-map frame of
-    // a session there is no position and nothing is drawn.
-    static Marker party;
-    const Marker projected = project_world(ewram, kEwramBytes);
-    if (projected.valid) party = projected;
-    // A picture of the field is worth keeping only where R can open the map:
-    // the party is on the world map (which is exactly what a valid
-    // projection means) and the map screen is not already up. Everywhere
-    // else -- a town, a dungeon, a battle -- the copy-back is never asked
-    // for and the feature costs nothing at all.
-    gsr::map_panel::set_keep_wanted(projected.valid && !on_map &&
-                                    gsr::map_panel::hold_enabled());
-    // And keep one, from the console's own latched picture. Throttled inside.
-    gsr::map_panel::remember_top_from_console();
-
-    // BG1's scroll is the window's origin in map pixels: map (X, Y) shows at
-    // console (X - BG1HOFS, Y - BG1VOFS). Registers are 9-bit.
-    gsr::map_panel::View view;
-    view.rows = rows.data();
-    view.row_stride = tla_flat_map::kRowBytes;
-    view.width = kMapW;
-    view.height = kMapH;
-    view.palette = palette;
-    view.palette_entries = 256u;
-    view.scale = kScale;
-    view.view_x = int(reg(io, 0x14) & 0x1FFu);
-    view.view_y = int(reg(io, 0x16) & 0x1FFu);
-    view.on_map = on_map;
-    view.map_ready = projected.valid;   // R: MAP on the party panel only here
-    view.marker = party;
-    // The map is summoned, not permanent: the panel rests on the party and
-    // the game's own map screen is the one thing that swaps it. Detected
-    // from guest memory, never from input -- the game keeps handling R
-    // itself, which is what keeps this out of Tier 4's desync risk.
-    view.content = on_map ? gsr::map_panel::Content::Map
-                 : pregame != nullptr ? gsr::map_panel::Content::PreGame
-                 : items != nullptr ? gsr::map_panel::Content::Items
-                                    : gsr::map_panel::Content::Resting;
-    view.pregame = pregame;
-    view.resting = resting;
-    view.items = items;
-    gsr::map_panel::publish(view);
-
-    if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",
-                           snapshot_generation(), int(rom_palette.size() >= 256u),
-                           party.x, party.y, int(party.valid));
-}
+// One frame's panel (panel_frame.h), once per presented frame from
+// tla_rewind.cpp, the seam that runs whatever renderer is in use.
+inline void publish_from_bus() { gsr::panel_frame::publish_from_bus(kGameMap); }
 
 }  // namespace tla_map_panel
