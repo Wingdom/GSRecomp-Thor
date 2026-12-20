@@ -299,7 +299,6 @@ final class GameOverlay {
     private int bottomKind;         // DIALOG_LIST, DIALOG_CONFIRM, or 0 for none
     private String questionKey;     // what the question on show says
     private CheckBox questionTick;  // its "Don't ask again", or null
-    private View questionTickRow;
     private Button[] questionButtons;
     private int questionCursor = -1;  // controller: 0 the tick, 1 the first button, 2 the second
     private Button[] gridTiles;
@@ -352,7 +351,6 @@ final class GameOverlay {
         bottomKind = 0;
         questionKey = null;
         questionTick = null;
-        questionTickRow = null;
         questionButtons = null;
         questionCursor = -1;
     }
@@ -372,7 +370,7 @@ final class GameOverlay {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         gridSerial = serial;
-        if (questionTickRow != null) questionTickRow.setSelected(questionCursor == 0);
+        if (questionTick != null) questionTick.setSelected(questionCursor == 0);
         for (int i = 0; i < questionButtons.length; i++)
             questionButtons[i].setSelected(questionCursor == i + 1);
     }
@@ -436,7 +434,6 @@ final class GameOverlay {
             lp.bottomMargin = Math.round(12 * density);
             column.addView(tick, lp);
             questionTick = tick;
-            questionTickRow = tick;
         }
         Button[] buttons = new Button[2];
         column.addView(tileGrid(context, new String[] { items[0], items[1] }, buttons, 2, 16,
@@ -554,7 +551,7 @@ final class GameOverlay {
             default:
                 return false;
         }
-        if (questionTickRow != null) questionTickRow.setSelected(questionCursor == 0);
+        if (questionTick != null) questionTick.setSelected(questionCursor == 0);
         for (int i = 0; i < questionButtons.length; i++)
             questionButtons[i].setSelected(questionCursor == i + 1);
         return true;

@@ -46,8 +46,7 @@ final class ThorPanelBridge {
 
     /**
      * (width &lt;&lt; 16) | height of the composed panel, or the fallback while
-     * the engine has not answered. Call this ONCE per tick and split it --
-     * width() and height() are conveniences that each ask again, and in a
+     * the engine has not answered. Call this ONCE per tick and split it: in a
      * process with no engine every ask is a thrown UnsatisfiedLinkError.
      */
     static int size() {
@@ -88,9 +87,6 @@ final class ThorPanelBridge {
     private static final int FALLBACK = (1024 << 16) | 768;
     private static final long RETRY_MS = 1000L;
 
-    static int width()  { return size() >>> 16; }
-    static int height() { return size() & 0xFFFF; }
-
     /** Generation of the snapshot copied into `out`, or 0 when there is none. */
     static int fetch(int[] out) {
         try {
@@ -108,10 +104,9 @@ final class ThorPanelBridge {
     }
 
     /**
-     * The current snapshot's generation, or 0 when there is none, the engine
-     * is not loaded yet, or it is an older engine without the call. Cheap:
-     * the panel asks this every display frame and copies the pixels only
-     * when it moved; on 0 it falls back to its old 10 Hz fetch.
+     * The current snapshot's generation, or 0 when there is none or the
+     * engine is not loaded yet. Cheap: the panel asks this every display
+     * frame and copies the pixels only when it moved.
      */
     static int generation() {
         // The launcher and session processes never load an engine, and a
