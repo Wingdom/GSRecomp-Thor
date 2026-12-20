@@ -974,6 +974,13 @@ inline bool hit_name_key(const gsr::name_entry::Cursor& c, int cx, int cy, int* 
     return true;
 }
 
+// The shorter way round a row of n that wraps at both ends, from `cursor`
+// to `target`: Right (true) or Left.
+inline bool wrap_right(int cursor, int target, int n) {
+    const int right = (target - cursor + n) % n;
+    return right <= n - right;
+}
+
 // The one press that takes the cursor closer to {tc, tr}, by the routine's
 // own rules (name_entry.h): off the action column sideways first; then to
 // the row (on the action column Up swaps DEL and END); then along it, the
@@ -989,8 +996,7 @@ inline std::uint16_t name_step(int c, int r, int tc, int tr) {
                 if (k == tc) it = n;
                 list[n++] = k;
             }
-        const int right = (it - ic + n) % n;
-        return right <= n - right ? pt::kRight : pt::kLeft;
+        return wrap_right(ic, it, n) ? pt::kRight : pt::kLeft;
     };
     if (c == kActionColumn && tc != kActionColumn) return along(r);
     if (r != tr) {
@@ -1110,6 +1116,22 @@ inline bool player_has_control(const Game& g, gba::GbaBus* bus, unsigned map, st
     return true;
 }
 
+// Backing out of the game's menu after a walk failed or finished: a B at most
+// every kUseBackEvery frames, at most kUseMaxBacks of them, until the player
+// has control again. Never B into a battle.
+enum class BackOut { Waiting, Pressed, Control, Battle, GaveUp };
+inline BackOut back_out(const Game& g, gba::GbaBus* bus, unsigned map, std::uint64_t now, int* backs,
+                        std::uint64_t* back_at) {
+    if (player_has_control(g, bus, map, now)) return BackOut::Control;
+    if (g.battle_active != nullptr && g.battle_active(bus)) return BackOut::Battle;
+    if (*backs >= kUseMaxBacks) return BackOut::GaveUp;
+    if (!gsr::panel_touch::idle() || now < *back_at + kUseBackEvery) return BackOut::Waiting;
+    gsr::panel_touch::press(gsr::panel_touch::kB);
+    ++*backs;
+    *back_at = now;
+    return BackOut::Pressed;
+}
+
 // Tap-to-use (member_use.h): the party panel's request, checked here and
 // walked through the game's own menu one press at a time, each chosen from
 // the cursor the game has NOW (as the menu taps' walks): Select; the main
@@ -1169,23 +1191,24 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     pt::drop_taps();   // taps during the walk are dropped, as during every walk
 
     if (st.use_phase == UsePhase::Back) {
-        if (player_has_control(g, bus, map, now)) {
+        switch (back_out(g, bus, map, now, &st.use_backs, &st.use_back_at)) {
+        case BackOut::Control:
             std::fprintf(stderr, "[use] backed out at frame %llu (%d B)\n", static_cast<unsigned long long>(now),
                          st.use_backs);
             GSR_PANEL_LOG("use backed out (%d B)", st.use_backs);
             st.use_phase = UsePhase::Idle;
-        } else if (g.battle_active != nullptr && g.battle_active(bus)) {
-            st.use_phase = UsePhase::Idle;   // never B into a battle
-        } else if (st.use_backs >= kUseMaxBacks) {
+            break;
+        case BackOut::Battle: st.use_phase = UsePhase::Idle; break;
+        case BackOut::GaveUp:
             std::fprintf(stderr, "[use] stopped backing out at frame %llu (%d B, no control yet)\n",
                          static_cast<unsigned long long>(now), st.use_backs);
             GSR_PANEL_LOG("use stopped backing out");
             st.use_phase = UsePhase::Idle;
-        } else if (pt::idle() && now >= st.use_back_at + kUseBackEvery) {
-            pt::press(pt::kB);
-            ++st.use_backs;
-            st.use_back_at = now;
+            break;
+        case BackOut::Pressed:
             std::fprintf(stderr, "[use] backing out: B at frame %llu\n", static_cast<unsigned long long>(now));
+            break;
+        case BackOut::Waiting: break;
         }
         return;
     }
@@ -1227,8 +1250,7 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
             if (row.cursor == target) {
                 next(UsePhase::Who);
             } else {
-                const int right = (target - row.cursor + row.n) % row.n;
-                const bool go_right = right <= row.n - right;
+                const bool go_right = wrap_right(row.cursor, target, row.n);
                 step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, target);
             }
         }
@@ -1374,24 +1396,25 @@ inline void party_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
     pt::drop_taps();   // taps and drags during the walk are dropped
 
     if (st.party_phase == PartyPhase::Back) {
-        if (player_has_control(g, bus, map, now)) {
+        switch (back_out(g, bus, map, now, &st.party_backs, &st.party_back_at)) {
+        case BackOut::Control:
             std::fprintf(stderr, "[drag] party: %s at frame %llu (%d B)\n",
                          st.party_moved ? "moved, back in the field" : "backed out",
                          static_cast<unsigned long long>(now), st.party_backs);
             GSR_PANEL_LOG("drag party %s (%d B)", st.party_moved ? "done" : "backed out", st.party_backs);
             st.party_phase = PartyPhase::Idle;
-        } else if (g.battle_active != nullptr && g.battle_active(bus)) {
-            st.party_phase = PartyPhase::Idle;   // never B into a battle
-        } else if (st.party_backs >= kUseMaxBacks) {
+            break;
+        case BackOut::Battle: st.party_phase = PartyPhase::Idle; break;
+        case BackOut::GaveUp:
             std::fprintf(stderr, "[drag] party: stopped backing out at frame %llu (%d B, no control yet)\n",
                          static_cast<unsigned long long>(now), st.party_backs);
             GSR_PANEL_LOG("drag party stopped backing out");
             st.party_phase = PartyPhase::Idle;
-        } else if (pt::idle() && now >= st.party_back_at + kUseBackEvery) {
-            pt::press(pt::kB);
-            ++st.party_backs;
-            st.party_back_at = now;
+            break;
+        case BackOut::Pressed:
             std::fprintf(stderr, "[drag] party: B at frame %llu\n", static_cast<unsigned long long>(now));
+            break;
+        case BackOut::Waiting: break;
         }
         return;
     }
@@ -1426,8 +1449,7 @@ inline void party_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
                 st.party_phase = PartyPhase::Who;
                 st.party_since = now;
             } else {
-                const int right = (pd::kMainStatus - row.cursor + row.n) % row.n;
-                const bool go_right = right <= row.n - right;
+                const bool go_right = wrap_right(row.cursor, pd::kMainStatus, row.n);
                 step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, pd::kMainStatus);
             }
         }
@@ -2178,8 +2200,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                              row.cursor, st.walk_target);
             } else {
                 // The shorter way round; the cursor wraps at both ends.
-                const int right = (st.walk_target - row.cursor + row.n) % row.n;
-                const bool go_right = right <= row.n - right;
+                const bool go_right = wrap_right(row.cursor, st.walk_target, row.n);
                 gsr::panel_touch::press(go_right ? gsr::panel_touch::kRight
                                                  : gsr::panel_touch::kLeft);
                 ++st.walk_steps;
