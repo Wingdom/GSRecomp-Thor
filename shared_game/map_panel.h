@@ -846,7 +846,17 @@ inline int& snapshot_height() { static int h = 0; return h; }
 inline int panel_width() { return snapshot_width(); }
 inline int panel_height() { return snapshot_height(); }
 
+// A panel the same as the last one is not published again: no ARGB pass and no
+// new generation, so the UI thread copies and uploads nothing. The resting
+// panel composes every tenth frame and its clock reads minutes, so nearly
+// every one of those repeats the last picture.
 inline void publish_snapshot(const std::vector<std::uint8_t>& rgb, int w, int h) {
+    static std::vector<std::uint8_t> last;
+    static int last_w = 0, last_h = 0;
+    if (w == last_w && h == last_h && rgb == last) return;
+    last = rgb;
+    last_w = w;
+    last_h = h;
     std::lock_guard<std::mutex> held(snapshot_lock());
     std::vector<std::uint32_t>& out = snapshot_pixels();
     out.resize(std::size_t(w) * h);
@@ -1604,7 +1614,8 @@ inline void publish(const View& v) {
     const int frame_h = v.height * v.scale;
     const bool back = v.content == Content::PreGame && v.pregame != nullptr && v.pregame->back;
     const int panel_h = back ? back_canvas_height(panel_w, frame_h) : frame_h;
-    std::vector<std::uint8_t> panel(std::size_t(panel_w) * panel_h * 3u, 0);
+    static std::vector<std::uint8_t> panel;  // reused: no 3 MB allocation per compose
+    panel.assign(std::size_t(panel_w) * panel_h * 3u, 0);
     auto put = [&](int px, int py, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
         if (px < 0 || py < 0 || px >= panel_w || py >= panel_h) return;
         std::uint8_t* p = panel.data() + (std::size_t(py) * panel_w + px) * 3u;
