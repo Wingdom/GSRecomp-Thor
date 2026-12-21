@@ -36,6 +36,7 @@
 #include "tla_green_cape.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/panel_touch.h"
+#include "tla_thor_rom.h"
 #include "../../shared_game/menu_lists.h"
 #include "runtime_arm.h"
 #include "../../shared_game/battle_retarget.h"
@@ -243,6 +244,7 @@ int main(int argc, char** argv) {
     // keyinput chain so every host menu above still sees (and can swallow)
     // them. Installed after every other keyinput_filter (panel_touch.h).
     gsr::panel_touch::install(options);
+    gsr::panel_touch::enabled() = tla_rom::thor::measured();   // GSRecomp-Thor gate (tla_thor_rom.h)
     {
         namespace field = gsr::field_character;
         static const field::Game walking_character{

@@ -96,6 +96,7 @@
 #include "widescreen_policy.h"
 #include "field_game_profile.h"
 #include "rom_version.h"
+#include "thor_rom.h"
 #include "runner_shared.h"
 #include "../../shared_game/quality_of_life.h"
 
@@ -2100,12 +2101,14 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     if (entry_pc == GS_ROM(0x080030F8u)) {  // Func_30f8, the frame routine
         // The naming routine's frame call: its keyboard cursor, for the
         // bottom screen (shared_game/name_entry.h).
-        if ((g_cpu.R[14] & ~1u) == GS_ROM(0x08020DCAu))
+        // Both need the fork's own addresses: a revision whose column is not
+        // measured skips them (thor_rom.h).
+        if (gs::thor::measured() && (g_cpu.R[14] & ~1u) == GS_ROM(0x08020DCAu))
             gsr::name_entry::note(g_cpu.R[6], g_cpu.R[7], g_cpu.R[8]);
         // The menus' lists: their cursors, for the bottom screen's taps
         // (shared_game/menu_lists.h; return addresses after each list
         // routine's frame call, measured).
-        {
+        if (gs::thor::measured()) {
             using gsr::menu_lists::ListSite;
             using gsr::menu_lists::GridSite;
             using gsr::menu_lists::kHeads;

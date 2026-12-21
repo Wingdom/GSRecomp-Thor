@@ -78,6 +78,7 @@
 //     78, 185, plus Ply 93..95 and Avoid 150.
 //   All tables are byte-identical in the five ROMs.
 #include "tla_rom_version.h"
+#include "tla_thor_rom.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -1011,11 +1012,14 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     if (pc == TLA_ROM(0x08013560u)) {
         // The naming routine's frame call: its keyboard cursor, for the
         // bottom screen (shared_game/name_entry.h).
-        if (lr == TLA_ROM(0x0804476Au)) gsr::name_entry::note(g_cpu.R[7], g_cpu.R[8], g_cpu.R[10]);
+        // Both need the fork's own addresses: a revision whose column is not
+        // measured skips them (tla_thor_rom.h).
+        if (tla_rom::thor::measured() && lr == TLA_ROM(0x0804476Au))
+            gsr::name_entry::note(g_cpu.R[7], g_cpu.R[8], g_cpu.R[10]);
         // The menus' lists: their cursors, for the bottom screen's taps
         // (shared_game/menu_lists.h; return addresses after each list
         // routine's frame call, measured).
-        {
+        if (tla_rom::thor::measured()) {
             using gsr::menu_lists::ListSite;
             using gsr::menu_lists::GridSite;
             using gsr::menu_lists::kHeads;

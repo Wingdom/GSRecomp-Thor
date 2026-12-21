@@ -18,6 +18,7 @@
 #include "gba_bus.h"
 #include "tla_flat_map.h"
 #include "tla_rom_version.h"
+#include "tla_thor_rom.h"
 #include "tla_world_map.h"        // tla_world_map: the world-map map numbers
 #include "../../shared_game/panel_frame.h"
 
@@ -198,6 +199,7 @@ inline int pregame_pause_cursor(gba::GbaBus* bus) {
 // word +0x16C and owner +0x216 in the menu workspace [0x030000DC], as its
 // builder 0x080FB410 reads them; the equip index is the record's +0x14A.
 inline bool pregame_use_sites(gsr::member_use::Sites* out) {
+    if (!tla_rom::thor::measured()) return false;   // the fork's addresses, not measured here
     static const gsr::member_use::Sites s{TLA_ROM(0x080FA726u), TLA_ROM(0x080FD174u),
                                           TLA_ROM(0x080FC886u), TLA_ROM(0x080FDCECu),
                                           TLA_ROM(0x080FB2EAu), 0x030000DCu, 0x16Cu, 0x216u,

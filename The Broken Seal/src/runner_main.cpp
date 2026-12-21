@@ -118,6 +118,7 @@
 #include "widescreen_policy.h"
 #include "field_game_profile.h"
 #include "rom_version.h"
+#include "thor_rom.h"
 #include "runner_shared.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/world_margin_live.h"
@@ -9202,6 +9203,7 @@ int main(int argc, char** argv) {
     // keyinput chain so the cheat menu still sees (and can swallow) them
     // (shared_game/panel_touch.h). Nothing below sets keyinput_filter again.
     gsr::panel_touch::install(options);
+    gsr::panel_touch::enabled() = gs::thor::measured();   // GSRecomp-Thor gate (thor_rom.h)
     options.paused_overlay = cheat_menu_paint;
     options.save_extension_bytes = gsr::save_files::tbs::extension_bytes();
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);

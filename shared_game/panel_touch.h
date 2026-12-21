@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -114,8 +115,14 @@ struct State {
 };
 inline State& state() { static State s; return s; }
 
+// Touch on or off for the whole run: a revision whose fork addresses are not
+// measured (thor_rom.h) runs with it off, so buttons drive the game and the
+// panel still draws. Set once at install, read on any thread.
+inline std::atomic<bool>& enabled() { static std::atomic<bool> on{true}; return on; }
+
 // 1. Any thread (JNI's nativeTouch). Cheap: one lock, one push.
 inline void push(int action, int x, int y) {
+    if (!enabled()) return;
     State& s = state();
     std::lock_guard<std::mutex> held(s.lock);
     // Moves between two frames: only the last one matters.
@@ -338,6 +345,12 @@ inline bool dragging(int* x0, int* y0, int* x, int* y) {
 // next input pump. A press already held is extended, not doubled.
 inline void press(std::uint16_t buttons, int frames) {
     State& s = state();
+#if !defined(__ANDROID__)
+    // Every press touch makes, for tap = buttons checks: replay them as
+    // GSR_PANEL_PAD_AT at the same frames and compare memory.
+    std::fprintf(stderr, "[touch] press %llu:0x%03X\n",
+                 static_cast<unsigned long long>(frame_now()), unsigned(buttons));
+#endif
     s.pressed = buttons;
     s.until_frame = frame_now() + std::uint64_t(std::max(1, frames));
     ++s.presses;

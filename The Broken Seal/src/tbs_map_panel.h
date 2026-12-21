@@ -26,6 +26,7 @@
 
 #include "gba_bus.h"
 #include "rom_version.h"
+#include "thor_rom.h"
 #include "tbs_flat_map.h"
 #include "../../shared_game/panel_frame.h"
 
@@ -212,6 +213,7 @@ inline int tbs_pregame_pause_cursor(gba::GbaBus* bus) {
 // its builder 0x080A448C reads them; the equip index is the record's byte
 // +0x128.
 inline bool tbs_pregame_use_sites(gsr::member_use::Sites* out) {
+    if (!gs::thor::measured()) return false;   // the fork's addresses, not measured here
     static const gsr::member_use::Sites s{GS_ROM(0x080A3762u), GS_ROM(0x080A624Au),
                                           GS_ROM(0x080A5962u), GS_ROM(0x080A6ED6u),
                                           GS_ROM(0x080A4350u), gs::ram(0x03001F2Cu), 0x178u, 0x21Au,

@@ -1,4 +1,5 @@
 #include "rom_version.h"
+#include "thor_rom.h"  // GSRecomp-Thor: the fork's own addresses
 
 #include <cstring>
 #include <iterator>
@@ -113,7 +114,9 @@ const char* rom_version_name() { return kRevisions[revision()].name; }
 
 std::uint32_t rom(std::uint32_t usa) {
     if (revision() == 0) return usa;
-    return counterpart(rr::find_sorted(kRomAddrs, usa), "ROM address", usa);
+    const Row* row = rr::find_sorted(kRomAddrs, usa);
+    if (!row) if (const std::uint32_t own = thor::rom(kRevisions[revision()].code, usa)) return own;
+    return counterpart(row, "ROM address", usa);
 }
 
 const gbarecomp::RomPcFilter& rom_pc_filter() {
