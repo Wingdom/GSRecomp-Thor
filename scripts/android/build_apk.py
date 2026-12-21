@@ -368,6 +368,15 @@ Pictures: the RECOMPILED ribbon is cut from GSRecomp's own launcher logo; each
 cartridge label is made on your device from your ROM.
 """
 
+def non_usa_languages(revision_list: Path) -> list[str]:
+    """Codes of the revisions that are not USA and not a romhack (last field true)."""
+    rows = re.findall(r'^GSR_ROM_REVISION\("([a-z]{2,4})".*,\s*(true|false)\)\s*$',
+                      revision_list.read_text(encoding="utf-8"), re.M)
+    if not rows or rows[0][0] != "en":
+        fail(f"{revision_list}: expected USA/Europe (\"en\") as the first row")
+    return [code for code, romhack in rows[1:] if romhack == "false"]
+
+
 def payload(path: Path, llvm_build: Path) -> None:
     files: dict[str, Path] = {}
 
@@ -396,8 +405,14 @@ def payload(path: Path, llvm_build: Path) -> None:
     add(ROOT / "assets" / "cartridge_shell.png", "assets/cartridge_shell.png")
     if (ROOT / "assets" / "cartridge_shell.png").stat().st_size < 10_000:
         fail("assets/cartridge_shell.png is a placeholder: restore it from git")
-    tbs_data(TBS, add)
-    tla_data(TLA, add)
+    # USA only (owner, 2026-12-21): the builder data of the other languages
+    # and translation patches stays in the tree, for cheap upstream merges,
+    # but not in the APK. Romhacks keep theirs (still open).
+    for stage_data, src, game, revisions in ((tbs_data, TBS, "The Broken Seal", "rom_revisions.inc"),
+                                             (tla_data, TLA, "The Lost Age", "tla_rom_revisions.inc")):
+        dropped = tuple(f"games/{game}/builder/data/{code}/"
+                        for code in non_usa_languages(src / "src" / revisions))
+        stage_data(src, lambda source, name: None if name.startswith(dropped) else add(source, name))
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
