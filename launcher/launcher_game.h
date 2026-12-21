@@ -85,9 +85,11 @@ inline bool rom_is_romhack(const GameIdentity& game, int revision) {
 // A revision the launcher draws as its own flag: every one that is not a
 // gameplay romhack. Both Chinese ROMs of The Lost Age share one flag, the
 // first one's ("cn"; "dcd" is the perfect edition).
+// GSRecomp-Thor: USA only, so only the USA/Europe flag (the way back from a
+// romhack); the APK carries no other language's builder data.
 inline bool rom_has_flag(const GameIdentity& game, int revision) {
     return revision >= 0 && revision < rom_revision_count(game) &&
-           std::string(game.rom_codes[revision]) != "dcd" && !game.rom_romhacks[revision];
+           std::string(game.rom_codes[revision]) == "en" && !game.rom_romhacks[revision];
 }
 
 // The flags in the order the launcher shows them: the original games'
