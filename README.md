@@ -1,171 +1,157 @@
-> **This is the GSRecomp-Thor fork.** Its only target is a dual-screen
-> **Android** build for the AYN Thor; see [thor/README.md](thor/README.md).
-> Upstream's Windows, Linux and Steam Deck builds are not maintained here —
-> the desktop build survives only as a research instrument. For the real
-> project, go to [Shmargus/GSRecomp](https://github.com/Shmargus/GSRecomp).
->
+# GSRecomp-Thor
+
+Golden Sun and Golden Sun: The Lost Age on two screens, for the **AYN Thor**
+and other dual-screen Android handhelds. The game plays on the top screen;
+the party, menus, map and battle commands sit on the touch screen below.
+
+This is an unofficial fork of
+[Golden Sun Recompiled](https://github.com/Shmargus/GSRecomp), which turns
+the Game Boy Advance games into native programs by static recompilation. This
+fork builds only the Android app.
+
+> [!IMPORTANT]
 > Unofficial, noncommercial fan project. Not affiliated with, endorsed or
 > sponsored by Nintendo or Camelot Software Planning; Golden Sun is a
-> trademark of Nintendo. You need your own legally obtained ROMs; none are
-> included, and none may be added here.
+> trademark of Nintendo. **No game data is included.** You need your own
+> legally obtained USA ROMs:
+>
+> | Game | SHA-1 |
+> |---|---|
+> | Golden Sun (The Broken Seal) | `5c4695205413df7db52b9a184815a07783999971` |
+> | Golden Sun: The Lost Age | `b500663220cb9bf56b9f8e8c0c544f1d6fa3a824` |
 
-# Golden Sun Recompiled
+## Devices
 
-Native PC ports of **Golden Sun** (The Broken Seal) and **Golden Sun: The Lost
-Age** for the Game Boy Advance, made by static recompilation, for Windows,
-Linux (including the Steam Deck) and Android (phones, tablets and Android TV).
-Each game's ARM/Thumb code is translated ahead of time into C++ by the shared
-engine in `engine/` (an edited copy of gbarecomp), then compiled into native
-code without requiring a GBA BIOS. Code first discovered during play can
-temporarily run through an interpreter while it is compiled into native code.
+| Device | Status |
+|---|---|
+| AYN Thor, LineageOS (Android 17) | Tested: both games, both screens, touch |
+| AYN Thor, stock Android | Should work, not tested yet |
+| Other dual-screen Android handhelds | Should work, not tested yet: the bottom panel goes to whatever second screen Android reports, at any size |
+| Single-screen Android devices | Not tested; there is no bottom panel without a second screen |
 
-No game data is in this repository or in the releases. You supply your own
-legally obtained ROMs; the game code is generated from them on your machine.
-English (USA/Europe), Spanish, Italian, French, German and Japanese ROMs are
-supported, along with the Brazilian Portuguese and Polish fan translations, Chinese
-fan translations for both games and several romhacks (listed below). The
-launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
-
-> [!WARNING]
-> **Work in progress.** Both games are in public testing (pre-release
-> builds). Bugs and visual/audio inaccuracies are still present.
-
-## Playing
-
-1. Download the Windows or Linux zip from
-   [Releases](https://github.com/Shmargus/GSRecomp/releases) and unzip it.
-   On Android 9 or newer (phones, tablets and Android TV), install the `.apk`
-   from the same page instead; the Android app works like the PC launcher and
-   builds the game on the device.
-2. Start `GoldenSunLauncher` (`GoldenSunLauncher.exe` on Windows), pick The
-   Broken Seal or The Lost Age, and choose that game's ROM. It remembers each.
-3. On first start, and after an update, the launcher builds the game code from
-   your ROM with a progress bar. A compiler is included; Linux needs SDL2 and
-   OpenGL from the system.
-4. Select the cartridge to play. Settings are in the launcher's gold cog and
-   in-game on F1. When a new version comes out, the launcher notifies you and
-   can download and install the update directly.
-
-If something goes wrong, press **F12** in the game right after it: the game
-keeps the last two seconds, and the launcher packs a bug report you can send
-with **Send report**. ROMs live in `ROMs/`, saves and savestates in `Saves/`.
-Control bindings live in `Controls/` and are shared; other F1 settings remain
-per game. On first launch, existing bindings from that game seed the shared
-settings.
-
-Save states are on the **Savestates** page of the in-game menu (F1, or the
-menu button on Android): nine slots, usable by touch, controller or mouse.
-With a keyboard, **Shift + F2** saves to slot 1 and **F2** loads it; **F3**
-through **F10** work the same way for slots 2 through 9. Loading one also puts
-back the in-game save from that moment.
-
-To play a romhack, open **Romhack** under that game's cartridge and select
-the hack. Use **Load another romhack** the first time. The launcher shows
-the selected hack under the cartridge. Select a language flag to switch
-back to that language's regular game. Each supported revision has its own
-build, save and savestates.
-
-Each game's README describes its features and game-specific build steps:
-[The Broken Seal](The%20Broken%20Seal/README.md) and
-[The Lost Age](The%20Lost%20Age/README.md). The
-[release notes](https://github.com/Shmargus/GSRecomp/releases) list what each
-version changed; updating can make the launcher prepare your game code again.
+Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 
 ## Features
 
-- **Languages and romhacks.** English, Spanish, Italian, French, German and
-  Japanese ROMs, plus the Brazilian Portuguese and Polish fan translations and Chinese
-  fan translations for both games (flags under each cartridge). The **Romhack**
-  button takes Golden Sun Reloaded, Dawn of Djinn, Jenna Edition, Maheo Hack
-  and Polish Balance Age from a patched ROM. Each has its own saves.
-- **Quality of Life.** Pause → Quality of Life: walking speed, encounter rate,
-  battle speed (2x or 4x), view size, Better Psynergy, trackers and more.
-  New Game offers a Randomizer and Challenge Mode.
-- **Import emulator saves** from mGBA, VisualBoyAdvance or RetroArch
-  (launcher, top left).
-- **Wider views.** Wide and Extra Wide show more of each room and the world
-  map around the original screen, with effects, weather and scenery carried
-  into the extra space.
-- **Shared settings.** Keyboard, controller and hotkey bindings carry between
-  both games. Under F1 → Controls, the **Controller** and **Alternate**
-  columns bind the D-pad and stick together; **Soft Reset** (F1 → Hotkeys,
-  unassigned by default) restarts the current game at its title screen.
-- **Seamless mode.** Finish The Broken Seal and carry straight on into The
-  Lost Age with your Clear Data (launcher cog). The Lost Age's F1 → Game also
-  offers **Update from The Broken Seal** for an existing save, keeping a
-  backup.
-- **Music mods.** Recordings in the `Music` folder can replace the
-  soundtrack (FLAC), looping where the game loops each song. The
-  remastered Golden Sun soundtracks by Vincent Dortel aka
-  [Juste-D](https://www.youtube.com/@JusteDni) are available as a
-  [ready-made music mod](https://drive.google.com/file/d/1oMiW5pYbjg3Dl9LHHVEYZLpP3jZoryLo/view?usp=drive_link),
-  shared with his permission. See [Music mods](MUSIC_MODS.md) to use or make
-  one.
+### The bottom screen
 
-## Known issues
+- **Party status** while a save is in play: portraits, level, HP and PP,
+  the current place, coins, play time and Djinn on standby.
+- **Tap a party member** for their Items, Equipment and Psynergy. Tap an
+  item or a field Psynergy to use it.
+- **Drag** a party member onto another to change the order, or a Djinni onto
+  another member to give or trade it.
+- **World map:** press R on the world map to see the whole map on the bottom
+  screen, with the party marked. The field stays on top.
+- **Menus below, game above:** the main and START menus, shops (Buy, Sell,
+  Artifacts, Repair), inns, sanctums, the Djinn screens, the title screen,
+  New Game questions and name entry all open on the bottom screen.
+- **Battles:** commands, item, Psynergy, Djinn and summon lists, enemy names
+  and your party's HP boxes are below; the fight stays on top, with the target
+  pointer on both screens.
 
-- Loading a savestate made at a different screen size (for example Extra
-  Wide, loaded in Original) can still garble graphics, such as Felix turning
-  into a mess of lines. Changing the screen size between Original, Wide or
-  Extra Wide and back redraws the screen and fixes it.
-- TLA, music mods: the opening scene before Venus Lighthouse keeps the
-  original music.
-- TLA: Supernova doesn't fill the wider view yet, and some other summon
-  graphics have smaller issues at the edges.
-- TLA: world-map quakes can still glitch at the edges; Jupiter Lighthouse's
-  beacon stops short of the top of the wider view.
-- TLA: walking can occasionally stutter; we haven't reproduced it yet.
-- TBS: Kolima's pond scenery doesn't follow the water as it drains.
-- TBS: in the Debug room's "Increase Level and Items" area, talking to the
-  bottom-right NPC freezes the game.
-- Performance is still being worked on for both games, including Turbo speed
-  in TLA.
+### Touch
 
-## Layout
+- A tap does exactly what the buttons would do, so saves and progress are the
+  same either way.
+- Swipe a list to turn its page. In menus and battle lists, **BACK** in the
+  bottom-right corner is the B button.
+- **≡** (beside the top picture) opens the settings on the bottom screen,
+  with **Save state** and **Load state**: nine slots showing place, party and
+  play time. **>>** is fast forward.
+
+### From Golden Sun Recompiled
+
+Quality of Life options (walking speed, encounter rate, battle speed and
+more), Randomizer and Challenge Mode, wider views, and music mods. The
+Romhack button loads Golden Sun Reloaded, Dawn of Djinn and Jenna Edition
+(The Broken Seal) and Golden Sun Reloaded and Maheo Hack (The Lost Age) from
+your patched ROM; these are tested on the desktop build, not yet on the Thor.
+
+## Install
+
+1. Download the APK from
+   [Releases](https://github.com/Wingdom/GSRecomp-Thor/releases) and install
+   it (allow installs from your browser or file manager when Android asks).
+2. Open **GSRecomp Thor** on the top screen. When asked, allow access to all
+   files: your ROMs, saves and music live in the `GSRecomp` folder on internal
+   storage.
+3. Tap The Broken Seal or The Lost Age and choose your ROM. The first start
+   builds the game from your ROM on the device, with a progress bar. It does
+   this once, and again after an update.
+4. Load a save or start a new game; the bottom screen fills in.
+
+To update, install the new APK over the old one. Saves are kept.
 
 ```text
-GoldenSunLauncher.exe   the one launcher for both games
-engine/                 shared engine and translator (edited gbarecomp)
-shared_game/            features shared by both Golden Sun games
-launcher/               launcher source: game selection, builds, settings, reports
-player_builder/         builder that player packages run on the player's ROM
-scripts/                shared build, readiness and release scripts
-Build Studio.bat        developer builds, code regeneration and releases
-MUSIC_MODS.md           how music mods work and how to make one
-ATTRIBUTION.md          who owns what, licences and credits
-The Broken Seal/        GS1: runner, ROM configuration, hooks, tools, build tree
-The Lost Age/           TLA: runner, ROM configuration, hooks, tools, build tree
-assets/                 launcher artwork
-ROMs/  Saves/           your ROMs and progress (never committed)
-Controls/               shared keyboard, controller and hotkey bindings
-Music/                  optional music mods (never committed)
+GSRecomp/
+  ROMs/    the ROMs you chose (copied here)
+  Saves/   battery saves and save states
+  Music/   optional music mods
 ```
 
-Generic ARMv4T/GBA code lives in `engine/`. Golden Sun features such as Retreat,
-Custom Battle and the trackers share code in `shared_game/`. Changes in either
-folder trigger a rebuild for both games. Each game's addresses, hooks and
-generated code stay in its own folder.
+**Music mods.** FLAC recordings in `Music/TBS` (`1-01` to `1-43`) and
+`Music/TLA` (`2-01` to `2-54`), each folder with its `loops.txt`, replace the
+soundtrack and loop where the game loops. Turn them on with **Enable Music
+Mod** in the launcher's settings or in game under Audio. Vincent Dortel aka
+[Juste-D](https://www.youtube.com/@JusteDni)'s remastered soundtracks are
+available as a
+[ready-made music mod](https://drive.google.com/file/d/1oMiW5pYbjg3Dl9LHHVEYZLpP3jZoryLo/view?usp=drive_link),
+shared with his permission.
 
-## Building
+## Build from source (Linux)
 
-See [BUILDING.md](BUILDING.md). In short: the launcher builds a game from its
-cartridge or the gold cog, and **Build Studio.bat** (Linux: **Build Studio.sh**) handles developer builds,
-code regeneration and releases.
+The APK carries no game code: it builds each game on the phone from the
+player's ROM. Building the APK still needs both games built on the PC first,
+from your own ROMs.
 
-## Credits
+**Tools.** GCC 15 or newer, CMake, Ninja, Git, pkg-config, the SDL2, OpenGL
+and zlib development packages, static libstdc++, Python 3 with `unicorn`,
+`capstone` and Pillow, and a JDK 21 or newer. On Fedora:
 
-- **Vincent Dortel aka [Juste-D](https://www.youtube.com/@JusteDni)**, for his remastered Golden
-  Sun and Golden Sun: The Lost Age soundtracks, his permission to share them
-  as a music mod, and his help with the loop points.
-- **Matthew Stan**, for [gbarecomp](https://github.com/mstan/gbarecomp), the
-  recompiler this project's engine is built on (see License).
-- **David Reid**, for [dr_flac](https://github.com/mackron/dr_libs), which
-  plays the music mods' FLAC files.
+```sh
+sudo dnf install gcc-c++ cmake ninja-build git pkgconf-pkg-config util-linux-core \
+    SDL2-devel mesa-libGL-devel zlib-devel libstdc++-static python3 python3-pip \
+    java-25-openjdk-devel
+python3 -m pip install --user unicorn capstone pillow
+```
 
-## License
+For the Android part, put these in one folder (for example `~/android`): the
+Android SDK with NDK `29.0.14206865`, build-tools `36.1.0` and platform
+`android-36`; the SDL `2.32.10` source as `SDL2-2.32.10`; and the
+llvm-project `21.1.8` source as `llvm`.
 
-`engine/` is an edited copy of [gbarecomp](https://github.com/mstan/gbarecomp)
-by Matthew Stan, licensed under the PolyForm Noncommercial License 1.0.0
-(`engine/LICENSE`), so this project is noncommercial. See `LICENSE` for the
-rest of the repository and [ATTRIBUTION.md](ATTRIBUTION.md) for who owns what.
+**Build.** From the repository root, with your ROMs at
+`ROMs/The Broken Seal.gba` and `ROMs/The Lost Age.gba`:
 
+```sh
+bash "The Lost Age/scripts/tla_build.sh" --rom "$PWD/ROMs/The Lost Age.gba" --jobs "$(nproc)"
+bash "The Broken Seal/scripts/gs_build.sh" --rom "$PWD/ROMs/The Broken Seal.gba" --jobs "$(nproc)"
+ln -sfn builder-work/gen "The Broken Seal/local/gs011_block"
+
+export ANDROID_HOME=~/android GSR_ANDROID_DIR=~/android GSR_JDK=/usr/lib/jvm/java-25-openjdk
+python3 scripts/android/build_apk.py --release --version <version>
+```
+
+The first APK build also compiles Clang and lld for the phone, which takes
+about an hour. The APK is signed with `local/android/gsrecomp-sideload.keystore`,
+made on first use: keep it, or a new APK will not install over the old one.
+
+## Licence and credits
+
+- The engine in `engine/` is an edited copy of Matthew Stan's
+  [gbarecomp](https://github.com/mstan/gbarecomp), licensed under the
+  [PolyForm Noncommercial License 1.0.0](engine/LICENSE). Nothing here runs
+  without it, so **this project is noncommercial**.
+- The rest of the repository: see [LICENSE](LICENSE).
+  [ATTRIBUTION.md](ATTRIBUTION.md) says who owns what;
+  [engine/THIRD_PARTY_ATTRIBUTION.md](engine/THIRD_PARTY_ATTRIBUTION.md) and
+  [engine/MODIFICATIONS.md](engine/MODIFICATIONS.md) cover the code taken from
+  mGBA (MPL-2.0) and JRickey/gba-recomp (MIT or Apache-2.0); font licences
+  are in [licenses/](licenses/).
+- [Golden Sun Recompiled](https://github.com/Shmargus/GSRecomp) by Shmargus
+  is the project this fork is built on: the recompilation, the launcher and
+  everything that makes the games run.
+- Vincent Dortel aka [Juste-D](https://www.youtube.com/@JusteDni), for the
+  remastered soundtracks and his permission to share them.
+- David Reid, for [dr_flac](https://github.com/mackron/dr_libs).
