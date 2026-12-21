@@ -1266,8 +1266,17 @@ inline void compose_resting(const Paint& p, const Resting* r, bool map_ready = t
         // blank rather than printing a placeholder over real numbers.
         if (m.name[0] != '\0')
             p.text(tx, y + 3 * unit, m.name.data(), 2 * unit, kTextR, kTextG, kTextB);
-        if (m.job[0] != '\0')
-            p.text(tx, y + 22 * unit, m.job.data(), unit, kDimR, kDimG, kDimB);
+        // HP and PP bars from the middle (below).
+        const int bar_x = p.pw / 2;
+        if (m.job[0] != '\0') {
+            // A romhack's class can outrun the cartridge's longest (Maheo
+            // Hack's "DRAGOON ANGEL"): letters that would reach the bars'
+            // column are left off.
+            const int fit = (bar_x - unit - tx - 5 * unit) / (8 * unit) + 1;
+            char job[kNameChars];
+            std::snprintf(job, sizeof(job), "%.*s", std::max(0, fit), m.job.data());
+            p.text(tx, y + 22 * unit, job, unit, kDimR, kDimG, kDimB);
+        }
 
         char line[48];
         if (m.level >= 0) {
@@ -1277,7 +1286,6 @@ inline void compose_resting(const Paint& p, const Resting* r, bool map_ready = t
 
         // HP and PP bars. A bar is drawn only when BOTH its numbers are
         // known: a bar with an invented maximum is a lie with a picture.
-        const int bar_x = p.pw / 2;
         const int bar_w = p.pw / 2 - 8 * unit;
         const int bar_h = 5 * unit;
         auto gauge = [&](int by, std::int32_t now, std::int32_t most,
