@@ -369,12 +369,13 @@ cartridge label is made on your device from your ROM.
 """
 
 def non_usa_languages(revision_list: Path) -> list[str]:
-    """Codes of the revisions that are not USA and not a romhack (last field true)."""
+    """Codes of the revisions the APK leaves out: not USA and not a romhack (last field true), and Balance Age."""
     rows = re.findall(r'^GSR_ROM_REVISION\("([a-z]{2,4})".*,\s*(true|false)\)\s*$',
                       revision_list.read_text(encoding="utf-8"), re.M)
     if not rows or rows[0][0] != "en":
         fail(f"{revision_list}: expected USA/Europe (\"en\") as the first row")
-    return [code for code, romhack in rows[1:] if romhack == "false"]
+    # Balance Age ("ba") is dropped as well (owner, 2026-12-21).
+    return [code for code, romhack in rows[1:] if romhack == "false" or code == "ba"]
 
 
 def payload(path: Path, llvm_build: Path) -> None:

@@ -117,8 +117,11 @@ inline bool rom_same_flag(const GameIdentity& game, int a, int b) {
 
 
 // A revision listed under the Romhack button: a romhack that has no flag.
+// GSRecomp-Thor: Balance Age is dropped (owner, 2026-12-21: no working
+// download; Reloaded is its successor), so its ROM is not taken.
 inline bool rom_in_romhack_menu(const GameIdentity& game, int revision) {
-    return rom_is_romhack(game, revision) && !rom_has_flag(game, revision);
+    return rom_is_romhack(game, revision) && !rom_has_flag(game, revision) &&
+           std::string(game.rom_codes[revision]) != "ba";
 }
 
 #ifdef _WIN32
