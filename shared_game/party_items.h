@@ -109,6 +109,27 @@ inline const IconTable& find_icons(gba::GbaBus& bus) {
                      istart, n, at + base);
         break;
     }
+    // Reloaded (The Lost Age) rewrote the Psynergy routine to return a
+    // constant (ldr r0,=0xFFFF; nops; bx lr) and moved that table, so the
+    // search above finds nothing. The radial maps where the routine is
+    // (icon_count_routine): the item routine still sits 0x14 before it, and
+    // the Psynergy count is the routine's own answer, its literal.
+    if (t.count == 0 && rg->icon_count_routine > 0x08000014u) {
+        const std::size_t at = rg->icon_count_routine - 0x08000000u;
+        std::uint32_t istart = 0, iend = 0;
+        const std::uint8_t* p = rom + at;
+        if (at + 0x10u <= t.bytes && le32(p) == 0x00004802u && le32(p + 4) == 0u &&
+            (le32(p + 8) & 0xFFFFu) == 0x4770u &&
+            count_routine(rom, t.bytes, at - 0x14u, &istart, &iend) &&
+            istart >= 0x08000000u && iend > istart && iend - 0x08000000u <= t.bytes &&
+            (iend - istart) % 4u == 0u && (iend - istart) / 4u <= 1024u) {
+            t.table = istart;
+            t.count = (iend - istart) / 4u;
+            t.psy_count = le32(p + 0xC);
+            std::fprintf(stderr, "[items] item icons: table 0x%08X, %u icons (Psynergy count %u, constant)\n",
+                         istart, t.count, t.psy_count);
+        }
+    }
     if (t.count == 0) std::fprintf(stderr, "[items] item icons: table not found; rows draw no icon\n");
     return t;
 }
