@@ -141,6 +141,27 @@ final class ThorPanelBridge {
     }
     private static long touchFailedAt = -RETRY_MS;
 
+    /**
+     * The size of the view the panel is shown in, in screen pixels. The
+     * engine shapes the touch Back's taller canvas to it (map_panel.h
+     * back_canvas_height). Sent again until the engine takes it; true once it
+     * has, so the caller stops asking.
+     */
+    static boolean screen(int w, int h) {
+        final long now = android.os.SystemClock.uptimeMillis();
+        if (now - screenFailedAt < RETRY_MS) return false;
+        try {
+            nativeScreen(w, h);
+            return true;
+        } catch (UnsatisfiedLinkError notLoadedOrOlder) {
+            screenFailedAt = now;
+            return false;
+        }
+    }
+    private static long screenFailedAt = -RETRY_MS;
+
+    private static native void nativeScreen(int w, int h);
+
     private static native int nativeFetch(int[] out);
 
     private static native void nativeTouch(int action, int x, int y);

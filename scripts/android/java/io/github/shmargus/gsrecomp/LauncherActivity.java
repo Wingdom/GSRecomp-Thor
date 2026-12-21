@@ -24,6 +24,7 @@ public class LauncherActivity extends GsrActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ThorPanel.moveToMainScreen(this);
         File apk = UpdateApkProvider.file(this);
         try {
             if (apk.isFile() && apk.lastModified() <=

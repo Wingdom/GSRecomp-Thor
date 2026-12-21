@@ -315,12 +315,14 @@ final class GameOverlay {
     // The bottom panel, if the grid fits there comfortably: four tiles a row
     // at least MIN_TILE_W_DP wide, the rows TILE_DP tall, with the title and
     // Resume. The Thor's 1240x1080 panel at 320 dpi is 620x540 dp: tiles of
-    // about 134x84 dp, about 440 dp of height.
+    // about 134x84 dp, about 440 dp of height. Other screens: whatever is
+    // inside the host's padding (system bars), else the top-screen dialog.
     private static FrameLayout bottomHost(int count, int columns) {
         FrameLayout host = ThorPanel.overlayHost();
         if (host == null || !host.isAttachedToWindow() || host.getWidth() <= 0) return null;
         float d = host.getResources().getDisplayMetrics().density;
-        float w = host.getWidth() / d, h = host.getHeight() / d;
+        float w = (host.getWidth() - host.getPaddingLeft() - host.getPaddingRight()) / d;
+        float h = (host.getHeight() - host.getPaddingTop() - host.getPaddingBottom()) / d;
         int rows = (count + columns - 1) / columns;
         float tileW = (w - 2 * 24 - (columns - 1) * 12) / columns;
         float height = 2 * 24 + 48 + rows * tileDp(columns) + (rows - 1) * 12 + 64;

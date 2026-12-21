@@ -733,8 +733,23 @@ inline constexpr std::uint8_t kPreGroundR = 16, kPreGroundG = 16, kPreGroundB = 
 // 891, TBS 1045), so the screen's scale is unchanged, the frame sits in
 // its middle within a screen pixel of where it was, and the band below it
 // is where the letterbox was.
+//
+// The screen is the one the panel is really shown on, as Android lays it out
+// (ThorPanel's view, after any system-bar padding), reported through
+// nativeScreen(); the Thor's 1240x1080 until then and on desktop. Only this
+// canvas follows it: the whole-number scale above stays a design constant,
+// and Android scales the panel to whatever screen it lands on.
 inline constexpr std::uint8_t kLetterboxR = 8, kLetterboxG = 14, kLetterboxB = 32;
-inline int back_canvas_height(int pw, int ph) { return std::max(ph, pw * kScreenH / kScreenW); }
+inline std::atomic<int>& screen_width() { static std::atomic<int> v{kScreenW}; return v; }
+inline std::atomic<int>& screen_height() { static std::atomic<int> v{kScreenH}; return v; }
+inline void set_screen(int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    screen_width() = w;
+    screen_height() = h;
+}
+inline int back_canvas_height(int pw, int ph) {
+    return std::max(ph, pw * screen_height().load() / screen_width().load());
+}
 
 // One map, and what the console is doing with it this frame.
 struct View {
@@ -1801,6 +1816,15 @@ Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeTouch(
 
 namespace gsr::map_panel {
 
+// The size of the view the panel is shown in, in screen pixels, whenever
+// Android lays it out. Only the touch Back's canvas follows it
+// (back_canvas_height); the composed panel is otherwise the same everywhere.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeScreen(
+        JNIEnv*, jclass, jint w, jint h) {
+    gsr::map_panel::set_screen(int(w), int(h));
+}
+
 // Once, as soon as there is a VM to talk to.
 inline void register_bridge() {
     static bool done = false;
@@ -1822,8 +1846,11 @@ inline void register_bridge() {
         { const_cast<char*>("nativeTouch"), const_cast<char*>("(III)V"),
           reinterpret_cast<void*>(
               Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeTouch) },
+        { const_cast<char*>("nativeScreen"), const_cast<char*>("(II)V"),
+          reinterpret_cast<void*>(
+              Java_io_github_shmargus_gsrecomp_ThorPanelBridge_nativeScreen) },
     };
-    const jint rc = env->RegisterNatives(cls, methods, 4);
+    const jint rc = env->RegisterNatives(cls, methods, 5);
     env->DeleteLocalRef(cls);
     if (rc != JNI_OK) { env->ExceptionClear(); return; }
     done = true;
