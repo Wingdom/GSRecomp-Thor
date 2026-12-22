@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -112,8 +113,22 @@ public class GameActivity extends GsrActivity {
         }
     }
 
+    // Any input keeps the bottom screen awake (ThorPanel's black when idle).
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        ThorPanel.noteInput();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        ThorPanel.noteInput();
+        return super.dispatchGenericMotionEvent(event);
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        ThorPanel.noteInput();
         if (traceController) {
             InputDevice device = event.getDevice();
             int key = event.getKeyCode();

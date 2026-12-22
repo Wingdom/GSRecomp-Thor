@@ -115,6 +115,7 @@ public final class ThorPanel extends Application
         registerActivityLifecycleCallbacks(this);
         forceActivity = new java.io.File(getFilesDir(), "panel-activity").exists();
         override = readOverride(new java.io.File(getFilesDir(), "second-display"));
+        loadLook(this);
         Log.i(TAG, "bottom-screen panel registered in " + processName()
                    + (forceActivity ? " (test: panel as an activity)" : "")
                    + (override != null ? " (second-display: \"" + override + "\")" : ""));
@@ -134,6 +135,67 @@ public final class ThorPanel extends Application
     }
 
     static ThorPanel get() { return instance; }
+
+    // ---- the panel's look: brightness and black when idle -----------------
+    //
+    // A black layer over our own window, never the system's brightness: on
+    // the Thor's OLED bottom screen a darker picture is less light, and
+    // black is off. Chosen in the settings grid's "Bottom screen" page
+    // (GameOverlay), kept for the whole app in files/panel-look as
+    // "<brightness %> <idle minutes>". Default 100 and 0: no layer at all.
+    // Idea from GBA-DS's per-screen brightness and OLED-black idle (#56).
+    static final int[] BRIGHTNESS = { 100, 75, 50, 25 };
+    static final int[] IDLE_MINUTES = { 0, 1, 5, 10 };
+    private static volatile int brightness = 100, idleMinutes = 0;
+    private static volatile long lastInput = SystemClock.uptimeMillis();
+
+    static int brightness() { return brightness; }
+    static int idleMinutes() { return idleMinutes; }
+
+    /** Any key, stick, or touch on either screen: the panel stays awake. */
+    static void noteInput() { lastInput = SystemClock.uptimeMillis(); }
+
+    private static java.io.File lookFile(Context c) {
+        return new java.io.File(c.getFilesDir(), "panel-look");
+    }
+
+    private static void loadLook(Context c) {
+        final String text = readOverride(lookFile(c));
+        if (text == null) return;
+        final String[] parts = text.split("\\s+");
+        try {
+            final int b = Integer.parseInt(parts[0]);
+            final int idle = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+            if (b >= 10 && b <= 100) brightness = b;
+            if (idle >= 0 && idle <= 60) idleMinutes = idle;
+        } catch (NumberFormatException ignored) { }
+    }
+
+    static void setLook(Context c, int newBrightness, int newIdleMinutes) {
+        brightness = newBrightness;
+        idleMinutes = newIdleMinutes;
+        noteInput();
+        final java.io.File file = lookFile(c);
+        if (newBrightness == 100 && newIdleMinutes == 0) { file.delete(); return; }
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+            out.write((newBrightness + " " + newIdleMinutes + "\n")
+                      .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException unwritable) {
+            Log.w(TAG, "could not keep the bottom screen's look", unwritable);
+        }
+    }
+
+    /**
+     * The black layer's alpha now: 255 asleep, else from the brightness; 0
+     * for none. Asleep only in the game's process, where input is counted.
+     */
+    static int shade() {
+        final ThorPanel app = instance;
+        final int idle = idleMinutes;
+        if (idle > 0 && app != null && app.foreground instanceof GameActivity
+                && SystemClock.uptimeMillis() - lastInput > idle * 60000L) return 255;
+        return (100 - brightness) * 255 / 100;
+    }
 
     private String processName() {
         try { return Application.getProcessName(); }
@@ -575,8 +637,26 @@ public final class ThorPanel extends Application
         private int screenW, screenH;   // view size the engine has taken, 0 if none
         private static final long FRAME_MS = 16;
 
+        private int shade;          // the black layer's alpha now, 0 for none
+        private boolean waking;     // a touch woke the panel: the gesture is not passed on
+
         PanelView(Context c) {
-            root = new FrameLayout(c);
+            root = new FrameLayout(c) {
+                // Every touch keeps the panel awake; one that lands on a
+                // black panel only wakes it, since nothing it hits can be seen.
+                @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                    final int action = e.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) waking = shade == 255;
+                    noteInput();
+                    if (waking) {
+                        if (action == MotionEvent.ACTION_DOWN) applyShade();
+                        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                            waking = false;
+                        return true;
+                    }
+                    return super.dispatchTouchEvent(e);
+                }
+            };
             root.setBackgroundColor(GROUND);
             view = new ImageView(c);
             // The panel's aspect is not the screen's, so FIT_CENTER fills one
@@ -644,7 +724,17 @@ public final class ThorPanel extends Application
 
         void start() {
             overlayHost = root;
+            loadLook(root.getContext());   // another process may have changed it
+            applyShade();
             tick.post(poll);
+        }
+
+        /** The black layer over everything on this screen, settings grid included. */
+        private void applyShade() {
+            final int want = shade();
+            if (want == shade) return;
+            shade = want;
+            root.setForeground(want == 0 ? null : new ColorDrawable(Color.argb(want, 0, 0, 0)));
         }
 
         void stop() {
@@ -654,6 +744,15 @@ public final class ThorPanel extends Application
 
         private final Runnable poll = new Runnable() {
             @Override public void run() {
+                applyShade();
+                // Black: nothing to copy until something wakes it. Still
+                // asked, since the ask is what tells the engine the panel is
+                // up; menus must stay below while it sleeps.
+                if (shade == 255) {
+                    ThorPanelBridge.generation();
+                    tick.postDelayed(this, FRAME_MS);
+                    return;
+                }
                 // The engine shapes the touch Back's canvas to this view.
                 final int vw = view.getWidth(), vh = view.getHeight();
                 if (vw > 0 && vh > 0 && (vw != screenW || vh != screenH)

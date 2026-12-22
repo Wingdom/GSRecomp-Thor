@@ -39,6 +39,10 @@ final class GameOverlay {
     private static final int MENU = 0, SPEED = 1;
     private static final int VIEW_MENU = 1, VIEW_SPEED = 2, VIEW_SPEED_ON = 4;
     private static final int DIALOG_LIST = 1, DIALOG_CONFIRM = 2, DIALOG_SLOTS = 3;
+    // The bottom screen's own page (ours, not the engine's): opened from the
+    // grid's empty cell in its last row, only where the grid is on the panel.
+    private static final int DIALOG_LOOK = 100;
+    private static final String LOOK_TITLE = "Bottom screen";
 
     private static native int nativeButtons(float[] out);
     private static native void nativeButtonTap(int which);
@@ -212,6 +216,7 @@ final class GameOverlay {
 
     // wanted: {serial, kind, title, message, selected, items...} or null.
     private void showDialog(String[] wanted) {
+        lastWanted = wanted;
         int serial = 0, kind = 0, selected = -1;
         String title = "", message = "";
         String[] items = new String[0];
@@ -232,7 +237,10 @@ final class GameOverlay {
         int columns = kind == DIALOG_SLOTS ? SLOT_COLUMNS : COLUMNS;
         FrameLayout host = list ? bottomHost(items.length, columns)
                          : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS, COLUMNS) : null;
-        if (host != null && list) showBottom(host, serial, kind, title, message, items, selected);
+        lookTile = host != null && kind == DIALOG_LIST ? lastRowBlank(items) : -1;
+        if (lookTile < 0) lookOpen = false;
+        if (host != null && lookOpen) showLook(host, serial);
+        else if (host != null && list) showBottom(host, serial, kind, title, message, withLookTile(items), selected);
         else if (host != null) showQuestion(host, serial, title, message, items);
         else hideBottom();
         boolean topWanted = serial != 0 && host == null && !(list && selected >= 0);
@@ -311,6 +319,9 @@ final class GameOverlay {
     private Button[] gridTiles;
     private String[] gridItems;
     private int gridSerial, gridSelected = -1, cursor = -1;
+    private String[] lastWanted;    // the engine's last ask, to redraw at once
+    private int lookTile = -1;      // the grid's cell that opens the bottom screen's page
+    private boolean lookOpen;       // that page is showing instead of the grid
 
     // The bottom panel, if the grid fits there comfortably: four tiles a row
     // at least MIN_TILE_W_DP wide, the rows TILE_DP tall, with the title and
@@ -458,10 +469,7 @@ final class GameOverlay {
         LinearLayout column = headedColumn(context, title);
         Button[] tiles = new Button[items.length];
         column.addView(tileGrid(context, items, tiles, columns, columns == COLUMNS ? 16 : 14,
-                tileDp(columns), which -> {
-            cursor = -1;
-            choose(gridSerial, which);
-        }));
+                tileDp(columns), this::pickTile));
         Button resumeButton = new Button(context);
         resumeButton.setText(resume);
         resumeButton.setAllCaps(false);
@@ -501,9 +509,9 @@ final class GameOverlay {
             case android.view.KeyEvent.KEYCODE_ENTER:
             case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
                 if (down && e.getRepeatCount() == 0 && cursor >= 0) {
-                    int pick = cursor;
-                    cursor = -1;
-                    choose(gridSerial, pick);
+                    if (bottomKind == DIALOG_LOOK) { lookPick(cursor); return true; }
+                    pickTile(cursor);
+                    return true;
                 } else if (down && cursor < 0) {
                     cursor = 0;
                 }
@@ -511,7 +519,11 @@ final class GameOverlay {
             case android.view.KeyEvent.KEYCODE_BUTTON_B:
             case android.view.KeyEvent.KEYCODE_BACK:
             case android.view.KeyEvent.KEYCODE_ESCAPE:
-                if (down && e.getRepeatCount() == 0) choose(gridSerial, -1);
+                if (down && e.getRepeatCount() == 0) {
+                    if (bottomKind == DIALOG_LOOK) closeLook();
+                    else choose(gridSerial, -1);
+                    return true;
+                }
                 break;
             default:
                 return false;
@@ -571,6 +583,115 @@ final class GameOverlay {
         for (int i = 0; i < questionButtons.length; i++)
             questionButtons[i].setSelected(questionCursor == i + 1);
         return true;
+    }
+
+    // A grid tile picked by touch or controller: the engine's, or our page's.
+    private void pickTile(int which) {
+        cursor = -1;
+        if (which == lookTile) {
+            lookOpen = true;
+            showDialog(lastWanted);
+            return;
+        }
+        choose(gridSerial, which);
+    }
+
+    // ---- the bottom screen's page: brightness, black when idle ------------
+    // (ThorPanel keeps the setting and draws it.)
+
+    // The engine's last row is Save state | Load state | blank | Quit Game.
+    private static int lastRowBlank(String[] items) {
+        int n = items.length;
+        return n >= COLUMNS && n % COLUMNS == 0 && items[n - 2].isEmpty() ? n - 2 : -1;
+    }
+
+    private String[] withLookTile(String[] items) {
+        if (lookTile < 0) return items;
+        String[] out = items.clone();
+        out[lookTile] = LOOK_TITLE;
+        return out;
+    }
+
+    private void showLook(FrameLayout host, int serial) {
+        if (bottomKind != DIALOG_LOOK || host != gridHost) {
+            hideBottom();
+            bottomKind = DIALOG_LOOK;
+            gridHost = host;
+            gridColumns = COLUMNS;
+            gridView = lookView(host.getContext());
+            host.addView(gridView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        gridSerial = serial;
+        gridSelected = -1;
+        markLook();
+    }
+
+    private void closeLook() {
+        lookOpen = false;
+        showDialog(lastWanted);
+    }
+
+    // Tiles 0-3 brightness, 4-7 idle minutes; the current two lit.
+    private void lookPick(int which) {
+        int b = ThorPanel.brightness(), idle = ThorPanel.idleMinutes();
+        if (which < ThorPanel.BRIGHTNESS.length) b = ThorPanel.BRIGHTNESS[which];
+        else idle = ThorPanel.IDLE_MINUTES[which - ThorPanel.BRIGHTNESS.length];
+        ThorPanel.setLook(activity, b, idle);
+        markLook();
+    }
+
+    private void markLook() {
+        if (gridTiles == null) return;
+        int n = ThorPanel.BRIGHTNESS.length;
+        for (int i = 0; i < gridTiles.length; i++) {
+            gridTiles[i].setActivated(i < n ? ThorPanel.BRIGHTNESS[i] == ThorPanel.brightness()
+                    : ThorPanel.IDLE_MINUTES[i - n] == ThorPanel.idleMinutes());
+            gridTiles[i].setSelected(i == cursor);
+        }
+    }
+
+    private View lookView(Context context) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int variant = themed(context, android.R.color.system_neutral2_200, 0xFFCAC4D0);
+        int accent = themed(context, android.R.color.system_accent1_200, 0xFFD0BCFF);
+        LinearLayout column = headedColumn(context, LOOK_TITLE);
+        String[] bright = new String[ThorPanel.BRIGHTNESS.length];
+        for (int i = 0; i < bright.length; i++) bright[i] = ThorPanel.BRIGHTNESS[i] + " %";
+        String[] idle = new String[ThorPanel.IDLE_MINUTES.length];
+        for (int i = 0; i < idle.length; i++)
+            idle[i] = ThorPanel.IDLE_MINUTES[i] == 0 ? "Never" : ThorPanel.IDLE_MINUTES[i] + " min";
+        Button[] tiles = new Button[bright.length + idle.length];
+        Button[] row = new Button[bright.length];
+        String[] labels = { "Brightness", "Black when idle" };
+        for (int part = 0; part < 2; part++) {
+            android.widget.TextView label = new android.widget.TextView(context);
+            label.setText(labels[part]);
+            label.setTextColor(variant);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            label.setPadding(Math.round(6 * density), Math.round((part == 0 ? 0 : 8) * density), 0, 0);
+            column.addView(label);
+            final int first = part == 0 ? 0 : bright.length;
+            column.addView(tileGrid(context, part == 0 ? bright : idle, row, COLUMNS, 16, TILE_DP,
+                    which -> { cursor = -1; lookPick(first + which); }));
+            System.arraycopy(row, 0, tiles, first, row.length);
+        }
+        Button back = new Button(context);
+        back.setText("Back");
+        back.setAllCaps(false);
+        back.setTextColor(accent);
+        back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        back.setStateListAnimator(null);
+        back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
+                rounded(20 * density, Color.WHITE, 0, 0)));
+        back.setOnClickListener(v -> closeLook());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(48 * density));
+        lp.gravity = Gravity.END;
+        lp.topMargin = Math.round(8 * density);
+        column.addView(back, lp);
+        gridTiles = tiles;
+        return column;
     }
 
     // Pages as a grid of Material filled tonal buttons, four to a row, in the
