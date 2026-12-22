@@ -1070,6 +1070,14 @@ int  runtime_take_view_mode_request(void);
 void runtime_publish_view_mode(int mode);
 int  runtime_get_view_mode(void);
 
+// Native-view lock, set by game code once a frame: 1 while a bottom screen
+// is up (shared_game/map_panel.h panel_up()), whose menus, battles and held
+// field need the console's own 240x160 view. While it is set the host window
+// keeps the view on Native (switching to it, and saving that, if another was
+// chosen), takes no request for another, and greys its View size row out.
+void runtime_set_view_native_lock(int locked);
+int  runtime_view_native_locked(void);
+
 // No Slowdown: Enhanced Timing and CPU Overclock switched on or off
 // together by game code, applied and saved by the host window's next pump.
 // get reports 1 only while both are on.

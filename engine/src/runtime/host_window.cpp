@@ -4209,11 +4209,23 @@ HostWindow::Events HostWindow::pump() {
             }
             b->cfg.speed_changed = false;
         }
+        // A bottom screen is up (runtime_view_native_locked): Native only.
+        // Another mode in effect (saved before, or chosen before the bottom
+        // screen came up) goes back to Native through the same path as a
+        // change in this menu, which saves it; a request for another is
+        // dropped, and the menu greys its row out.
+        const bool native_lock = runtime_view_native_locked() != 0 &&
+                                 b->fixed_view_modes_allowed;
+        b->cfg.fixed_view_mode_locked = native_lock;
+        if (native_lock && b->fixed_view_mode != 0) {
+            b->cfg.fixed_view_mode = 0;
+            b->cfg.enhancements_changed = true;
+        }
         // A view mode requested by game code goes through the same path as
         // a change made in this menu.
         if (const int requested = runtime_take_view_mode_request();
             requested >= 0 && b->fixed_view_modes_allowed &&
-            requested != b->fixed_view_mode) {
+            requested != b->fixed_view_mode && (!native_lock || requested == 0)) {
             b->cfg.fixed_view_mode = requested;
             b->cfg.enhancements_changed = true;
         }
@@ -4239,7 +4251,7 @@ HostWindow::Events HostWindow::pump() {
                 b->cfg.temporal_blend_index, 0,
                 gbarecomp::kTemporalBlendItemCount - 1);
             if (b->fixed_view_modes_allowed && !b->fixed_view_modes.empty()) {
-                b->fixed_view_mode = std::clamp(
+                b->fixed_view_mode = native_lock ? 0 : std::clamp(
                     b->cfg.fixed_view_mode, 0,
                     static_cast<int>(b->fixed_view_modes.size()) - 1);
             } else {

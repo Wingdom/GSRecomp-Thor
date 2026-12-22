@@ -1453,6 +1453,10 @@ void draw_video_page(ConfigUiState* st) {
                 st->fixed_view_mode_labels) {
                 const int mode = std::clamp(st->fixed_view_mode, 0,
                                             st->fixed_view_mode_count - 1);
+                // A bottom screen is up: its menus and battles need the
+                // console's own view, which the host window keeps.
+                const bool locked = st->fixed_view_mode_locked;
+                if (locked) ImGui::BeginDisabled();
                 if (setting_combo("View size", st->fixed_view_mode_labels[mode])) {
                     for (int i = 0; i < st->fixed_view_mode_count; ++i) {
                         if (native_selectable(st->fixed_view_mode_labels[i], i == mode)) {
@@ -1464,8 +1468,11 @@ void draw_video_page(ConfigUiState* st) {
                     }
                     ImGui::EndCombo();
                 }
-                caption("How much of the world you see. Aspect ratio needs Wide "
-                        "or Extra Wide.");
+                if (locked) ImGui::EndDisabled();
+                caption(locked ? "Stays on Original while the bottom screen is in use: "
+                                 "menus and battles move there only at the game's own size."
+                               : "How much of the world you see. Aspect ratio needs Wide "
+                                 "or Extra Wide.");
             }
             // Only changes the picture in Expanded View (a wider-than-3:2 view).
             const bool aspect_active = st->widescreen_available && st->widescreen;

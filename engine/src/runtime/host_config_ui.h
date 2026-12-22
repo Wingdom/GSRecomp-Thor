@@ -220,6 +220,9 @@ struct ConfigUiState {
     // Fixed logical view modes. The host only exposes these when the runtime
     // has explicitly authorized them; strict and capture runs force Native.
     bool  fixed_view_modes_available = false;
+    // A bottom screen is up (runtime_view_native_locked): View size stays
+    // on Native and its row is greyed out.
+    bool  fixed_view_mode_locked = false;
     int   fixed_view_mode = 0;
     int   fixed_view_mode_count = 0;
     const char* const* fixed_view_mode_labels = nullptr;

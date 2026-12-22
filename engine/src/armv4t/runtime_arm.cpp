@@ -1460,6 +1460,18 @@ extern "C" int runtime_get_view_mode(void) {
     return g_view_mode_current.load(std::memory_order_relaxed);
 }
 
+// Native-view lock (runtime_arm.h): written by the game's present hook,
+// read by the host window's pump.
+static std::atomic<int> g_view_native_lock{0};
+
+extern "C" void runtime_set_view_native_lock(int locked) {
+    g_view_native_lock.store(locked != 0 ? 1 : 0, std::memory_order_relaxed);
+}
+
+extern "C" int runtime_view_native_locked(void) {
+    return g_view_native_lock.load(std::memory_order_relaxed);
+}
+
 // No Slowdown (Enhanced Timing + CPU Overclock together), requested and
 // reported the same way as the view mode.
 static std::atomic<int> g_no_slowdown_request{-1};

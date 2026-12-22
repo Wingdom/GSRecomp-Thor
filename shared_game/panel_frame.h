@@ -21,6 +21,7 @@
 #include "party_items.h"
 #include "party_status.h"
 #include "pregame_panel.h"
+#include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 
 namespace gsr::panel_frame {
@@ -196,6 +197,10 @@ inline void publish_from_bus(const GameMap& g) {
     // detection below: a frame that cannot read the bus releases the top
     // screen instead of wedging it on one held picture.
     map_panel::set_hold_top(false);
+    // Every screen moved below needs the console's own 240x160 view: while
+    // the bottom screen is up the host keeps View size on Original (Wide
+    // left the menus on top, Thor 2026-12-22).
+    runtime_set_view_native_lock(map_panel::panel_up() ? 1 : 0);
 #if defined(__ANDROID__) && defined(GSR_MAP_PANEL_JNI)
     map_panel::register_bridge();
 #endif
