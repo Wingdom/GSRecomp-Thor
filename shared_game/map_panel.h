@@ -573,9 +573,12 @@ struct Psynergy {
 
 // The member page's tabs. Items is the default (and the page as it was
 // before tabs, below the header).
-enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2 };
-inline constexpr int kMemberTabs = 3;
-inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY"};
+// STATUS is not a page of ours: a tap on it walks the game's own menu to
+// its Status screen for the member (member_use.h), so it is never the tab
+// shown, and it is drawn dim while the walk could not start.
+enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2, Status = 3 };
+inline constexpr int kMemberTabs = 4;
+inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY", "STATUS"};
 
 struct Items {
     std::int32_t hero = -1;
@@ -585,6 +588,7 @@ struct Items {
     MemberTab tab = MemberTab::Items;
     Equipment equip;
     Psynergy psy;
+    bool status_ok = false;                  // STATUS would start its walk now
 };
 
 // The item list's geometry, for the composer and the hit-test alike. Two
@@ -657,12 +661,22 @@ inline TabsLayout tabs_layout(const ItemsLayout& l, const char* name) {
     t.y = l.back_y;
     t.h = l.back_h;
     auto chars = [](const char* s) { int n = 0; while (s && s[n]) ++n; return n; };
-    int tabs_w = 0;
-    for (int i = 0; i < kMemberTabs; ++i) {
-        t.w[std::size_t(i)] = chars(kMemberTabNames[i]) * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
-        tabs_w += t.w[std::size_t(i)] + (i ? u : 0);
-    }
     const int n = chars(name);
+    int tabs_w = 0;
+    const auto measure = [&] {
+        tabs_w = 0;
+        for (int i = 0; i < kMemberTabs; ++i) {
+            t.w[std::size_t(i)] = chars(kMemberTabNames[i]) * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
+            tabs_w += t.w[std::size_t(i)] + (i ? u : 0);
+        }
+    };
+    measure();
+    // The labels shrink only where even the small name leaves them no room
+    // before Back (The Lost Age's narrower panel since STATUS).
+    if (3 * u + n * 8 * u + 2 * u + tabs_w > l.back_x - 2 * u && t.label_scale > 1) {
+        t.label_scale = std::max(1, u / 2);
+        measure();
+    }
     t.name_scale = 2 * u;
     if (3 * u + n * 8 * t.name_scale + 2 * u + tabs_w > l.back_x - 2 * u) t.name_scale = u;
     t.name_x = 3 * u;
@@ -1475,10 +1489,12 @@ inline void compose_items(const Paint& p, const Items* it) {
         const bool on = int(tab) == i;
         const int tx = t.x[std::size_t(i)], tw = t.w[std::size_t(i)];
         const int ls = t.label_scale;
+        // STATUS while its walk could not start: the frame's colour.
+        const bool off = i == int(MemberTab::Status) && (it == nullptr || !it->status_ok);
         if (on) p.fill(tx, t.y, tw, t.h, 24, 27, 38);
         p.frame(tx, t.y, tw, t.h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
         p.text(tx + 2 * u, t.y + (t.h - 7 * ls) / 2, kMemberTabNames[i], ls,
-               on ? kEdgeR : kDimR, on ? kEdgeG : kDimG, on ? kEdgeB : kDimB);
+               on ? kEdgeR : off ? 64 : kDimR, on ? kEdgeG : off ? 68 : kDimG, on ? kEdgeB : off ? 84 : kDimB);
     }
     p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
     p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);

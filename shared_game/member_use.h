@@ -34,7 +34,10 @@
 
 namespace gsr::member_use {
 
-enum class Kind : std::uint8_t { Item, Psynergy };
+// Status: the member page's STATUS tab, walked to the game's own Status
+// screen for that member (Select, Status, the member's head, A) and left
+// there. Idea from GBA-DS, which shows the game's Status screen below.
+enum class Kind : std::uint8_t { Item, Psynergy, Status };
 
 // A tap on a row, waiting for pregame::update() to take it next frame.
 struct Request {
@@ -50,6 +53,14 @@ struct Request {
 inline Request& request() {
     static Request r;
     return r;
+}
+
+// Would a walk start now (the player has control, no walk under way)? Set by
+// pregame_panel.h each frame before the party panel reads it; the member
+// page draws STATUS dim while it is false.
+inline bool& walk_ready() {
+    static bool ready = false;
+    return ready;
 }
 
 // Per game (pregame::Game::use_sites): the list sites the walk goes through

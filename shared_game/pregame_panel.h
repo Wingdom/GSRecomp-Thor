@@ -1126,6 +1126,21 @@ inline BackOut back_out(const Game& g, gba::GbaBus* bus, unsigned map, std::uint
     return BackOut::Pressed;
 }
 
+// Busy with any walk that presses buttons? A new one waits for none.
+inline bool any_walk(const State& st) {
+    return st.walk_target >= 0 || st.menu_target >= 0 || st.list_target >= 0 ||
+           st.use_phase != UsePhase::Idle || st.party_phase != PartyPhase::Idle ||
+           st.dj_phase != DjinnPhase::Idle || !gsr::panel_touch::idle();
+}
+
+// The party order as the game has it: the first `n` ids, or false.
+inline bool read_order(gba::GbaBus* bus, int n, std::array<int, 8>* out) {
+    const gsr::challenge::Game* cg = gsr::challenge::game;
+    if (cg == nullptr || cg->order == 0u || n <= 0 || n > 8) return false;
+    for (int i = 0; i < n; ++i) (*out)[std::size_t(i)] = bus->read8(cg->order + std::uint32_t(i));
+    return true;
+}
+
 // Tap-to-use (member_use.h): the party panel's request, checked here and
 // walked through the game's own menu one press at a time, each chosen from
 // the cursor the game has NOW (as the menu taps' walks): Select; the main
@@ -1148,16 +1163,20 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     mu::Sites sites;
     const bool have_sites = g.use_sites != nullptr && g.use_sites(&sites);
     const bool item = st.use.kind == mu::Kind::Item;
-    const char* kind_name = item ? "item" : "Psynergy";
+    const bool status = st.use.kind == mu::Kind::Status;
+    const char* kind_name = item ? "item" : status ? "Status" : "Psynergy";
 
     if (q.pending) {
         q.pending = false;
         const mu::Request r = q;
         const bool ritem = r.kind == mu::Kind::Item;
+        const bool rstatus = r.kind == mu::Kind::Status;
         const char* why = nullptr;
         std::uint16_t word = 0;
+        std::array<int, 8> order{};
         if (st.use_phase != UsePhase::Idle) why = "a walk is under way";
         else if (!have_sites) why = "no menu sites for this game";
+        else if (rstatus && sites.status_who == 0u) why = "no Status site for this game";
         else if (now < r.frame || now - r.frame > 3u) why = "stale";
         else if (!player_has_control(g, bus, map, now)) why = "the player does not have control";
         else if (st.walk_target >= 0 || st.menu_target >= 0 || st.list_target >= 0 || !pt::idle())
@@ -1166,13 +1185,16 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
             why = "the item is not there";
         else if (ritem && !mu::item_usable(*bus, sites, unsigned(r.hero), word))
             why = "the game has no Use for it";
-        else if (!ritem && !mu::psy_usable(*bus, unsigned(r.hero), unsigned(r.id)))
+        else if (rstatus && (r.member < 0 || r.member >= r.count ||
+                             !read_order(bus, r.count, &order) || order[std::size_t(r.member)] != r.hero))
+            why = "the game's order is not the panel's";
+        else if (!ritem && !rstatus && !mu::psy_usable(*bus, unsigned(r.hero), unsigned(r.id)))
             why = "not enough PP";
         std::fprintf(stderr, "[use] %s row %d (id %d, member %d) at frame %llu: %s%s\n",
-                     ritem ? "item" : "Psynergy", r.row, r.id, r.member, static_cast<unsigned long long>(now),
-                     why ? "ignored, " : "Select", why ? why : "");
-        GSR_PANEL_LOG("use %s row=%d id=%d member=%d: %s", ritem ? "item" : "psy", r.row, r.id, r.member,
-                      why ? why : "start");
+                     ritem ? "item" : rstatus ? "Status" : "Psynergy", r.row, r.id, r.member,
+                     static_cast<unsigned long long>(now), why ? "ignored, " : "Select", why ? why : "");
+        GSR_PANEL_LOG("use %s row=%d id=%d member=%d: %s", ritem ? "item" : rstatus ? "status" : "psy", r.row,
+                      r.id, r.member, why ? why : "start");
         if (why != nullptr) return;
         st.use = r;
         st.use_phase = UsePhase::Main;
@@ -1239,9 +1261,15 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     } else if (!pt::idle()) {
         // the last press is still held or just released
     } else if (st.use_phase == UsePhase::Main) {
-        const int target = item ? mu::kMainItem : mu::kMainPsynergy;
+        const int target = item ? mu::kMainItem : status ? gsr::panel_drag::kMainStatus : mu::kMainPsynergy;
         if (st.use_menu_frames >= kUseMenuSettle) {
-            if (row.cursor == target) {
+            if (row.cursor == target && status && st.use.count == 1) {
+                // A party of one: taken as going straight to the screen
+                // (unmeasured; no such state).
+                next(UsePhase::Idle);
+                std::fprintf(stderr, "[use] Status of a party of one; the game takes over\n");
+                GSR_PANEL_LOG("use status member=0 chosen");
+            } else if (row.cursor == target) {
                 next(UsePhase::Who);
             } else {
                 const bool go_right = wrap_right(row.cursor, target, row.n);
@@ -1249,14 +1277,19 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
             }
         }
     } else if (st.use_phase == UsePhase::Who) {
-        const std::uint32_t who = item ? sites.who_item : sites.who_psy;
+        const std::uint32_t who = item ? sites.who_item : status ? sites.status_who : sites.who_psy;
         const std::uint32_t which = item ? sites.which_item : sites.which_psy;
         if (current_list(g, bus, now, &v) && v.kind == ml::Kind::Grid && v.site == who) {
             if (st.use.member >= v.count) abandon = "no such member";
+            else if (v.cursor == st.use.member && status) {
+                next(UsePhase::Idle);
+                std::fprintf(stderr, "[use] Status of member %d chosen; the game takes over\n", st.use.member);
+                GSR_PANEL_LOG("use status member=%d chosen", st.use.member);
+            }
             else if (v.cursor == st.use.member) next(UsePhase::Which);
             else step(st.use.member > v.cursor ? pt::kRight : pt::kLeft,
                       st.use.member > v.cursor ? "Right" : "Left", v.cursor, st.use.member);
-        } else if (current_list(g, bus, now, &v) && v.site == which && st.use.member == 0) {
+        } else if (!status && current_list(g, bus, now, &v) && v.site == which && st.use.member == 0) {
             st.use_phase = UsePhase::Which;   // a party of one: no "Whose?"
             st.use_since = now;
         }
@@ -1309,21 +1342,6 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
         st.use_backs = 0;
         st.use_back_at = 0;
     }
-}
-
-// Busy with any walk that presses buttons? A new one waits for none.
-inline bool any_walk(const State& st) {
-    return st.walk_target >= 0 || st.menu_target >= 0 || st.list_target >= 0 ||
-           st.use_phase != UsePhase::Idle || st.party_phase != PartyPhase::Idle ||
-           st.dj_phase != DjinnPhase::Idle || !gsr::panel_touch::idle();
-}
-
-// The party order as the game has it: the first `n` ids, or false.
-inline bool read_order(gba::GbaBus* bus, int n, std::array<int, 8>* out) {
-    const gsr::challenge::Game* cg = gsr::challenge::game;
-    if (cg == nullptr || cg->order == 0u || n <= 0 || n > 8) return false;
-    for (int i = 0; i < n; ++i) (*out)[std::size_t(i)] = bus->read8(cg->order + std::uint32_t(i));
-    return true;
 }
 
 // The party move (panel_drag.h): the party panel's request, checked here and
@@ -2325,7 +2343,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         }
     }
 
-    // Tap-to-use: the party panel's request, and its walk (above).
+    // Tap-to-use: the party panel's request, and its walk (above). First, for
+    // the member page's STATUS tab: whether a walk would start now.
+    gsr::member_use::walk_ready() = g.use_sites != nullptr && !any_walk(st) &&
+                                    player_has_control(g, bus, map, ppu->frame_count());
     use_walk(g, bus, ppu, oam, map);
     // Drag: the party panel's move, and the Djinn screen's (above).
     party_walk(g, bus, ppu, oam, map);

@@ -465,6 +465,20 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             const map_panel::ItemsLayout l = map_panel::items_layout(pw, ph);
             if (l.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
             const int t = map_panel::tabs_layout(l, resting->party[std::size_t(at)].name.data()).at(tap.x, tap.y);
+            if (t == int(map_panel::MemberTab::Status)) {
+                // Not a page: the game's own Status screen, walked to by its
+                // buttons (pregame_panel.h use_walk), which then shows below.
+                const bool ready = member_use::walk_ready();
+                if (ready) {
+                    member_use::Request& q = member_use::request();
+                    q = member_use::Request{true, member_use::Kind::Status, at, s.hero, -1,
+                                            std::min(resting->members, map_panel::kPartySlots), -1,
+                                            panel_touch::frame_now()};
+                }
+                std::fprintf(stderr, "[items] tab STATUS: %s\n", ready ? "the game's Status asked" : "not now");
+                GSR_PANEL_LOG("items status %s", ready ? "asked" : "not now");
+                continue;
+            }
             if (t >= 0) {
                 s.tab = map_panel::MemberTab(t);
                 std::fprintf(stderr, "[items] tab %s\n", map_panel::kMemberTabNames[t]);
@@ -522,6 +536,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     s.items.name = resting->party[std::size_t(at)].name;
     read(*bus, unsigned(s.hero), &s.items);
     s.items.tab = s.tab;
+    s.items.status_ok = member_use::walk_ready();
     if (s.tab == map_panel::MemberTab::Equipment) read_equipment(*bus, unsigned(s.hero), &s.items.equip);
     if (s.tab == map_panel::MemberTab::Psynergy) read_psynergy(*bus, unsigned(s.hero), &s.items.psy);
 
