@@ -37,8 +37,10 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 
 - **Party status** while a save is in play: portraits, level, HP and PP,
   the current place, coins, play time and Djinn on standby.
-- **Tap a party member** for their Items, Equipment and Psynergy. Tap an
-  item or a field Psynergy to use it.
+- **Tap a party member** for their Items, Equipment, Psynergy and Status.
+  Tap an item or a field Psynergy to use it.
+- **Trackers:** tap the Djinn gems for every Djinni found so far and where
+  the rest hide, and for each place's treasure, taken or not.
 - **Drag** a party member onto another to change the order, or a Djinni onto
   another member to give or trade it.
 - **World map:** press R on the world map to see the whole map on the bottom
@@ -60,7 +62,8 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
   bottom-right corner is the B button.
 - **≡** (beside the top picture) opens the settings on the bottom screen,
   with **Save state** and **Load state**: nine slots showing place, party and
-  play time. **>>** is fast forward.
+  play time, and **Bottom screen**: dim it, or let it go black when idle.
+  **>>** is fast forward.
 
 ### From Golden Sun Recompiled
 
