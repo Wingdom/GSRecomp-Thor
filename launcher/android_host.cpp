@@ -500,6 +500,16 @@ int http_request(const std::string& url, const std::vector<std::string>& headers
 
 std::string system_name() { return Jni().call_text("systemName"); }
 
+int take_play_request() {
+    Jni jni;
+    jmethodID take = jni.method("takePlayRequest", "()I");
+    if (!take) {
+        if (jni.env && jni.env->ExceptionCheck()) jni.env->ExceptionClear();
+        return -1;
+    }
+    return jni.env->CallIntMethod(jni.activity, take);
+}
+
 }  // namespace gsr_android
 
 // ---- from Java (GsrActivity) ----

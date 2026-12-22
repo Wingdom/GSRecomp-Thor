@@ -97,4 +97,8 @@ void jni_attach();
 // The phone's make and Android version, for bug reports.
 std::string system_name();
 
+// GSRecomp-Thor: the game a frontend asked for (PlayActivity.java): 0 The
+// Broken Seal, 1 The Lost Age, -1 none. Taking it clears it.
+int take_play_request();
+
 }  // namespace gsr_android

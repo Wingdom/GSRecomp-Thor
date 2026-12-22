@@ -1375,6 +1375,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool request_files_prompt = preview.empty() && !gsr_android::has_file_access() &&
                                 gsr_android::can_ask_file_access();
     bool files_prompt_open = request_files_prompt, files_recheck = false;
+    // GSRecomp-Thor: a game a frontend asked for (PlayActivity.java) plays
+    // as a cartridge tap would; quitting it closes the collection, back to
+    // the frontend.
+    Uint64 play_request_checked = 0;
+    bool play_from_frontend = false, frontend_pending = false, from_frontend = false;
 #endif
     while (alive) {
         if (cape_download) {
@@ -1502,6 +1507,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #endif
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Seamless mode", error.c_str(), window);
             }
+#ifdef __ANDROID__
+            if (from_frontend) { alive = false; continue; }
+#endif
             SDL_SetWindowOpacity(window, 1); window_opacity = 1;
             hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window);
             axis_direction = 0; axis_y_direction = 0;
@@ -1718,6 +1726,24 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
         }
         if (!alive) break;
+#ifdef __ANDROID__
+        if (const Uint64 now = SDL_GetTicks64(); now - play_request_checked >= 250 && preview.empty() &&
+            !hidden && !child.running() && !downloading_update && !build.running &&
+            building_choice < 0 && build_choice < 0 && pending_choice < 0 && insertion_choice < 0 &&
+            play_choice < 0 && confirm_build < 0 && !settings_open && !notes_open && !romhack_open &&
+            !music_prompt_open && !files_prompt_open) {
+            play_request_checked = now;
+            if (const int asked = gsr_android::take_play_request(); asked == 0 || asked == 1) {
+                selected = play_choice = asked;
+                focus = LauncherFocus::Cartridge;
+                play_from_frontend = true;
+            }
+        }
+        if (play_choice >= 0 && preview.empty()) {
+            frontend_pending = play_from_frontend;
+            play_from_frontend = false;
+        }
+#endif
         if (play_choice >= 0 && preview.empty()) {
             pending_choice = play_choice;
             play_choice = -1;
@@ -1843,7 +1869,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (insertion_choice >= 0 && elapsed - insertion_started >= transition_duration) {
             const int choice = insertion_choice;
             insertion_choice = -1;
-            if (child.start(root, choice, error, &settings[choice])) { hidden = true; SDL_HideWindow(window); }
+            if (child.start(root, choice, error, &settings[choice])) {
+                hidden = true; SDL_HideWindow(window);
+#ifdef __ANDROID__
+                from_frontend = frontend_pending;
+#endif
+            }
+#ifdef __ANDROID__
+            frontend_pending = false;
+#endif
         }
         if (hidden) {
             // A game plays: sleep until it ends or an event arrives.

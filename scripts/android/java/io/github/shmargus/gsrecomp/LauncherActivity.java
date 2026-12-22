@@ -33,6 +33,10 @@ public class LauncherActivity extends GsrActivity {
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
     }
 
+    // GSRecomp-Thor: the game a frontend asked for (PlayActivity), once;
+    // -1 for none. The collection's main loop asks a few times a second.
+    public int takePlayRequest() { return PlayActivity.take(); }
+
     // Called on the native download worker for small binary assets.
     public byte[] downloadBytes(String address, int size, int timeoutMs) {
         HttpsURLConnection connection = null;

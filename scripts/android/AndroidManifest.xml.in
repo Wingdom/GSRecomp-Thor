@@ -75,6 +75,18 @@
             </intent-filter>
         </activity>
 
+        <!-- GSRecomp-Thor: one game from a frontend (Cocoon, ES-DE,
+             NeoStation): extra "game" (tbs/tla) or a ROM path or URI; it
+             opens the collection on display 0 and plays that game
+             (PlayActivity.java). No intent filter: frontends name it. -->
+        <activity
+            android:name="io.github.shmargus.gsrecomp.PlayActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- A game session: ROM, build, bug report (the PC's session process). -->
         <activity
             android:name="io.github.shmargus.gsrecomp.SessionActivity"

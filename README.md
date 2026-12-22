@@ -83,6 +83,21 @@ your patched ROM; these are tested on the desktop build, not yet on the Thor.
 
 To update, install the new APK over the old one. Saves are kept.
 
+**Start from a frontend.** Cocoon, ES-DE, NeoStation or any frontend that
+starts emulators by activity can start a game straight away: point it at
+`io.github.shmargus.gsrecomp/.PlayActivity` and pass the ROM as the intent's
+data (a file or content URI) or as the string extra `rom` (a path), or name
+the game with the extra `game` (`tbs` or `tla`). The ROM only says which game
+(from its header, else its file name); the app plays its own copy in
+`GSRecomp/ROMs`, so pointing the frontend at that folder is simplest. The
+game opens on the top screen with the panel below; quitting it returns to the
+frontend, and a game that is already running comes back instead. From a
+computer:
+
+```sh
+adb shell am start -n io.github.shmargus.gsrecomp/.PlayActivity --es game tla
+```
+
 ```text
 GSRecomp/
   ROMs/    the ROMs you chose (copied here)
