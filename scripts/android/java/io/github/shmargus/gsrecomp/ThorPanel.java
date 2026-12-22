@@ -41,9 +41,11 @@ import android.widget.TextView;
  * multiprocess ContentProvider does NOT do this: it is only created in a
  * process that touches it, and nothing in the game process ever did.
  *
- * Which screen: a display in DISPLAY_CATEGORY_PRESENTATION (never the
- * default display, by definition) gets a Presentation. Stock AYN firmware
- * and LineageOS since 20261102 both mark the Thor's bottom panel so
+ * Which screen: Picker ranks them -- a built-in second screen before a TV or
+ * monitor, nothing under 240x160, an override file for devices Android
+ * cannot tell apart; idea from GBA-DS's display chooser (issues #87, #124).
+ * One in DISPLAY_CATEGORY_PRESENTATION gets a Presentation. Stock AYN
+ * firmware and LineageOS since 20261102 both mark the Thor's bottom panel so
  * (thor/notes/2026-12-21-other-roms.md). A device whose second screen is not
  * presentation-capable gets PanelActivity there instead, from the game
  * process only, which forwards the controller to the game. Never the
@@ -99,6 +101,10 @@ public final class ThorPanel extends Application
     // PanelActivity path can be exercised on a Thor (whose bottom screen
     // takes a Presentation). Read once per process.
     private boolean forceActivity;
+    // A file named second-display in the same folder, holding a display's id
+    // or part of its name, puts the panel there whenever that display is fit
+    // (Picker): for a device whose screens Android cannot tell apart.
+    private String override;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -108,8 +114,23 @@ public final class ThorPanel extends Application
         if (displays != null) displays.registerDisplayListener(this, main);
         registerActivityLifecycleCallbacks(this);
         forceActivity = new java.io.File(getFilesDir(), "panel-activity").exists();
+        override = readOverride(new java.io.File(getFilesDir(), "second-display"));
         Log.i(TAG, "bottom-screen panel registered in " + processName()
-                   + (forceActivity ? " (test: panel as an activity)" : ""));
+                   + (forceActivity ? " (test: panel as an activity)" : "")
+                   + (override != null ? " (second-display: \"" + override + "\")" : ""));
+    }
+
+    private static String readOverride(java.io.File file) {
+        if (!file.isFile() || file.length() > 256) return null;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            final byte[] bytes = new byte[(int) file.length()];
+            int at = 0, n;
+            while (at < bytes.length && (n = in.read(bytes, at, bytes.length - at)) > 0) at += n;
+            final String text = new String(bytes, 0, at, java.nio.charset.StandardCharsets.UTF_8).trim();
+            return text.isEmpty() ? null : text;
+        } catch (java.io.IOException unreadable) {
+            return null;
+        }
     }
 
     static ThorPanel get() { return instance; }
@@ -154,20 +175,136 @@ public final class ThorPanel extends Application
         return a.getWindowManager().getDefaultDisplay().getDisplayId();
     }
 
-    private static boolean candidate(Display d, int own) {
-        final int id = d.getDisplayId();
-        return id != own && id != Display.DEFAULT_DISPLAY && d.isValid()
-            && d.getState() != Display.STATE_OFF;
+    /**
+     * Which screen gets the panel, decided from plain facts about each
+     * display, with no Android call, so the rule can be checked off the
+     * device against display lists from real ones.
+     *
+     * A screen is fit when it is not the game's or the main one, is on, is
+     * at least the console's 240x160 (a cover display is not a panel), and,
+     * for an activity, is not private. Among fit ones: the override file's
+     * screen if it is fit; else a built-in second screen before a TV or
+     * monitor (external or wireless), which gets the panel only when it is
+     * the only other screen; then one that takes a Presentation; then list
+     * order. Android cannot tell a built-in screen with no panel behind it
+     * (the Odin 2 with a dual-screen add-on lists one, GBA-DS #124) from the
+     * Thor's own bottom screen: there the override file is the way.
+     */
+    static final class Picker {
+        // Display.getType()'s values (a hidden API, read by reflection).
+        static final int KIND_UNKNOWN = 0, KIND_INTERNAL = 1, KIND_EXTERNAL = 2,
+                         KIND_WIFI = 3, KIND_OVERLAY = 4, KIND_VIRTUAL = 5;
+        static final int MIN_W = 240, MIN_H = 160;
+
+        static final class Screen {
+            final int id, width, height, kind;
+            final String name;
+            final boolean presentation, on, isPrivate;
+            Screen(int id, String name, int width, int height, int kind,
+                   boolean presentation, boolean on, boolean isPrivate) {
+                this.id = id; this.name = name == null ? "" : name;
+                this.width = width; this.height = height; this.kind = kind;
+                this.presentation = presentation; this.on = on; this.isPrivate = isPrivate;
+            }
+            boolean external() { return kind == KIND_EXTERNAL || kind == KIND_WIFI; }
+        }
+
+        static String kindName(int kind) {
+            switch (kind) {
+                case KIND_INTERNAL: return "built-in";
+                case KIND_EXTERNAL: return "external";
+                case KIND_WIFI: return "wireless";
+                case KIND_OVERLAY: return "overlay";
+                case KIND_VIRTUAL: return "virtual";
+                default: return "unknown kind";
+            }
+        }
+
+        /** Why {@code s} cannot hold the panel, or null when it can. */
+        static String unfit(Screen s, int own, boolean activityOnly) {
+            if (s.id == own) return "the game's";
+            if (s.id == 0) return "the main screen";
+            if (!s.on) return "off";
+            if (Math.max(s.width, s.height) < MIN_W || Math.min(s.width, s.height) < MIN_H)
+                return "under 240x160";
+            if ((activityOnly || !s.presentation) && s.isPrivate) return "private";
+            return null;
+        }
+
+        static boolean named(Screen s, String override) {
+            if (override == null || override.isEmpty()) return false;
+            return String.valueOf(s.id).equals(override)
+                || s.name.toLowerCase(java.util.Locale.ROOT)
+                         .contains(override.toLowerCase(java.util.Locale.ROOT));
+        }
+
+        /** Index of the panel's screen in {@code screens}, or -1 for none. */
+        static int choose(Screen[] screens, int own, String override, boolean activityOnly) {
+            int best = -1, bestScore = -1;
+            for (int i = 0; i < screens.length; i++) {
+                final Screen s = screens[i];
+                if (unfit(s, own, activityOnly) != null) continue;
+                if (named(s, override)) return i;
+                final int score = (s.external() ? 0 : 2)
+                                + (s.presentation && !activityOnly ? 1 : 0);
+                if (score > bestScore) { best = i; bestScore = score; }
+            }
+            return best;
+        }
+
+        /** One line on every display and why it was or was not taken. */
+        static String report(Screen[] screens, int pick, int own, String override,
+                             boolean activityOnly) {
+            final StringBuilder out = new StringBuilder();
+            for (int i = 0; i < screens.length; i++) {
+                final Screen s = screens[i];
+                if (out.length() > 0) out.append("; ");
+                out.append(s.id).append(' ').append(s.width).append('x').append(s.height)
+                   .append(' ').append(kindName(s.kind))
+                   .append(s.presentation ? " presentation" : "")
+                   .append(" \"").append(s.name).append("\" ");
+                final String why = unfit(s, own, activityOnly);
+                if (i == pick) out.append(named(s, override) ? "CHOSEN (override)" : "CHOSEN");
+                else if (why != null) out.append("(").append(why).append(")");
+                else if (pick >= 0 && named(screens[pick], override)) out.append("(override)");
+                else if (pick >= 0 && s.external() && !screens[pick].external())
+                    out.append("(built-in first)");
+                else out.append("(ranked lower)");
+            }
+            return out.toString();
+        }
     }
 
-    private static String describe(Display d) {
+    // Display.getType() is hidden; looked up once, dropped if refused.
+    private static java.lang.reflect.Method displayType;
+    private static boolean displayTypeTried;
+
+    private static int kindOf(Display d) {
+        try {
+            if (!displayTypeTried) {
+                displayTypeTried = true;
+                displayType = Display.class.getMethod("getType");
+            }
+            if (displayType != null) {
+                final Object t = displayType.invoke(d);
+                if (t instanceof Integer) return (Integer) t;
+            }
+        } catch (Throwable refused) {
+            displayType = null;
+        }
+        // Without it: a screen that names its maker (EDID) is plugged in; a
+        // built-in panel names none.
+        if (Build.VERSION.SDK_INT >= 31 && d.getDeviceProductInfo() != null)
+            return Picker.KIND_EXTERNAL;
+        return Picker.KIND_UNKNOWN;
+    }
+
+    private static Picker.Screen screenOf(Display d, boolean presentation) {
         final Point size = new Point();
         d.getRealSize(size);
-        final DisplayMetrics m = new DisplayMetrics();
-        d.getRealMetrics(m);
-        return "display " + d.getDisplayId() + " " + size.x + "x" + size.y
-            + " " + m.densityDpi + "dpi flags=0x" + Integer.toHexString(d.getFlags())
-            + " \"" + d.getName() + "\"";
+        return new Picker.Screen(d.getDisplayId(), d.getName(), size.x, size.y, kindOf(d),
+            presentation, d.isValid() && d.getState() != Display.STATE_OFF,
+            (d.getFlags() & Display.FLAG_PRIVATE) != 0);
     }
 
     /**
@@ -186,32 +323,31 @@ public final class ThorPanel extends Application
                     + ", not the main screen; no bottom panel", null);
             return null;
         }
-        Display pick = null;
-        if (!forceActivity) {
-            for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-                if (candidate(d, own)) { pick = d; asPresentation[0] = true; break; }
-            }
-        }
-        if (pick == null) {
-            for (Display d : displays.getDisplays()) {
-                if (!candidate(d, own)) continue;
-                if ((d.getFlags() & Display.FLAG_PRIVATE) != 0) continue;
-                pick = d;
-                asPresentation[0] = false;
-                break;
-            }
-        }
-        if (pick == null) {
-            sayOnce("no-second-display", "no second screen; single-screen ("
-                    + displays.getDisplays().length + " display(s))", null);
+        final java.util.HashSet<Integer> presentation = new java.util.HashSet<>();
+        for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
+            presentation.add(d.getDisplayId());
+        final Display[] all = displays.getDisplays();
+        final Picker.Screen[] screens = new Picker.Screen[all.length];
+        for (int i = 0; i < all.length; i++)
+            screens[i] = screenOf(all[i], presentation.contains(all[i].getDisplayId()));
+        final int k = Picker.choose(screens, own, override, forceActivity);
+        final String report = Picker.report(screens, k, own, override, forceActivity);
+        if (k < 0) {
+            sayOnce("no-second-display:" + report, "no second screen; single-screen ("
+                    + report + ")", null);
             return null;
         }
-        final String choice = describe(pick) + (asPresentation[0] ? " presentation" : " activity");
+        asPresentation[0] = screens[k].presentation && !forceActivity;
+        final DisplayMetrics m = new DisplayMetrics();
+        all[k].getRealMetrics(m);
+        final String choice = "display " + all[k].getDisplayId() + " " + m.densityDpi
+            + "dpi flags=0x" + Integer.toHexString(all[k].getFlags())
+            + (asPresentation[0] ? " presentation" : " activity") + " | " + report;
         if (!choice.equals(picked)) {
             picked = choice;
             Log.i(TAG, "second screen: " + choice + " (game on display " + own + ")");
         }
-        return pick;
+        return all[k];
     }
 
     private void show() {
