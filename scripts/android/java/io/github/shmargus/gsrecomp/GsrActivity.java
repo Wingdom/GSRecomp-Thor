@@ -248,6 +248,7 @@ public abstract class GsrActivity extends SDLActivity {
     // Starts "session" or "game" in its own process; nativeChildExited
     // reports how it ended.
     public void startChild(final String kind, final String[] args) {
+        ThorPanel.starting(true);   // the bottom screen says so until it comes back
         runOnUiThread(new Runnable() {
             public void run() {
                 Class<?> target = "game".equals(kind) ? GameActivity.class : SessionActivity.class;
@@ -261,6 +262,7 @@ public abstract class GsrActivity extends SDLActivity {
     // While a game build runs: keep this process and its compilers at full
     // speed in the background (BuildService). Any thread.
     public void keepAwake(final boolean on) {
+        ThorPanel.building(on);   // the bottom screen follows the build
         // Android 13+ shows the build's notification only with permission;
         // the system asks once (or twice if the first answer is No).
         if (on && Build.VERSION.SDK_INT >= 33
@@ -285,6 +287,7 @@ public abstract class GsrActivity extends SDLActivity {
 
     // The build's step and count for its notification (BuildService). Any thread.
     public void buildProgress(String step, int done, int total) {
+        ThorPanel.buildProgress(step, done, total);
         BuildService.progress(this, step, done, total);
     }
 
@@ -533,6 +536,7 @@ public abstract class GsrActivity extends SDLActivity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_CHILD) {
+            ThorPanel.starting(false);
             final int code = data != null ? data.getIntExtra("exit", KILLED) : KILLED;
             final int pid = data != null ? data.getIntExtra("pid", 0) : 0;
             new Thread(new Runnable() {

@@ -7,6 +7,7 @@ import android.app.Application;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -31,6 +32,8 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 /**
@@ -135,6 +138,66 @@ public final class ThorPanel extends Application
     }
 
     static ThorPanel get() { return instance; }
+
+    // ---- before the engine draws: the launcher, a build, a game starting --
+    //
+    // Until a game's engine composes its first panel, the bottom screen wears
+    // the engine's own pre-game frame (PanelView.idleFrame) and one line:
+    // the launcher's invitation, a build's step and percentage, or that a
+    // game is starting. Set from GsrActivity on any thread; PanelView reads
+    // them on its tick.
+    private static volatile boolean building;
+    private static volatile String buildStep = "";
+    private static volatile int buildDone, buildTotal;
+    // When this process's last build stopped (uptime ms), 0 if none. Its line
+    // stays up a little after: Build both stops between its two games, and
+    // the launcher works ~3 s after a build before it starts the game.
+    private static volatile long buildStopped;
+    private static final long BUILD_LINE_GRACE_MS = 4000L;
+    // A game is on its way in this process: the launcher started its session
+    // (GsrActivity.startChild), or this is the session or game process, which
+    // exist only to start one. Cleared when the child comes back.
+    private static volatile boolean starting = startsGames();
+
+    private static String process() {
+        try { return Application.getProcessName(); }
+        catch (Throwable ignored) { return ""; }
+    }
+    private static boolean startsGames() {
+        final String p = process();
+        return p.endsWith(":session") || p.endsWith(":game");
+    }
+
+    static void building(boolean on) {
+        if (on) { buildStep = ""; buildDone = buildTotal = 0; }
+        else buildStopped = SystemClock.uptimeMillis();
+        building = on;
+    }
+
+    static void buildProgress(String step, int done, int total) {
+        buildStep = step == null ? "" : step;
+        buildDone = done;
+        buildTotal = total;
+    }
+
+    static void starting(boolean on) { starting = on; }
+
+    // A build's line is shown now: one runs, or one stopped moments ago and
+    // no game is starting yet.
+    private static boolean buildLine() {
+        return building || (!starting && buildStopped != 0
+                            && SystemClock.uptimeMillis() - buildStopped < BUILD_LINE_GRACE_MS);
+    }
+
+    // The line when nothing is building: a game starting, the launcher's
+    // invitation, or none (the session on the way back from a game).
+    private static String idleLine;
+    private static String idleLine() {
+        if (starting) return "Starting\u2026";
+        if (idleLine == null)
+            idleLine = startsGames() ? "" : "Choose your adventure on the top screen";
+        return idleLine;
+    }
 
     // ---- the panel's look: brightness and black when idle -----------------
     //
@@ -626,9 +689,17 @@ public final class ThorPanel extends Application
     static final class PanelView {
         static final int GROUND = Color.rgb(8, 14, 32);
 
+        // The engine's pre-game frame colours (map_panel.h compose_pregame_frame).
+        static final int GOLD = Color.rgb(255, 214, 102), DEEP = Color.rgb(150, 116, 52);
+        private static final int PRE_GROUND = Color.rgb(16, 16, 24);
+
         final FrameLayout root;
         private final ImageView view;
-        private final TextView status;
+        private final LinearLayout status;   // the idle line and the build's bar
+        private final TextView line;
+        private final ProgressBar bar;
+        private String shownLine;
+        private int shownProgress = -2;      // -1 a moving bar, -2 none
         private Bitmap frame;
         private BitmapDrawable drawable;
         private final Handler tick = new Handler(Looper.getMainLooper());
@@ -691,11 +762,34 @@ public final class ThorPanel extends Application
                 ThorPanelBridge.touch(action, px, py);
                 return true;
             });
-            status = new TextView(c);
-            status.setTextColor(Color.rgb(170, 200, 255));
-            status.setTextSize(22);
+            // Until the engine draws: its pre-game frame, sampled as its
+            // frames are, and one line over the middle (idleLine, a build).
+            final BitmapDrawable idle = new BitmapDrawable(c.getResources(), idleFrame());
+            idle.setAntiAlias(false);
+            idle.setFilterBitmap(false);
+            view.setImageDrawable(idle);
+            final int sidePad = c.getResources().getDisplayMetrics().widthPixels / 10;
+            status = new LinearLayout(c);
+            status.setOrientation(LinearLayout.VERTICAL);
             status.setGravity(Gravity.CENTER);
-            status.setText("Golden Sun — waiting for the map");
+            status.setPadding(sidePad, 0, sidePad, 0);
+            line = new TextView(c);
+            line.setTextColor(Color.rgb(236, 238, 245));   // the panel's text
+            line.setTextSize(24);
+            line.setGravity(Gravity.CENTER);
+            status.addView(line, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            bar = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setProgressTintList(ColorStateList.valueOf(GOLD));
+            bar.setIndeterminateTintList(ColorStateList.valueOf(GOLD));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(DEEP));
+            bar.setMax(1000);
+            bar.setVisibility(View.GONE);
+            final LinearLayout.LayoutParams barAt = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            barAt.topMargin = sidePad / 4;
+            status.addView(bar, barAt);
+            showIdle();
             root.addView(status, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -703,6 +797,99 @@ public final class ThorPanel extends Application
             view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot) screenW = screenH = 0;
             });
+        }
+
+        /**
+         * The engine's pre-game frame (map_panel.h compose_pregame_frame) at
+         * The Broken Seal's panel size, 1200x800, drawn the same way: navy
+         * ground, a gold outer rule, a deep-gold inner rule three units in,
+         * gold brackets in the corners and diamonds on the inner rule. A game
+         * then draws the same frame itself, so the hand-over does not show.
+         */
+        private static Bitmap idleBitmap;
+        static synchronized Bitmap idleFrame() {
+            if (idleBitmap != null) return idleBitmap;
+            final int pw = 1200, ph = 800;
+            final int[] px = new int[pw * ph];
+            final class P {
+                void fill(int x, int y, int w, int h, int c) {
+                    for (int dy = 0; dy < h; ++dy) {
+                        final int yy = y + dy;
+                        if (yy < 0 || yy >= ph) continue;
+                        for (int dx = 0; dx < w; ++dx) {
+                            final int xx = x + dx;
+                            if (xx >= 0 && xx < pw) px[yy * pw + xx] = c;
+                        }
+                    }
+                }
+                void frame(int x, int y, int w, int h, int t, int c) {
+                    fill(x, y, w, t, c);
+                    fill(x, y + h - t, w, t, c);
+                    fill(x, y, t, h, c);
+                    fill(x + w - t, y, t, h, c);
+                }
+                void diamond(int cx, int cy, int r) {
+                    for (int dy = -r; dy <= r; ++dy) {
+                        final int half = r - Math.abs(dy);
+                        fill(cx - half, cy + dy, 2 * half + 1, 1, GOLD);
+                    }
+                    final int core = Math.max(1, r / 3);
+                    for (int dy = -core; dy <= core; ++dy) {
+                        final int half = core - Math.abs(dy);
+                        fill(cx - half, cy + dy, 2 * half + 1, 1, DEEP);
+                    }
+                }
+            }
+            final P p = new P();
+            final int unit = Math.max(1, pw / 256);
+            p.fill(0, 0, pw, ph, PRE_GROUND);
+            p.frame(0, 0, pw, ph, unit, GOLD);
+            final int in = 3 * unit;
+            final int thin = Math.max(1, unit / 2);
+            p.frame(in, in, pw - 2 * in, ph - 2 * in, thin, DEEP);
+            final int arm = 16 * unit, b = in + 2 * unit;
+            final int[][] corners = { { b, b, 1, 1 }, { pw - 1 - b, b, -1, 1 },
+                                      { b, ph - 1 - b, 1, -1 }, { pw - 1 - b, ph - 1 - b, -1, -1 } };
+            for (int[] k : corners) {
+                p.fill(k[2] > 0 ? k[0] : k[0] - arm + 1, k[1], arm, thin, GOLD);
+                p.fill(k[0], k[3] > 0 ? k[1] : k[1] - arm + 1, thin, arm, GOLD);
+            }
+            final int r = 3 * unit;
+            p.diamond(in, in, r);
+            p.diamond(pw - 1 - in, in, r);
+            p.diamond(in, ph - 1 - in, r);
+            p.diamond(pw - 1 - in, ph - 1 - in, r);
+            p.diamond(pw / 2, in, 2 * unit);
+            p.diamond(pw / 2, ph - 1 - in, 2 * unit);
+            p.diamond(in, ph / 2, 2 * unit);
+            p.diamond(pw - 1 - in, ph / 2, 2 * unit);
+            idleBitmap = Bitmap.createBitmap(px, pw, ph, Bitmap.Config.ARGB_8888);
+            return idleBitmap;
+        }
+
+        /** The line (and bar) for now, while no engine frame has come. */
+        private void showIdle() {
+            final String text;
+            final int progress;
+            if (buildLine()) {
+                text = buildStep.isEmpty() ? "Building the game…"
+                     : buildTotal > 0 ? buildStep + "   " + (int) (100L * Math.min(buildDone, buildTotal) / buildTotal) + " %"
+                     : buildStep;
+                progress = buildTotal > 0 ? (int) (1000L * Math.min(buildDone, buildTotal) / buildTotal) : -1;
+            } else {
+                text = idleLine();
+                progress = -2;
+            }
+            if (!text.equals(shownLine)) {
+                shownLine = text;
+                line.setText(text);
+            }
+            if (progress != shownProgress) {
+                shownProgress = progress;
+                bar.setVisibility(progress == -2 ? View.GONE : View.VISIBLE);
+                bar.setIndeterminate(progress == -1);
+                if (progress >= 0) bar.setProgress(progress);
+            }
         }
 
         void padForSystemBars() {
@@ -745,6 +932,7 @@ public final class ThorPanel extends Application
         private final Runnable poll = new Runnable() {
             @Override public void run() {
                 applyShade();
+                if (frame == null) showIdle();
                 // Black: nothing to copy until something wakes it. Still
                 // asked, since the ask is what tells the engine the panel is
                 // up; menus must stay below while it sleeps.
