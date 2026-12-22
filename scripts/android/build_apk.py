@@ -143,10 +143,15 @@ APP_VERSION = None
 KEYSTORE = Path(os.environ.get(
     "GSR_ANDROID_KEYSTORE", ROOT / "local" / "android" / "gsrecomp-sideload.keystore"
 )).expanduser()
-KEY_ALIAS = "gsrecomp"
+KEY_ALIAS = os.environ.get("GSR_ANDROID_KEY_ALIAS", "gsrecomp")
 # Android only needs the same key every time, so a new APK installs over the
 # old one and keeps the player's saves; this is not a secret.
 KEY_PASSWORD = "gsrecomp"
+# GSRecomp-Thor: a release key of your own. GSR_ANDROID_KEYSTORE names it,
+# GSR_ANDROID_KEY_ALIAS its alias and GSR_ANDROID_KEYSTORE_PASS_FILE a file
+# holding its password, which apksigner reads itself (key password = store
+# password). Without the file: the sideload key above, made on first use.
+KEY_PASS_FILE = os.environ.get("GSR_ANDROID_KEYSTORE_PASS_FILE")
 
 TBS = ROOT / "The Broken Seal"
 TLA = ROOT / "The Lost Age"
@@ -475,6 +480,8 @@ def strip_into(source: Path, dest: Path) -> None:
 def ensure_keystore() -> None:
     if KEYSTORE.exists():
         return
+    if KEY_PASS_FILE:
+        fail(f"no keystore at {KEYSTORE} (GSR_ANDROID_KEYSTORE_PASS_FILE names a key of your own)")
     KEYSTORE.parent.mkdir(parents=True, exist_ok=True)
     run([JDK / "bin" / f"keytool{EXE}", "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS,
          "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
@@ -578,9 +585,12 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
     run([BUILD_TOOLS / f"zipalign{EXE}", "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
     output.parent.mkdir(parents=True, exist_ok=True)
+    # A password file goes to --ks-pass alone: apksigner's file: reader would
+    # look for a second line for --key-pass.
+    passwords = (["--ks-pass", f"file:{KEY_PASS_FILE}"] if KEY_PASS_FILE else
+                 ["--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}"])
     run([BUILD_TOOLS / ("apksigner.bat" if WINDOWS else "apksigner"), "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
-         "--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}",
-         "--out", output, aligned], env=env)
+         *passwords, "--out", output, aligned], env=env)
     run([BUILD_TOOLS / ("apksigner.bat" if WINDOWS else "apksigner"), "verify", output], env=env)
     return output
 
