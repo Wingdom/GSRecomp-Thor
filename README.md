@@ -103,6 +103,29 @@ computer:
 adb shell am start -n io.github.shmargus.gsrecomp/.PlayActivity --es game tla
 ```
 
+**Launch from Cocoon.** Cocoon 3.12 and later can add GSRecomp Thor as a
+player for the Golden Sun ROMs it already lists. Set each game up once in the
+app first (step 3 above).
+
+1. In Cocoon, open **Settings ▸ Library & data ▸ Platforms ▸ Custom players**
+   and press **Y**.
+2. Fill in: Type **App**, Name `GSRecomp Thor`, Platform **Game Boy
+   Advance**, App **GSRecomp Thor**, Activity
+   `io.github.shmargus.gsrecomp.PlayActivity`, Game sent as **File (URI)**
+   (File (Path) works too), File types `gba`. Leave the advanced settings as
+   they are.
+3. On each Golden Sun game in Cocoon, press **Y ▸ Edit ▸ Player** and choose
+   **GSRecomp Thor**. Leave your usual emulator as the platform's default
+   player: GSRecomp Thor plays only Golden Sun, and any other ROM opens its
+   game picker.
+4. Tap the game in Cocoon. It opens on the top screen with the bottom screen
+   below; quitting it returns to Cocoon.
+
+If the Activity list has no PlayActivity, turn on **Show advanced settings**
+and enter the launch arguments by hand:
+`-n io.github.shmargus.gsrecomp/.PlayActivity`,
+`-a android.intent.action.VIEW`, `-d {file.uri}`, one per line.
+
 ```text
 GSRecomp/
   ROMs/    the ROMs you chose (copied here)
