@@ -74,8 +74,10 @@ public final class ThorPanel extends Application
     private PanelActivity panelActivity;
     private long panelActivityAsked;   // uptime of the last launch, 0 if none pending
 
-    // Long enough for the next process to put its own panel up, short enough
-    // that nothing lingers over an unrelated app.
+    // Only while handing over to a child of ours (handingOver): long enough
+    // for the next process to put its own panel up. Any other stop (Home,
+    // another app, quitting back to a frontend) takes the panel down at once,
+    // so Cocoon's own bottom screen comes back with its top one.
     private static final long HANDOFF_GRACE_MS = 2500L;
     // While the display is held by another process of this app (the
     // hand-off), ask again this often; nothing else may say it is free.
@@ -180,7 +182,32 @@ public final class ThorPanel extends Application
         buildTotal = total;
     }
 
-    static void starting(boolean on) { starting = on; }
+    // A child of ours (the session or the game, in another process) was
+    // started moments ago and has not come back: this process's stop is the
+    // hand-off, and its panel stays HANDOFF_GRACE_MS so the bottom screen is
+    // never left bare (the child's panel cannot go up while ours is there).
+    // The launcher stops ~0.5 s after starting the session, the session ~3.5 s
+    // after starting the game; a stop later than HANDOFF_WINDOW_MS is not one.
+    private static volatile long handOverUntil;   // uptime ms, 0 if none
+    private static final long HANDOFF_WINDOW_MS = 10000L;
+    // When a child of ours last came back (uptime ms). The session then ends
+    // within ~0.1 s, the collection within ~0.2 s when it was started from a
+    // frontend; so the panel waits RETURN_HOLD_MS instead of flashing up and
+    // down on the way out. A process that stays puts it up after the wait.
+    private static volatile long childReturned;
+    private static final long RETURN_HOLD_MS = 500L;
+
+    // GsrActivity.startChild (on) and its child's return (off).
+    static void starting(boolean on) {
+        starting = on;
+        final long now = SystemClock.uptimeMillis();
+        if (on) handOverUntil = now + HANDOFF_WINDOW_MS;
+        else { handOverUntil = 0; childReturned = now; }
+    }
+
+    private static boolean handingOver() {
+        return SystemClock.uptimeMillis() < handOverUntil;
+    }
 
     // A build's line is shown now: one runs, or one stopped moments ago and
     // no game is starting yet.
@@ -481,6 +508,12 @@ public final class ThorPanel extends Application
         // Nothing of ours is on screen (Home, another app): a display change
         // from the release itself must not bring the panel back.
         if (started <= 0) return;
+        final long hold = childReturned + RETURN_HOLD_MS - SystemClock.uptimeMillis();
+        if (childReturned != 0 && hold > 0) {
+            main.removeCallbacks(retry);
+            main.postDelayed(retry, hold);
+            return;
+        }
         final boolean[] asPresentation = { true };
         final Display target = bottom(activity, asPresentation);
         if (target == null) { dismiss(); return; }
@@ -574,15 +607,27 @@ public final class ThorPanel extends Application
     }
 
     // The panel follows the game: up while an activity of this process is
-    // started, gone HANDOFF_GRACE_MS after the last one stops, so it never
-    // sits over another app for long. PanelActivity is the panel itself and
-    // counts for nothing here.
+    // started, gone as soon as the last one stops or closes, so it never sits
+    // over another app; only a hand-off to a child of ours keeps it
+    // HANDOFF_GRACE_MS longer. PanelActivity is the panel itself and counts
+    // for nothing here.
     @Override public void onActivityResumed(Activity a) {
         if (a instanceof PanelActivity) return;
         foreground = a;
         main.post(this::show);
     }
-    @Override public void onActivityPaused(Activity a) { }
+    @Override public void onActivityPaused(Activity a) {
+        if (a instanceof PanelActivity) return;
+        // The last activity of this process is closing and no child of ours
+        // takes over: the process ends at its destroy, which Android delays
+        // until the next app is idle (~0.6 s); the panel goes now. A pause
+        // alone is no reason: a dialog of another app pauses us too.
+        if (a.isFinishing() && started <= 1 && !handingOver()) {
+            main.removeCallbacks(retry);
+            dismiss();
+            if (panelActivity != null) panelActivity.finish();
+        }
+    }
     @Override public void onActivityDestroyed(Activity a) {
         if (foreground == a) foreground = null;
     }
@@ -599,7 +644,9 @@ public final class ThorPanel extends Application
         if (--started > 0) return;
         started = 0;
         main.removeCallbacks(retry);
-        main.postDelayed(release, HANDOFF_GRACE_MS);
+        main.removeCallbacks(release);
+        if (handingOver()) main.postDelayed(release, HANDOFF_GRACE_MS);
+        else release.run();
     }
 
     /** Tear down only if nothing in this process came back meanwhile. */
