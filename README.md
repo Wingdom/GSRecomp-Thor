@@ -9,6 +9,14 @@ This is an unofficial fork of
 the Game Boy Advance games into native programs by static recompilation. This
 fork builds only the Android app.
 
+<p align="center">
+  <img src="screenshots/press-start.png" width="45%" alt="Golden Sun on the AYN Thor: the title screen on top, PRESS START on the bottom screen">
+  &nbsp;
+  <img src="screenshots/world-map.png" width="45%" alt="The Lost Age on the AYN Thor: the overworld on top, the world map on the bottom screen">
+</p>
+<p align="center"><sub>On the AYN Thor. Left: Golden Sun's title, PRESS START below.
+Right: The Lost Age's overworld; R brings up the world map below.</sub></p>
+
 > [!IMPORTANT]
 > Unofficial, noncommercial fan project. Not affiliated with, endorsed or
 > sponsored by Nintendo or Camelot Software Planning; Golden Sun is a
