@@ -110,6 +110,7 @@ struct State {
     std::vector<Tap> taps;
     std::vector<Drop> drops;
     std::uint16_t pressed = 0;       // synthesised buttons
+    std::uint64_t from_frame = 0;    // frame_count() when the press was made
     std::uint64_t until_frame = 0;   // held while frame_count() < this
     unsigned long long taps_seen = 0, presses = 0;
 };
@@ -352,7 +353,8 @@ inline void press(std::uint16_t buttons, int frames) {
                  static_cast<unsigned long long>(frame_now()), unsigned(buttons));
 #endif
     s.pressed = buttons;
-    s.until_frame = frame_now() + std::uint64_t(std::max(1, frames));
+    s.from_frame = frame_now();
+    s.until_frame = s.from_frame + std::uint64_t(std::max(1, frames));
     ++s.presses;
 }
 
@@ -362,8 +364,20 @@ inline void press(std::uint16_t buttons, int frames) {
 // edge for each. pregame_panel.h's title menu re-reads the game's cursor
 // before each step, so a press the game ignored is simply made again.
 inline constexpr int kReleaseFrames = 2;
+// A savestate load or a rewind sets the frame counter back. A press made
+// after the frame it went back to belongs to the timeline left behind:
+// forget it, or idle() would wait for the counter to catch up (minutes)
+// and every tap would be refused as not ready.
+inline void forget_rewound_press(State& s) {
+    if (s.until_frame != 0 && frame_now() < s.from_frame) {
+        s.pressed = 0;
+        s.from_frame = s.until_frame = 0;
+    }
+}
 inline bool idle() {
-    return frame_now() >= state().until_frame + std::uint64_t(kReleaseFrames);
+    State& s = state();
+    forget_rewound_press(s);
+    return frame_now() >= s.until_frame + std::uint64_t(kReleaseFrames);
 }
 
 // 4. The keyinput filter body. KEYINPUT is active low: a pressed button's bit
@@ -371,6 +385,7 @@ inline bool idle() {
 inline std::uint16_t apply(std::uint16_t keyinput) {
     State& s = state();
     if (s.pressed == 0) return keyinput;
+    forget_rewound_press(s);
     if (frame_now() >= s.until_frame) {
         s.pressed = 0;
         return keyinput;
