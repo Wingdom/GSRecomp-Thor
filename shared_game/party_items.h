@@ -50,6 +50,7 @@
 #include "random_weapons.h"
 #include "run_sheet.h"
 #include "runtime_bus_bridge.h"
+#include "room_panel.h"
 #include "tracker_panel.h"
 
 namespace gsr::party_items {
@@ -382,10 +383,17 @@ struct State {
     bool trackers = false;
     tracker_panel::State tracker;
     map_panel::Trackers tracker_view;
+    // The room map (room_panel.h): open instead of the resting panel.
+    bool room = false;
 };
 inline State& state() { static State s; return s; }
 
 inline void close(State& s, const char* why) {
+    if (s.room) {
+        std::fprintf(stderr, "[room] closed (%s)\n", why);
+        GSR_PANEL_LOG("room closed (%s)", why);
+        s.room = false;
+    }
     if (s.trackers) {
         std::fprintf(stderr, "[trackers] closed (%s)\n", why);
         GSR_PANEL_LOG("trackers closed (%s)", why);
@@ -411,6 +419,7 @@ inline bool open_trackers_from_menu() {
 }
 inline void open_trackers(State& s, const char* why) {
     s.hero = -1;
+    s.room = false;
     s.logged.clear();
     s.trackers = true;
     std::fprintf(stderr, "[trackers] opened (%s)\n", why);
@@ -420,6 +429,15 @@ inline void open_trackers(State& s, const char* why) {
 inline const map_panel::Trackers* trackers_page() {
     State& s = state();
     return s.trackers ? &s.tracker_view : nullptr;
+}
+// The room map to show, or null: after update() each frame.
+inline const map_panel::Room* room_page() {
+    return state().room ? &room_panel::state().view : nullptr;
+}
+// The resting panel's place name (compose_resting's header, left half).
+inline bool on_place(int pw, int x, int y) {
+    const int u = std::max(1, pw / 256);
+    return x >= 0 && x < pw / 2 && y >= 0 && y < 14 * u;
 }
 // The resting panel's Djinn gems (compose_resting's foot, left half).
 inline bool on_gems(int pw, int ph, int x, int y) {
@@ -457,7 +475,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     // reorder, walked by pregame_panel.h. The row it went down on must be
     // under the finger then; the row it lands on is the one at its height.
     // While under way the row follows the finger.
-    if (s.hero < 0 && !s.trackers && pw > 0 && ph > 0) {
+    if (s.hero < 0 && !s.trackers && !s.room && pw > 0 && ph > 0) {
         const int members = std::min(resting->members, map_panel::kPartySlots);
         const int gap = 2 * std::max(1, pw / 256);
         const auto row_at = [&](int x, int y, bool any_x) {
@@ -506,6 +524,16 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (s.trackers) {
             if (!tracker_panel::tap(s.tracker, s.tracker_view, tap.x, tap.y, pw, ph)) close(s, "Back");
             continue;
+        }
+        if (s.room) {
+            if (map_panel::items_layout(pw, ph).on_back(tap.x, tap.y)) close(s, "Back");
+            continue;
+        }
+        if (s.hero < 0 && on_place(pw, tap.x, tap.y)) {
+            const bool here = room_panel::read(*bus).valid;
+            std::fprintf(stderr, "[room] tap on the place name: %s\n", here ? "opened" : "no room here");
+            GSR_PANEL_LOG("room tap: %s", here ? "opened" : "no room here");
+            if (here) { s.room = true; continue; }
         }
         if (s.hero < 0 && on_gems(pw, ph, tap.x, tap.y) && tracker_panel::available() &&
             resting->standby[0] >= 0) {
@@ -580,6 +608,11 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (hero >= 0) { s.hero = hero; at = row; s.tab = map_panel::MemberTab::Items; }
     }
     panel_touch::drop_taps();
+    if (s.room) {
+        if (!room_panel::update(*bus, static_cast<long long>(panel_touch::frame_now()), resting->location.data()))
+            close(s, "no room here");
+        return nullptr;
+    }
     if (s.trackers) {
         tracker_panel::read(s.tracker, &s.tracker_view);
         return nullptr;

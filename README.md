@@ -43,6 +43,8 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
   another member to give or trade it.
 - **World map:** press R on the world map to see the whole map on the bottom
   screen, with the party marked. The field stays on top.
+- **Room map:** in towns and dungeons, tap the place name for the whole room,
+  with the party leader marked as they walk.
 - **Menus below, game above:** the main and START menus, shops (Buy, Sell,
   Artifacts, Repair), inns, sanctums, the Djinn screens, the title screen,
   New Game questions and name entry all open on the bottom screen.

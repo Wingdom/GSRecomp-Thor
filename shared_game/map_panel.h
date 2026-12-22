@@ -47,6 +47,7 @@
 #include <cmath>
 #include <array>
 #include <atomic>
+#include <cstring>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -426,7 +427,9 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // Trackers is the Djinn and treasure page (shared_game/tracker_panel.h),
 // opened by a tap on the resting panel's Djinn gems or the menu's Trackers
 // tile; like Items it is only ever up where the resting panel would be.
-enum class Content { Resting, Map, PreGame, Items, Trackers };
+// Room is the town or dungeon room the party is in (shared_game/room_panel.h),
+// opened by a tap on the resting panel's place name.
+enum class Content { Resting, Map, PreGame, Items, Trackers, Room };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
@@ -739,6 +742,17 @@ struct Trackers {
     std::array<TrackerTreasure, kTrackerTreasures> treasure{};
 };
 
+// The room map (Content::Room): room_panel.h's picture of the room, already
+// at the panel's scale, and the leader on it. The picture belongs to
+// room_panel.h and lives until its next render.
+struct Room {
+    const std::uint8_t* rgb = nullptr;      // w x h RGB888
+    int w = 0, h = 0;
+    bool marker = false;
+    int mx = 0, my = 0;                     // the leader's feet, picture pixels
+    std::array<char, 2 * kNameChars + 1> name{};
+};
+
 // One geometry for the composer and the hit-test: the tabs and Back as the
 // member page has them, then the tab's own grid or lists.
 struct TrackersLayout {
@@ -939,6 +953,8 @@ struct View {
     const Items* items = nullptr;
     // For Content::Trackers.
     const Trackers* trackers = nullptr;
+    // For Content::Room.
+    const Room* room = nullptr;
 };
 
 // ---------------------------------------------------------------------------
@@ -1866,6 +1882,48 @@ inline void compose_trackers(const Paint& p, const Trackers* tr) {
     }
 }
 
+// The room map page: the place name and Back as the member page's header,
+// the room below, centred, and the leader as the world map's marker.
+inline void compose_room(const Paint& p, const Room* r) {
+    constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
+    constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    const ItemsLayout l = items_layout(p.pw, p.ph);
+    const int u = l.unit;
+    p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
+    p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
+    if (r != nullptr && r->name[0] != '\0') {
+        char place[2 * kNameChars + 1];
+        std::snprintf(place, sizeof(place), "%.*s", std::max(0, (l.back_x - 6 * u) / (8 * u)), r->name.data());
+        p.text(3 * u, l.back_y + (l.back_h - 7 * u) / 2, place, u, kTextR, kTextG, kTextB);
+    }
+    p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
+    p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+    p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
+           l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
+    if (r == nullptr || r->rgb == nullptr || r->w <= 0 || r->h <= 0) return;
+    const int area_h = p.ph - 3 * u - l.list_y;
+    const int x0 = l.list_x + (l.list_w - r->w) / 2, y0 = l.list_y + (area_h - r->h) / 2;
+    for (int y = 0; y < r->h; ++y) {
+        const int py = y0 + y;
+        if (py < 0 || py >= p.ph) continue;
+        const int from = std::max(0, -x0), to = std::min(r->w, p.pw - x0);
+        if (to > from)
+            std::memcpy(p.rgb + (std::size_t(py) * p.pw + x0 + from) * 3u,
+                        r->rgb + (std::size_t(y) * r->w + from) * 3u, std::size_t(to - from) * 3u);
+    }
+    if (r->marker) {
+        const int cx = x0 + r->mx, cy = y0 + r->my - 2 * u;
+        const int fill = std::max(5, 3 * u / 2), rim = fill + std::max(3, u / 2);
+        for (int dy = -rim; dy <= rim; ++dy)
+            for (int dx = -rim; dx <= rim; ++dx) {
+                const int d2 = dx * dx + dy * dy;
+                if (d2 <= fill * fill) p.dot(cx + dx, cy + dy, 255, 60, 60);
+                else if (d2 <= rim * rim) p.dot(cx + dx, cy + dy, 24, 16, 16);
+            }
+    }
+}
+
 // The optional PNG of what the panel is showing. Both the map and the
 // resting panel go through here, so a dump session records the swap.
 inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
@@ -1895,7 +1953,8 @@ inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
             path, v.content == Content::Map ? "map"
                   : v.content == Content::PreGame ? "pregame"
                   : v.content == Content::Items ? "items"
-                  : v.content == Content::Trackers ? "trackers" : "resting",
+                  : v.content == Content::Trackers ? "trackers"
+                  : v.content == Content::Room ? "room" : "resting",
             v.width, v.height, v.scale, v.view_x, v.view_y,
             v.view_w, v.view_h, v.marker.x, v.marker.y,
             int(v.marker.valid), int(v.on_map));
@@ -1986,6 +2045,12 @@ inline void publish(const View& v) {
         return;
     }
     if (v.content != Content::PreGame) mirror_geometry_state().valid = false;
+    if (v.content == Content::Room) {
+        compose_room(Paint{panel.data(), panel_w, panel_h}, v.room);
+        publish_snapshot(panel, panel_w, panel_h);
+        dump_panel(panel, panel_w, panel_h, v, calls);
+        return;
+    }
     if (v.content == Content::Trackers) {
         compose_trackers(Paint{panel.data(), panel_w, panel_h}, v.trackers);
         publish_snapshot(panel, panel_w, panel_h);
