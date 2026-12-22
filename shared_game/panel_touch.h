@@ -393,6 +393,46 @@ inline std::uint16_t apply(std::uint16_t keyinput) {
     return std::uint16_t(keyinput & ~s.pressed);
 }
 
+// 5. R closes the game's map. The game's own R map (world map, both games)
+// opens on R and closes only on A or B: R there does nothing (measured with
+// R held 2 to 60 frames, desktop and Thor). With the map on the bottom screen
+// and the field held on top, a second R seemed to close it, and the next A
+// went to closing the map instead of opening the menu. So while the bottom
+// screen shows the game's map, an R press reaches the game as B, the game's
+// own close; B itself is untouched. That R then stays released until it is
+// let go, so the field never sees it held. Applied LAST in the chain: a host
+// menu that swallows R is never turned into a close.
+struct MapClose {
+    bool shown = false;              // the bottom screen shows the game's map (publish_from_bus)
+    bool r_was_down = false;         // R in the last pump, after the other filters
+    bool swallowing = false;         // the closing R, kept released until let go
+    std::uint64_t b_from = 0, b_until = 0;   // B held while b_from <= frame < b_until
+};
+inline MapClose& map_close() { static MapClose m; return m; }
+inline void set_map_shown(bool on) { map_close().shown = on; }
+
+inline std::uint16_t close_map_with_r(std::uint16_t keyinput) {
+    MapClose& m = map_close();
+    const bool r = (keyinput & kR) == 0;
+    const std::uint64_t f = frame_now();
+    if (r && !m.r_was_down && m.shown) {
+        m.swallowing = true;
+        m.b_from = f;
+        m.b_until = f + std::uint64_t(kPressFrames);
+    }
+    m.r_was_down = r;
+    if (m.swallowing) {
+        if (r) keyinput = std::uint16_t(keyinput | kR);
+        else m.swallowing = false;
+    }
+    if (m.b_until != 0) {
+        // Done, or a savestate load / rewind went back past the press.
+        if (f < m.b_from || f >= m.b_until) m.b_from = m.b_until = 0;
+        else keyinput = std::uint16_t(keyinput & ~kB);
+    }
+    return keyinput;
+}
+
 // Chained into a game's RunOptions. Call AFTER every other installer that
 // sets keyinput_filter, so this runs first and the rest see its keys.
 inline std::uint16_t (*&next_filter())(std::uint16_t) {
@@ -401,7 +441,8 @@ inline std::uint16_t (*&next_filter())(std::uint16_t) {
 }
 inline std::uint16_t filter(std::uint16_t keyinput) {
     keyinput = apply(keyinput);
-    return next_filter() ? next_filter()(keyinput) : keyinput;
+    if (next_filter()) keyinput = next_filter()(keyinput);
+    return close_map_with_r(keyinput);
 }
 inline void install(gbarecomp::RunOptions& options) {
     next_filter() = options.keyinput_filter;

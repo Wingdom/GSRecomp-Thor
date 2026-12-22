@@ -157,7 +157,8 @@ inline bool panel_up() {
 //
 // The bottom screen rests on party status and the map is summoned with R --
 // the same button the game itself uses, so the game keeps handling its own
-// input and nothing here synthesises or intercepts a press. What that leaves
+// input (the one exception: R while the map is up reaches the game as B, its
+// own close; panel_touch.h close_map_with_r). What that leaves
 // is the top screen, and the plan for it did not survive measurement:
 // suppressing the game's map overlay does NOT reveal the field underneath.
 // There is nothing underneath. The game leaves mode 2, turns BG2/BG3 off in

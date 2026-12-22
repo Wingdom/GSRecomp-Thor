@@ -197,6 +197,7 @@ inline void publish_from_bus(const GameMap& g) {
     // detection below: a frame that cannot read the bus releases the top
     // screen instead of wedging it on one held picture.
     map_panel::set_hold_top(false);
+    panel_touch::set_map_shown(false);   // R closes the map only while it is below
     // Every screen moved below needs the console's own 240x160 view: while
     // the bottom screen is up the host keeps View size on Original (Wide
     // left the menus on top, Thor 2026-12-22).
@@ -228,6 +229,7 @@ inline void publish_from_bus(const GameMap& g) {
     // (an unreadable map) and the top screen must not be held on the strength
     // of a frame the panel gave up on.
     map_panel::set_hold_top(on_map && map_panel::hold_enabled());
+    panel_touch::set_map_shown(on_map && map_panel::panel_up());
 
     // The party, and the item list a tap on one of its rows opens
     // (party_items.h). Before the map can return early, because every tap is
