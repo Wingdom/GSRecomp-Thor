@@ -423,7 +423,10 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // row of the resting panel and closed by Back or a tap off the list
 // (shared_game/party_items.h). It is the resting panel's, so it is only ever
 // up where the resting panel would be.
-enum class Content { Resting, Map, PreGame, Items };
+// Trackers is the Djinn and treasure page (shared_game/tracker_panel.h),
+// opened by a tap on the resting panel's Djinn gems or the menu's Trackers
+// tile; like Items it is only ever up where the resting panel would be.
+enum class Content { Resting, Map, PreGame, Items, Trackers };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
@@ -690,6 +693,144 @@ inline TabsLayout tabs_layout(const ItemsLayout& l, const char* name) {
 }
 
 // ---------------------------------------------------------------------------
+// The Trackers page (Content::Trackers): upstream's Djinn and treasure
+// trackers (djinn_tracker.h, treasure_tracker.h) as the panel draws them,
+// filled by shared_game/tracker_panel.h from the trackers' own per-frame
+// sample. Frozen-ABI rules as Resting: fixed arrays, -1 for not read.
+// Idea from GBA-DUO's tracker pages; no code or assets taken.
+inline constexpr int kTrackerTabs = 2;
+inline constexpr const char* kTrackerTabNames[kTrackerTabs] = {"DJINN", "TREASURE"};
+inline constexpr int kTrackerDjinn = 20;        // per element, at most (TLA 18)
+inline constexpr int kTrackerPicture = 32;      // a Djinni's field picture, at most
+inline constexpr int kTrackerPlaces = 72;       // TBS 44, TLA 61
+inline constexpr int kTrackerTreasures = 48;    // in one place (TBS 37)
+inline constexpr int kTrackerText = 96;
+struct TrackerPicture {
+    int width = 0, height = 0;
+    std::array<std::uint32_t, kTrackerPicture * kTrackerPicture> pixels{};  // 0xAARRGGBB, 0 clear
+};
+struct TrackerPlace {
+    std::array<char, 2 * kNameChars> name{};
+    std::int16_t done = 0, count = 0;
+};
+struct TrackerTreasure {
+    std::array<char, 2 * kNameChars> what{};
+    bool got = false;
+};
+struct Trackers {
+    std::int32_t tab = 0;                       // kTrackerTabNames
+    // DJINN: every Djinni by element; a found one shows its element's
+    // picture (shows: the element whose picture, Random Djinn moves them),
+    // the rest a question mark, or dimmed with upstream's "show all".
+    std::int32_t per_element = -1, columns = 1;
+    std::array<std::uint32_t, kElements> have{};
+    std::array<std::int8_t, kElements * kTrackerDjinn> shows{};
+    std::array<TrackerPicture, kElements> picture{};
+    bool pictures = false, show_all = false;
+    std::int32_t picked = -1;                   // the slot tapped: its name and place below
+    std::array<char, kTrackerText> picked_name{}, picked_where{};
+    // TREASURE: the places, a page of them at a time, and the chosen one's
+    // treasures (here, the party's place, until another is tapped).
+    std::int32_t places = -1, here = -1, chosen = -1, page = 0;
+    std::int32_t total = 0, total_done = 0;
+    bool chests_only = false;
+    std::array<TrackerPlace, kTrackerPlaces> place{};
+    std::int32_t treasures = 0;
+    std::array<TrackerTreasure, kTrackerTreasures> treasure{};
+};
+
+// One geometry for the composer and the hit-test: the tabs and Back as the
+// member page has them, then the tab's own grid or lists.
+struct TrackersLayout {
+    ItemsLayout l;
+    int label_scale = 1;
+    std::array<int, kTrackerTabs> tab_x{}, tab_w{};
+    int tab_y = 0, tab_h = 0;
+    // DJINN
+    int cell = 0, grid_x = 0, head_h = 0, head_scale = 1, rows = 1, section_h = 0;
+    int detail_y = 0, detail_scale = 1;
+    // TREASURE
+    int text_scale = 1, place_row_h = 0, place_w = 0, per_page = 1;
+    int arrows_y = 0, arrows_h = 0;
+    int list2_x = 0, list2_w = 0, treasure_row_h = 0;
+    int tab_at(int x, int y) const {
+        for (int i = 0; i < kTrackerTabs; ++i)
+            if (x >= tab_x[std::size_t(i)] && x < tab_x[std::size_t(i)] + tab_w[std::size_t(i)] && y >= tab_y &&
+                y < tab_y + tab_h)
+                return i;
+        return -1;
+    }
+    int section_y(int e) const { return l.list_y + e * section_h; }
+    // The Djinni slot under (x, y), -1 off the cells.
+    int djinni_at(int x, int y, int per_element, int columns) const {
+        if (per_element <= 0 || columns <= 0 || cell <= 0) return -1;
+        for (int e = 0; e < kElements; ++e) {
+            const int top = section_y(e) + head_h;
+            if (y < top || y >= top + rows * cell || x < grid_x || x >= grid_x + columns * cell) continue;
+            const int i = (y - top) / cell * columns + (x - grid_x) / cell;
+            return i < per_element ? e * per_element + i : -1;
+        }
+        return -1;
+    }
+    // The place row under (x, y) on `page`, -1 off them.
+    int place_at(int x, int y, int page, int places) const {
+        if (x < l.list_x || x >= l.list_x + place_w || y < l.list_y || place_row_h <= 0) return -1;
+        const int r = (y - l.list_y) / place_row_h;
+        if (r >= per_page) return -1;
+        const int i = page * per_page + r;
+        return i < places ? i : -1;
+    }
+    // The page arrows under the places: -1 back, +1 on, 0 neither.
+    int arrow_at(int x, int y) const {
+        if (y < arrows_y || y >= arrows_y + arrows_h || x < l.list_x || x >= l.list_x + place_w) return 0;
+        return x < l.list_x + place_w / 2 ? -1 : 1;
+    }
+};
+inline TrackersLayout trackers_layout(int pw, int ph, int per_element, int columns) {
+    TrackersLayout t;
+    t.l = items_layout(pw, ph);
+    const ItemsLayout& l = t.l;
+    const int u = l.unit;
+    t.label_scale = std::max(1, 3 * u / 4);
+    t.tab_y = l.back_y;
+    t.tab_h = l.back_h;
+    int x = 3 * u;
+    for (int i = 0; i < kTrackerTabs; ++i) {
+        int n = 0;
+        while (kTrackerTabNames[i][n]) ++n;
+        t.tab_x[std::size_t(i)] = x;
+        t.tab_w[std::size_t(i)] = n * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
+        x += t.tab_w[std::size_t(i)] + u;
+    }
+    const int bottom = ph - 3 * u;
+    // DJINN: four sections down the page, each a header line over its rows;
+    // the cells as large as both directions allow; two lines below for the
+    // tapped Djinni.
+    t.detail_scale = std::max(1, u / 2);
+    t.detail_y = bottom - 2 * 9 * t.detail_scale - u;
+    t.head_scale = std::max(1, u / 2);
+    t.head_h = 9 * t.head_scale + u;
+    columns = std::max(1, columns);
+    t.rows = per_element > 0 ? (per_element + columns - 1) / columns : 1;
+    const int avail = t.detail_y - u - l.list_y - kElements * t.head_h;
+    t.cell = std::max(8, std::min(l.list_w / columns, avail / (kElements * t.rows)));
+    t.section_h = t.head_h + t.rows * t.cell;
+    t.grid_x = l.list_x + (l.list_w - columns * t.cell) / 2;
+    // TREASURE: the places down the left half, a page at a time, arrows under
+    // them; the chosen place's treasures on the right.
+    t.text_scale = std::max(1, u / 2);
+    t.place_w = (l.list_w - 3 * u) / 2;
+    t.arrows_h = 12 * u;
+    t.arrows_y = bottom - t.arrows_h;
+    t.place_row_h = 11 * u;
+    t.per_page = std::max(1, (t.arrows_y - u - l.list_y) / t.place_row_h);
+    t.list2_x = l.list_x + t.place_w + 3 * u;
+    t.list2_w = l.list_x + l.list_w - t.list2_x;
+    t.treasure_row_h = 10 * t.text_scale;
+    return t;
+}
+
+// ---------------------------------------------------------------------------
 // The pre-game panel's contents: part of the console's own picture, drawn
 // again with only the layers and sprites the top screen is hiding.
 //
@@ -796,6 +937,8 @@ struct View {
     const PreGameView* pregame = nullptr;
     // For Content::Items.
     const Items* items = nullptr;
+    // For Content::Trackers.
+    const Trackers* trackers = nullptr;
 };
 
 // ---------------------------------------------------------------------------
@@ -1556,6 +1699,173 @@ inline void compose_items(const Paint& p, const Items* it) {
     }
 }
 
+// The Trackers page (Content::Trackers): tabs and Back as the member page
+// has them, then the Djinn by element or the treasure lists.
+inline void compose_trackers(const Paint& p, const Trackers* tr) {
+    constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
+    constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    // The resting panel's gem colours: Venus, Mercury, Mars, Jupiter.
+    static const std::uint8_t kGem[kElements][3] = {
+        {240, 168, 48}, {72, 144, 248}, {232, 64, 48}, {176, 104, 232}};
+    static const char* const kElementName[kElements] = {"VENUS", "MERCURY", "MARS", "JUPITER"};
+    const int per = tr != nullptr ? tr->per_element : -1;
+    const TrackersLayout t = trackers_layout(p.pw, p.ph, per, tr != nullptr ? tr->columns : 1);
+    const ItemsLayout& l = t.l;
+    const int u = l.unit;
+    p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
+    p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
+    const int tab = tr != nullptr ? tr->tab : 0;
+    for (int i = 0; i < kTrackerTabs; ++i) {
+        const bool on = tab == i;
+        const int tx = t.tab_x[std::size_t(i)], tw = t.tab_w[std::size_t(i)];
+        if (on) p.fill(tx, t.tab_y, tw, t.tab_h, 24, 27, 38);
+        p.frame(tx, t.tab_y, tw, t.tab_h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
+        p.text(tx + 2 * u, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, kTrackerTabNames[i], t.label_scale,
+               on ? kEdgeR : kDimR, on ? kEdgeG : kDimG, on ? kEdgeB : kDimB);
+    }
+    p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
+    p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+    p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
+           l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
+    if (tr == nullptr) return;
+    char line[160];
+
+    if (tab == 0) {
+        if (per <= 0) return;                            // not read: nothing invented
+        // The count beside the tabs.
+        int found = 0;
+        for (int e = 0; e < kElements; ++e)
+            for (int i = 0; i < per; ++i) found += int((tr->have[std::size_t(e)] >> i) & 1u);
+        std::snprintf(line, sizeof(line), "%d/%d", found, kElements * per);
+        const int after = t.tab_x[kTrackerTabs - 1] + t.tab_w[kTrackerTabs - 1] + 3 * u;
+        p.text(after, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line, t.label_scale, kTextR, kTextG, kTextB);
+        for (int e = 0; e < kElements; ++e) {
+            const std::uint8_t* c = kGem[e];
+            const int y0 = t.section_y(e);
+            int n = 0;
+            for (int i = 0; i < per; ++i) n += int((tr->have[std::size_t(e)] >> i) & 1u);
+            std::snprintf(line, sizeof(line), "%s %d/%d", kElementName[e], n, per);
+            p.text(t.grid_x, y0 + (t.head_h - 7 * t.head_scale) / 2, line, t.head_scale, c[0], c[1], c[2]);
+            for (int i = 0; i < per; ++i) {
+                const int slot = e * per + i;
+                const int cx = t.grid_x + (i % std::max(1, tr->columns)) * t.cell;
+                const int cy = y0 + t.head_h + (i / std::max(1, tr->columns)) * t.cell;
+                const bool bright = (tr->have[std::size_t(e)] >> i) & 1u;
+                const int inset = std::max(1, u / 2);
+                if (slot == tr->picked)
+                    p.frame(cx, cy, t.cell, t.cell, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+                const int shown = tr->shows[std::size_t(slot)];
+                const bool picture = tr->pictures && shown >= 0 && shown < kElements &&
+                                     tr->picture[std::size_t(shown)].width > 0 && (bright || tr->show_all);
+                if (!picture) {
+                    p.frame(cx + 2 * inset, cy + 2 * inset, t.cell - 4 * inset, t.cell - 4 * inset,
+                            std::max(1, u / 4), 44, 48, 62);
+                    const int qs = std::max(1, t.cell / 24);
+                    p.text(cx + (t.cell - 5 * qs) / 2, cy + (t.cell - 7 * qs) / 2, bright ? "*" : "?", qs,
+                           bright ? c[0] : kDimR, bright ? c[1] : kDimG, bright ? c[2] : kDimB);
+                    continue;
+                }
+                const TrackerPicture& pic = tr->picture[std::size_t(shown)];
+                const int scale = std::max(1, (t.cell - 2 * inset) / std::max(pic.width, pic.height));
+                const int px0 = cx + (t.cell - pic.width * scale) / 2, py0 = cy + (t.cell - pic.height * scale) / 2;
+                for (int py = 0; py < pic.height; ++py)
+                    for (int px = 0; px < pic.width;) {
+                        const std::uint32_t col = pic.pixels[std::size_t(py) * kTrackerPicture + px];
+                        int end = px + 1;
+                        while (end < pic.width && pic.pixels[std::size_t(py) * kTrackerPicture + end] == col) ++end;
+                        if (col) {
+                            unsigned r = (col >> 16) & 255u, g = (col >> 8) & 255u, b = col & 255u;
+                            if (!bright) { r = r * 3 / 10; g = g * 3 / 10; b = b * 3 / 10; }
+                            p.fill(px0 + px * scale, py0 + py * scale, (end - px) * scale, scale,
+                                   std::uint8_t(r), std::uint8_t(g), std::uint8_t(b));
+                        }
+                        px = end;
+                    }
+            }
+        }
+        // The tapped Djinni: its name, then where it is found, wrapped.
+        const int ds = t.detail_scale, chars = std::max(1, (l.list_w) / (8 * ds));
+        if (tr->picked >= 0) {
+            p.text(l.list_x, t.detail_y, tr->picked_name.data(), ds, kEdgeR, kEdgeG, kEdgeB);
+            const int nw = Paint::text_width(tr->picked_name.data(), ds) + 8 * ds;
+            const char* w = tr->picked_where.data();
+            int len = 0;
+            while (w[len]) ++len;
+            // First line after the name, the rest below, broken at spaces.
+            int first = std::max(0, (l.list_w - nw) / (8 * ds));
+            int cut = std::min(len, first);
+            if (cut < len) { int k = cut; while (k > 0 && w[k] != ' ') --k; if (k > 0) cut = k; else cut = 0; }
+            std::snprintf(line, sizeof(line), "%.*s", cut, w);
+            p.text(l.list_x + nw, t.detail_y, line, ds, kTextR, kTextG, kTextB);
+            while (cut < len && w[cut] == ' ') ++cut;
+            std::snprintf(line, sizeof(line), "%.*s", std::min(len - cut, chars), w + cut);
+            p.text(l.list_x, t.detail_y + 9 * ds, line, ds, kTextR, kTextG, kTextB);
+        } else {
+            p.text(l.list_x, t.detail_y, "TAP A DJINNI FOR ITS NAME AND WHERE IT IS FOUND", ds, kDimR, kDimG, kDimB);
+        }
+        return;
+    }
+
+    // TREASURE.
+    if (tr->places < 0) return;
+    const int ts = t.text_scale;
+    std::snprintf(line, sizeof(line), "%s %d/%d", tr->chests_only ? "CHESTS" : "", tr->total_done, tr->total);
+    const int after = t.tab_x[kTrackerTabs - 1] + t.tab_w[kTrackerTabs - 1] + 3 * u;
+    p.text(after, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line[0] == ' ' ? line + 1 : line, t.label_scale,
+           kTextR, kTextG, kTextB);
+    const int pages = std::max(1, (tr->places + t.per_page - 1) / t.per_page);
+    const int page = std::clamp(int(tr->page), 0, pages - 1);
+    for (int r = 0; r < t.per_page; ++r) {
+        const int i = page * t.per_page + r;
+        if (i >= tr->places) break;
+        const TrackerPlace& pl = tr->place[std::size_t(i)];
+        const int y = l.list_y + r * t.place_row_h;
+        const bool chosen = i == tr->chosen, here = i == tr->here;
+        const bool all = pl.count > 0 && pl.done >= pl.count;
+        p.fill(l.list_x, y, t.place_w, t.place_row_h - u, chosen ? 40 : 24, chosen ? 44 : 27, chosen ? 60 : 38);
+        if (chosen) p.frame(l.list_x, y, t.place_w, t.place_row_h - u, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+        std::snprintf(line, sizeof(line), "%d/%d", int(pl.done), int(pl.count));
+        const int cw = Paint::text_width(line, ts);
+        const int ty = y + (t.place_row_h - u - 7 * ts) / 2;
+        p.text(l.list_x + t.place_w - 2 * u - cw, ty, line, ts, all ? kDimR : kTextR, all ? kDimG : kTextG,
+               all ? kDimB : kTextB);
+        const int room = std::max(0, (t.place_w - 5 * u - cw) / (8 * ts));
+        char name[2 * kNameChars + 1];
+        std::snprintf(name, sizeof(name), "%.*s", room, pl.name.data());
+        p.text(l.list_x + 2 * u, ty, name, ts, here ? kEdgeR : all ? kDimR : kTextR,
+               here ? kEdgeG : all ? kDimG : kTextG, here ? kEdgeB : all ? kDimB : kTextB);
+    }
+    // Arrows: < page/pages >, each half a tap target.
+    p.fill(l.list_x, t.arrows_y, t.place_w, t.arrows_h, 24, 27, 38);
+    std::snprintf(line, sizeof(line), "%d/%d", page + 1, pages);
+    const int ay = t.arrows_y + (t.arrows_h - 7 * ts) / 2;
+    p.text(l.list_x + (t.place_w - Paint::text_width(line, ts)) / 2, ay, line, ts, kTextR, kTextG, kTextB);
+    p.text(l.list_x + 3 * u, ay, "<", ts, page > 0 ? kEdgeR : 64, page > 0 ? kEdgeG : 68, page > 0 ? kEdgeB : 84);
+    p.text(l.list_x + t.place_w - 3 * u - 5 * ts, ay, ">", ts, page + 1 < pages ? kEdgeR : 64,
+           page + 1 < pages ? kEdgeG : 68, page + 1 < pages ? kEdgeB : 84);
+    // The chosen place's treasures: taken ones dim with an x.
+    if (tr->chosen < 0 || tr->chosen >= tr->places) {
+        p.text(t.list2_x, l.list_y, "TAP A PLACE", ts, kDimR, kDimG, kDimB);
+        return;
+    }
+    const TrackerPlace& pl = tr->place[std::size_t(tr->chosen)];
+    std::snprintf(line, sizeof(line), "%s %d/%d", pl.name.data(), int(pl.done), int(pl.count));
+    p.text(t.list2_x, l.list_y + (t.place_row_h - u - 7 * ts) / 2, line, ts, kEdgeR, kEdgeG, kEdgeB);
+    const int top = l.list_y + t.place_row_h;
+    const int fit = std::max(1, (p.ph - 3 * u - top) / t.treasure_row_h);
+    const int cols = tr->treasures > fit ? 2 : 1;
+    const int col_w = (t.list2_w - (cols - 1) * 2 * u) / cols;
+    for (int i = 0; i < tr->treasures && i < cols * fit; ++i) {
+        const TrackerTreasure& tt = tr->treasure[std::size_t(i)];
+        const int x = t.list2_x + (i / fit) * (col_w + 2 * u), y = top + (i % fit) * t.treasure_row_h;
+        std::snprintf(line, sizeof(line), "%s %.*s", tt.got ? "X" : "-", std::max(0, col_w / (8 * ts) - 2),
+                      tt.what.data());
+        p.text(x, y, line, ts, tt.got ? kDimR : kTextR, tt.got ? kDimG : kTextG, tt.got ? kDimB : kTextB);
+    }
+}
+
 // The optional PNG of what the panel is showing. Both the map and the
 // resting panel go through here, so a dump session records the swap.
 inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
@@ -1584,7 +1894,8 @@ inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
             "party %d,%d (valid=%d)  on_map=%d\n",
             path, v.content == Content::Map ? "map"
                   : v.content == Content::PreGame ? "pregame"
-                  : v.content == Content::Items ? "items" : "resting",
+                  : v.content == Content::Items ? "items"
+                  : v.content == Content::Trackers ? "trackers" : "resting",
             v.width, v.height, v.scale, v.view_x, v.view_y,
             v.view_w, v.view_h, v.marker.x, v.marker.y,
             int(v.marker.valid), int(v.on_map));
@@ -1675,6 +1986,12 @@ inline void publish(const View& v) {
         return;
     }
     if (v.content != Content::PreGame) mirror_geometry_state().valid = false;
+    if (v.content == Content::Trackers) {
+        compose_trackers(Paint{panel.data(), panel_w, panel_h}, v.trackers);
+        publish_snapshot(panel, panel_w, panel_h);
+        dump_panel(panel, panel_w, panel_h, v, calls);
+        return;
+    }
     if (v.content == Content::Items) {
         compose_items(Paint{panel.data(), panel_w, panel_h}, v.items);
         publish_snapshot(panel, panel_w, panel_h);

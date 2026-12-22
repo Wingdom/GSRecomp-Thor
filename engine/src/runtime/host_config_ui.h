@@ -409,6 +409,9 @@ void config_ui_set_music_page(void (*draw)());
 // Optional game-owned page on the phone menu only (a Trackers tile): what a
 // computer shows in its own windows, a full screen to glance at.
 void config_ui_set_trackers_page(void (*draw)());
+// Thor fork: asked when the phone menu's Trackers tile is chosen; true when
+// the game opened them on its bottom screen instead (the game resumes).
+void config_ui_set_trackers_bottom(bool (*open)());
 // Thor fork: the game's summary of the moment (place, play time in frames or
 // -1, party names), written beside each savestate saved as <state>.info and
 // shown on the phone menu's Save state slots and the Savestates page.

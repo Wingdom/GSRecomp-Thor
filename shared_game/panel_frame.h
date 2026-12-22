@@ -237,6 +237,12 @@ inline void publish_from_bus(const GameMap& g) {
     const map_panel::Resting* resting =
         g.resting(map_number >= g.first_playable && !pregame::in_menu(), map_number);
     const map_panel::Items* items = party_items::update(!on_map && pregame == nullptr, resting);
+    const map_panel::Trackers* trackers = party_items::trackers_page();
+#ifdef GBARECOMP_HAVE_IMGUI
+    // The menu's Trackers tile opens this page while the party is below.
+    static const bool tile_bottom = (gbarecomp::config_ui_set_trackers_bottom(&party_items::open_trackers_from_menu), true);
+    (void)tile_bottom;
+#endif
 
     std::uint32_t generation = 0;
     const std::vector<std::uint8_t>& rows = g.map_rows(rom, bus->rom_size(), &generation);
@@ -292,11 +298,13 @@ inline void publish_from_bus(const GameMap& g) {
     // thing that swaps it, detected from guest memory, never from input.
     view.content = on_map ? map_panel::Content::Map
                  : pregame != nullptr ? map_panel::Content::PreGame
+                 : trackers != nullptr ? map_panel::Content::Trackers
                  : items != nullptr ? map_panel::Content::Items
                                     : map_panel::Content::Resting;
     view.pregame = pregame;
     view.resting = resting;
     view.items = items;
+    view.trackers = trackers;
     map_panel::publish(view);
 
     if (say) GSR_PANEL_LOG("published generation=%u rom_palette=%d party=%d,%d(%d)",

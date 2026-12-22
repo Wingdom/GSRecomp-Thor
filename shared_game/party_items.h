@@ -50,6 +50,7 @@
 #include "random_weapons.h"
 #include "run_sheet.h"
 #include "runtime_bus_bridge.h"
+#include "tracker_panel.h"
 
 namespace gsr::party_items {
 
@@ -377,15 +378,53 @@ struct State {
     map_panel::MemberTab tab = map_panel::MemberTab::Items;
     map_panel::Items items;
     std::string logged;
+    // The Trackers page (tracker_panel.h): open instead of the resting panel.
+    bool trackers = false;
+    tracker_panel::State tracker;
+    map_panel::Trackers tracker_view;
 };
 inline State& state() { static State s; return s; }
 
 inline void close(State& s, const char* why) {
+    if (s.trackers) {
+        std::fprintf(stderr, "[trackers] closed (%s)\n", why);
+        GSR_PANEL_LOG("trackers closed (%s)", why);
+        s.trackers = false;
+        s.tracker.logged.clear();
+    }
     if (s.hero < 0) return;
     std::fprintf(stderr, "[items] closed (%s)\n", why);
     GSR_PANEL_LOG("items closed (%s)", why);
     s.hero = -1;
     s.logged.clear();
+}
+
+// The menu's Trackers tile while the bottom screen shows the party
+// (host_config_ui.h config_ui_set_trackers_bottom): the page opens there at
+// the next frame and the game resumes. Any thread; the frame takes it.
+inline std::atomic<bool>& trackers_wanted() { static std::atomic<bool> v{false}; return v; }
+inline std::atomic<bool>& resting_shown() { static std::atomic<bool> v{false}; return v; }
+inline bool open_trackers_from_menu() {
+    if (!map_panel::panel_up() || !resting_shown().load() || !tracker_panel::available()) return false;
+    trackers_wanted().store(true);
+    return true;
+}
+inline void open_trackers(State& s, const char* why) {
+    s.hero = -1;
+    s.logged.clear();
+    s.trackers = true;
+    std::fprintf(stderr, "[trackers] opened (%s)\n", why);
+    GSR_PANEL_LOG("trackers opened (%s)", why);
+}
+// The page to show, or null: after update() each frame.
+inline const map_panel::Trackers* trackers_page() {
+    State& s = state();
+    return s.trackers ? &s.tracker_view : nullptr;
+}
+// The resting panel's Djinn gems (compose_resting's foot, left half).
+inline bool on_gems(int pw, int ph, int x, int y) {
+    const int u = std::max(1, pw / 256);
+    return x >= 0 && x < pw / 2 && y >= ph - 12 * u && y < ph;
 }
 
 // Once per presented frame, from each game's publish_from_bus(), after
@@ -399,11 +438,14 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     gba::GbaBus* bus = gbarecomp::active_bus();
     const bool shown = party_shown && bus != nullptr && resting != nullptr &&
                        resting->members > 0 && map_panel::panel_up();
+    resting_shown().store(shown);
     if (!shown) {
         close(s, "the party panel is not up");
+        trackers_wanted().store(false);
         panel_touch::drop_taps();
         return nullptr;
     }
+    if (trackers_wanted().exchange(false) && tracker_panel::available()) open_trackers(s, "menu");
     int at = -1;                  // the open hero's place in the party
     for (int i = 0; i < resting->members && i < map_panel::kPartySlots; ++i)
         if (s.hero >= 0 && resting->party[std::size_t(i)].hero == s.hero) at = i;
@@ -415,7 +457,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     // reorder, walked by pregame_panel.h. The row it went down on must be
     // under the finger then; the row it lands on is the one at its height.
     // While under way the row follows the finger.
-    if (s.hero < 0 && pw > 0 && ph > 0) {
+    if (s.hero < 0 && !s.trackers && pw > 0 && ph > 0) {
         const int members = std::min(resting->members, map_panel::kPartySlots);
         const int gap = 2 * std::max(1, pw / 256);
         const auto row_at = [&](int x, int y, bool any_x) {
@@ -461,6 +503,15 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     }
     panel_touch::Tap tap;
     while (pw > 0 && ph > 0 && panel_touch::take_tap(&tap)) {
+        if (s.trackers) {
+            if (!tracker_panel::tap(s.tracker, s.tracker_view, tap.x, tap.y, pw, ph)) close(s, "Back");
+            continue;
+        }
+        if (s.hero < 0 && on_gems(pw, ph, tap.x, tap.y) && tracker_panel::available() &&
+            resting->standby[0] >= 0) {
+            open_trackers(s, "Djinn gems");
+            continue;
+        }
         if (s.hero >= 0) {
             const map_panel::ItemsLayout l = map_panel::items_layout(pw, ph);
             if (l.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
@@ -529,6 +580,10 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (hero >= 0) { s.hero = hero; at = row; s.tab = map_panel::MemberTab::Items; }
     }
     panel_touch::drop_taps();
+    if (s.trackers) {
+        tracker_panel::read(s.tracker, &s.tracker_view);
+        return nullptr;
+    }
     if (s.hero < 0) return nullptr;
 
     s.items = map_panel::Items{};
