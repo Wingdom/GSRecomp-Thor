@@ -2774,8 +2774,10 @@ void draw_phone_menu(ConfigUiState* st) {
             return;
         }
         if (st->controller_prompt || g_phone_page < 0) return;
-        // Thor fork: on the bottom screen, where Java can show it.
-        if (bottom_pages::java_ready()) {
+        // Thor fork: on the bottom screen, where Java can show it. Not the
+        // trackers: they draw their own text (tracker_window.h), so they stay
+        // here; the fork's own Trackers page is below once a file is loaded.
+        if (bottom_pages::java_ready() && g_phone_page != kPageTrackers) {
             const char* title = "Settings";
             for (int i = 0; i < count; ++i)
                 if (tiles[i].id == g_phone_page) title = tiles[i].name;

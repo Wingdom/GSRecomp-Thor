@@ -77,6 +77,7 @@ struct Elem {
     std::string modal;
     std::vector<std::string> names;  // Tabs
     int selected = 0;
+    bool panel = false;  // Heading: a panel's title, which it then prints too
 };
 
 struct Pass {
@@ -414,7 +415,9 @@ std::string describe(const Pass& p, int page_id, const char* title, bool armed) 
         case Elem::Heading: {
             Row& r = start(Row::Heading, e.window, e.modal);
             r.label = e.text;
-            skip = e.text;
+            // A panel prints its title after naming it; a section's own
+            // first setting may share its name ("Colours").
+            skip = e.panel ? e.text : std::string();
             cur = nullptr;
             break;
         }
@@ -773,6 +776,7 @@ void heading(const char* text) {
     Elem e;
     e.type = Elem::Heading;
     e.text = text;
+    e.panel = true;
     e.window = window_class(*g_pass, ImGui::GetCurrentWindow(), &e.modal);
     g_pass->elems.push_back(e);
 }

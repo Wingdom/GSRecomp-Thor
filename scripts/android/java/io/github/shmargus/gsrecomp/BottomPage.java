@@ -590,7 +590,7 @@ final class BottomPage {
         }
 
         // The general row: label, then each control in its column.
-        if (hasLabel || cs.size() > 1) line.addView(text, labelParams());
+        if (hasLabel) line.addView(text, labelParams());
         else text.setVisibility(View.GONE);
         LinearLayout controls = new LinearLayout(context);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -610,7 +610,8 @@ final class BottomPage {
                     cell.setGravity(Gravity.CENTER_VERTICAL);
                     controls.addView(cell, smallColumn(cs, c.col)
                             ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                            : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                            : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    c.kind == 'c' ? 2f : 1f));
                     cellCol = c.col;
                 }
                 parent = cell;
@@ -642,6 +643,7 @@ final class BottomPage {
                     });
                     v = b;
                     lp = weightParams();
+                    if (cs.size() > 1) lp.weight = 2f;  // a list's value is longer than a button's word
                     kind = OPEN_LIST;
                     break;
                 }
@@ -674,7 +676,7 @@ final class BottomPage {
             if (c.kind != 'i') targets.add(new Target(v, rowIndex, kind, c));
         }
         line.addView(controls, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,
-                hasLabel || cs.size() > 1 ? 1.6f : 2.5f));
+                hasLabel ? 1.6f : 2.5f));
         return line;
     }
 
@@ -1147,7 +1149,7 @@ final class BottomPage {
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 if (down && e.getRepeatCount() == 0) {
                     if (modalCursor < 0) modalCursor = 0;
-                    else { press(modalTargets.get(modalCursor).control); swallow = e.getKeyCode(); }
+                    else { press(current(modalTargets.get(modalCursor))); swallow = e.getKeyCode(); }
                 }
                 break;
             case KeyEvent.KEYCODE_BUTTON_B:
@@ -1161,7 +1163,7 @@ final class BottomPage {
             default:
                 return false;
         }
-        for (int i = 0; i < modalTargets.size(); i++) modalTargets.get(i).view.setSelected(i == modalCursor);
+        for (int i = 0; i < modalTargets.size(); i++) mark(modalTargets.get(i).view, i == modalCursor);
         return true;
     }
 
@@ -1200,10 +1202,18 @@ final class BottomPage {
         showCursor();
     }
 
+    // A target's control as the latest description has it (targets keep the
+    // one they were built from; values refresh in place).
+    private Control current(Target t) {
+        if (t.control == null) return null;
+        Control now = findControl(t.control.key);
+        return now != null ? now : t.control;
+    }
+
     private void sideways(int direction) {
         if (cursor < 0) { first(); return; }
         Target t = targets.get(cursor);
-        Control c = t.control;
+        Control c = current(t);
         switch (t.kind) {
             case STEP_SLIDER:
                 step(c, direction);
@@ -1229,7 +1239,7 @@ final class BottomPage {
     }
 
     private void activate(Target t) {
-        Control c = t.control;
+        Control c = current(t);
         if (c == null) return;
         switch (t.kind) {
             case OPEN_LIST: openList(c); break;
@@ -1257,8 +1267,15 @@ final class BottomPage {
         }
     }
 
+    // Under the controller: a tile outlines itself (selected); a row gets an
+    // outline drawn over it, as selected would spread to its tiles.
+    private void mark(View v, boolean on) {
+        if (v instanceof Button) { v.setSelected(on); return; }
+        v.setForeground(on ? rounded(dp(16), 0, dp(3), accent) : null);
+    }
+
     private void showCursor() {
-        for (int i = 0; i < targets.size(); i++) targets.get(i).view.setSelected(i == cursor);
+        for (int i = 0; i < targets.size(); i++) mark(targets.get(i).view, i == cursor);
         if (cursor < 0 || cursor >= targets.size()) return;
         cursorKey = targetKey(targets.get(cursor));
         View v = targets.get(cursor).view;
@@ -1349,7 +1366,6 @@ final class BottomPage {
     // A row under the controller: outlined, as the grid's tiles are.
     private Drawable rowBackground() {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] { android.R.attr.state_selected }, rounded(dp(16), withAlpha(fill, 0.35f), dp(3), accent));
         states.addState(new int[0], rounded(dp(16), 0, 0, 0));
         return new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), states, rounded(dp(16), Color.WHITE, 0, 0));
     }
