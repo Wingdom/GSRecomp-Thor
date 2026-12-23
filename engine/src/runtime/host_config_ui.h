@@ -345,6 +345,9 @@ bool config_ui_visible();
 bool config_ui_text_input_active();
 void config_ui_toggle();
 void config_ui_set_visible(bool on);
+// Thor fork: a savestate save or load failed. With Android's grid, the menu
+// opens on the Save state / Load state slots, the failure as their heading.
+void config_ui_savestate_failed(bool load);
 
 // Feed a raw key / pad press to whichever bind box is armed. Returns true if
 // the press was consumed as a binding (or cancelled one), meaning the caller

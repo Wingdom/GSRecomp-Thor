@@ -237,7 +237,7 @@ final class GameOverlay {
         int columns = kind == DIALOG_SLOTS ? SLOT_COLUMNS : COLUMNS;
         FrameLayout host = list ? bottomHost(items.length, columns)
                          : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS, COLUMNS) : null;
-        lookTile = host != null && kind == DIALOG_LIST ? lastRowBlank(items) : -1;
+        lookTile = host != null && kind == DIALOG_LIST ? lookBlank(items) : -1;
         if (lookTile < 0) lookOpen = false;
         if (host != null && lookOpen) showLook(host, serial);
         else if (host != null && list) showBottom(host, serial, kind, title, message, withLookTile(items), selected);
@@ -318,6 +318,7 @@ final class GameOverlay {
     private int questionCursor = -1;  // controller: 0 the tick, 1 the first button, 2 the second
     private Button[] gridTiles;
     private String[] gridItems;
+    private String gridTitle;       // its heading: a failed save state retitles the slots
     private int gridSerial, gridSelected = -1, cursor = -1;
     private String[] lastWanted;    // the engine's last ask, to redraw at once
     private int lookTile = -1;      // the grid's cell that opens the bottom screen's page
@@ -342,11 +343,13 @@ final class GameOverlay {
 
     private void showBottom(FrameLayout host, int serial, int kind, String title, String resume,
                             String[] items, int selected) {
-        if (bottomKind != kind || host != gridHost || !java.util.Arrays.equals(items, gridItems)) {
+        if (bottomKind != kind || host != gridHost || !java.util.Arrays.equals(items, gridItems)
+                || !title.equals(gridTitle)) {
             hideBottom();
             bottomKind = kind;
             gridHost = host;
             gridItems = items;
+            gridTitle = title;
             gridColumns = kind == DIALOG_SLOTS ? SLOT_COLUMNS : COLUMNS;
             gridView = bottomGrid(host.getContext(), title, resume, items, gridColumns);
             host.addView(gridView, new FrameLayout.LayoutParams(
@@ -367,6 +370,7 @@ final class GameOverlay {
         gridView = null;
         gridTiles = null;
         gridItems = null;
+        gridTitle = null;
         gridSelected = -1;
         cursor = -1;
         bottomKind = 0;
@@ -599,10 +603,11 @@ final class GameOverlay {
     // ---- the bottom screen's page: brightness, black when idle ------------
     // (ThorPanel keeps the setting and draws it.)
 
-    // The engine's last row is Save state | Load state | blank | Quit Game.
-    private static int lastRowBlank(String[] items) {
-        int n = items.length;
-        return n >= COLUMNS && n % COLUMNS == 0 && items[n - 2].isEmpty() ? n - 2 : -1;
+    // The engine's last row is Save state | Load state | blank | Quit Game,
+    // and a blank always ends the row above it: that cell is ours.
+    private static int lookBlank(String[] items) {
+        int n = items.length, cell = n - COLUMNS - 1;
+        return n > COLUMNS && n % COLUMNS == 0 && items[cell].isEmpty() ? cell : -1;
     }
 
     private String[] withLookTile(String[] items) {

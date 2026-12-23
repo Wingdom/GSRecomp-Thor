@@ -2721,6 +2721,7 @@ void HostWindow::savestate_finished(int slot, bool load, bool ok) {
     cfg.savestate_note = load ? (ok ? Note::None : Note::LoadFailed)
                               : (ok ? Note::Saved : Note::SaveFailed);
     if (load && ok) config_ui_set_visible(false);  // straight back into the game
+    if (!ok) config_ui_savestate_failed(load);     // Thor fork: say so on Android
 }
 
 void HostWindow::set_fps_readout(bool on) {

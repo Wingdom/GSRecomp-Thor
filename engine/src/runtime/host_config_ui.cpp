@@ -1749,6 +1749,7 @@ SavestateQuestion g_savestate_question;
 enum SlotMode { kSlotsClosed, kSlotsSave, kSlotsLoad };
 int g_slot_mode = kSlotsClosed;
 int g_ask_slot = 0;
+bool g_slot_failed = false;  // opened by config_ui_savestate_failed, until Back or close
 
 // "date time" for a slot, or empty.
 std::string savestate_when(const ConfigUiState* st, int slot) {
@@ -2370,7 +2371,7 @@ void config_ui_set_visible(bool on) {
     if (on && !g_visible) g_config_window_recover = true;
     g_visible = on;
     if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_savestate_question = {};
-               g_slot_mode = kSlotsClosed; g_ask_slot = 0; }
+               g_slot_mode = kSlotsClosed; g_ask_slot = 0; g_slot_failed = false; }
 }
 
 void config_ui_toggle() { config_ui_set_visible(!g_visible); }
@@ -2591,20 +2592,39 @@ void draw_settings_page(ConfigUiState* st, int page_id) {
     }
 }
 
+// Thor fork: Android's grid has no Savestates page to show a failure on, so
+// a failed save or load opens the menu on that slot grid, headed by it.
+void config_ui_savestate_failed(bool load) {
+    if (!g_ready || !android_dialogs_active()) return;
+    config_ui_set_visible(true);
+    g_phone_page = -1;
+    g_slot_mode = load ? kSlotsLoad : kSlotsSave;
+    g_ask_slot = 0;
+    g_slot_failed = true;
+}
+
 void draw_phone_menu(ConfigUiState* st) {
     struct Tile { const char* name; int id; };  // id: ConfigPage
-    // Trackers, Save capture, up to 3 blanks to end its row, last row.
+    // Trackers, 1 to 4 blanks to end its row, last row (Save capture takes
+    // the Savestates tile's place).
     Tile tiles[std::size(kDesktopPages) + 9];
     int count = 0;
     // First, so a glance at the trackers is the menu button and one tap.
     if (g_trackers_page_draw) tiles[count++] = {"Trackers", kPageTrackers};
     for (const ConfigPageInfo& p : kDesktopPages) {
         if (p.id == kPageMusic && !g_music_page_draw) continue;
+        // Save state / Load state below do the Savestates page's job: its
+        // place is Save capture's, what F12 saves on a computer.
+        if (p.id == kPageSavestates) {
+            tiles[count++] = {"Save capture", kPageSaveCapture};
+            continue;
+        }
         tiles[count++] = {p.name, p.id};
     }
-    tiles[count++] = {"Save capture", kPageSaveCapture};  // what F12 saves on a computer
+    // At least one blank ends the rows above the last: the Thor's grid makes
+    // the last of them its Bottom screen tile (GameOverlay.java).
+    do tiles[count++] = {"", kPageBlank}; while (count % 4);
     // The last row: Save state | Load state | blank | Quit Game.
-    while (count % 4) tiles[count++] = {"", kPageBlank};
     tiles[count++] = {"Save state", kPageSaveState};
     tiles[count++] = {"Load state", kPageLoadState};
     tiles[count++] = {"", kPageBlank};
@@ -2685,10 +2705,19 @@ void draw_phone_menu(ConfigUiState* st) {
                                   : when + (info.empty() ? "" : "\n" + info));
                 names[slot - 1] = text[slot - 1].c_str();
             }
-            android_dialog_want(kAndroidDialogSlots, ui_text(load ? "Load state" : "Save state"),
+            // A failed save or load (config_ui_savestate_failed) heads its grid
+            // until Back: the Savestates page's note, which is off the grid.
+            using Note = ConfigUiState::SavestateNote;
+            const bool failed = g_slot_failed &&
+                st->savestate_note == (load ? Note::LoadFailed : Note::SaveFailed);
+            const std::string title = failed
+                ? savestate_slot_name(st->savestate_note_slot) + ": " +
+                      ui_text(load ? "Could not load this savestate." : "Not saved. Check free space.")
+                : std::string(ui_text(load ? "Load state" : "Save state"));
+            android_dialog_want(kAndroidDialogSlots, title.c_str(),
                                 ui_text("Back"), names, kSavestateSlots);
             choice = android_dialog_take(kAndroidDialogSlots);
-            if (choice == -1) g_slot_mode = kSlotsClosed;
+            if (choice == -1) { g_slot_mode = kSlotsClosed; g_slot_failed = false; }
             const bool full = choice >= 0 && choice < kSavestateSlots && st->savestate_times[choice];
             if (full) g_ask_slot = choice + 1;
             else if (choice >= 0 && choice < kSavestateSlots && !load) st->savestate_save = choice + 1;
@@ -2761,7 +2790,8 @@ void draw_phone_menu(ConfigUiState* st) {
             return;
         }
         // The header: Back on a page, the title, Resume on the right.
-        const char* title = "Settings";
+        // (Savestates has no tile: Save state / Load state open it here.)
+        const char* title = g_phone_page == kPageSavestates ? "Savestates" : "Settings";
         for (int i = 0; i < count; ++i)
             if (g_phone_page >= 0 && tiles[i].id == g_phone_page) title = tiles[i].name;
         if (g_phone_page >= 0) {
@@ -3203,6 +3233,7 @@ void config_ui_draw_menu_frame(float, float, float, float) {}
 bool config_ui_slider_int(const char*, int*, int, int, const char*) { return false; }
 void config_ui_toggle() {}
 void config_ui_set_visible(bool) {}
+void config_ui_savestate_failed(bool) {}
 bool config_ui_capture_key(ConfigUiState*, int, int, unsigned) { return false; }
 bool config_ui_capture_pad(ConfigUiState*, int) { return false; }
 void config_ui_draw(ConfigUiState*) {}
