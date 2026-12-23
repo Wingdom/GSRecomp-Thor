@@ -81,7 +81,8 @@ Quality of Life options (walking speed, encounter rate, battle speed and
 more), Randomizer and Challenge Mode, wider views, and music mods. The
 Romhack button loads Golden Sun Reloaded, Dawn of Djinn and Jenna Edition
 (The Broken Seal) and Golden Sun Reloaded and Maheo Hack (The Lost Age) from
-your patched ROM; these are tested on the desktop build, not yet on the Thor.
+your patched ROM. Reloaded for The Broken Seal is played on the Thor; the
+others are tested on the desktop build.
 A romhack's saves are named after the hack, not its version (`The Broken Seal
 (Reloaded).sav`), so your progress carries when the hack updates; saves under
 older names are copied over once and left in place. A save state
