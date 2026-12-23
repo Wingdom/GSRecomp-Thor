@@ -224,6 +224,8 @@ int main(int argc, char** argv) {
         options.rom_patch = [](std::vector<std::uint8_t>* rom) {
             static const gsr::cartridge_label::Game label{&tla_rom::asset_offset, 34u};
             gsr::cartridge_label::write(*rom, label, program.c_str());
+            // Thor fork: the version each savestate records (romhacks only).
+            gbarecomp::config_ui_set_savestate_version(tla_rom::thor::romhack_name());
             prepare_rom_assets(rom);
         };
     }

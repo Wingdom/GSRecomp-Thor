@@ -9090,6 +9090,8 @@ int main(int argc, char** argv) {
         // 26; shared_game/cartridge_label.h).
         static const gsr::cartridge_label::Game label{&tbs_flat_map::asset_offset, 26u};
         gsr::cartridge_label::write(*rom, label, program.c_str());
+        // Thor fork: the version each savestate records (romhacks only).
+        gbarecomp::config_ui_set_savestate_version(gs::thor::romhack_name());
         if (std::uint32_t offsets = 0, base = 0; gs::plain_text(&offsets, &base))
             gsr::mods::set_plain_text({offsets, base});
         if (gs::chinese()) {

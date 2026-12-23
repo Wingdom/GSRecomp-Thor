@@ -9,6 +9,7 @@
 #include "runtime.h"
 
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -87,10 +88,19 @@ void config_ui_set_trackers_bottom(bool (*open)()) { g_trackers_bottom = open; }
 // Thor fork: what a savestate holds besides its time (place, play time,
 // party), from the game's own reading (config_ui_set_savestate_summary),
 // kept beside the state as <state>.info. The state file is upstream's.
+// A romhack's state also records its version there, a last line "Made with
+// <revision name>" (config_ui_set_savestate_version). The ROM SHA-1 in the
+// state's header is what decides: a romhack slot holding another ROM's state
+// shows that line and asks before loading it (launcher thor_save_names.h
+// keeps a family's slots across versions).
 namespace {
+constexpr char kMadeWith[] = "Made with ";
 std::mutex g_slot_info_mutex;
 std::string g_savestate_summary;
+std::string g_savestate_version;  // empty: not a romhack
 std::array<std::string, kSavestateSlots> g_slot_info;
+std::array<std::string, kSavestateSlots> g_slot_other;  // another version's state: its name
+int g_slot_other_ok = 0;  // the slot the player said Load anyway to
 }  // namespace
 void config_ui_set_savestate_summary(const char* place, int play_frames, const char* party) {
     std::string line = place ? place : "";
@@ -103,11 +113,17 @@ void config_ui_set_savestate_summary(const char* place, int play_frames, const c
     std::lock_guard<std::mutex> lock(g_slot_info_mutex);
     g_savestate_summary = line;
 }
+void config_ui_set_savestate_version(const char* revision_name) {
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    g_savestate_version = revision_name ? revision_name : "";
+}
 void config_ui_savestate_saved(const std::string& state_path) {
     std::string summary;
     {
         std::lock_guard<std::mutex> lock(g_slot_info_mutex);
         summary = g_savestate_summary;
+        if (!g_savestate_version.empty())
+            summary += (summary.empty() ? "" : "\n") + std::string(kMadeWith) + g_savestate_version;
     }
     const std::string info = state_path + ".info";
     if (summary.empty()) { std::remove(info.c_str()); return; }
@@ -116,23 +132,64 @@ void config_ui_savestate_saved(const std::string& state_path) {
         std::fclose(f);
     }
 }
-void config_ui_savestate_info_read(int slot, const std::string& state_path, bool exists) {
+void config_ui_savestate_info_read(int slot, const std::string& state_path, bool exists,
+                                   const std::string& rom_sha1) {
     if (slot < 1 || slot > kSavestateSlots) return;
-    std::string text;
+    std::string text, made_with, header_sha1;
     if (exists) {
         if (std::FILE* f = std::fopen((state_path + ".info").c_str(), "rb")) {
             char buffer[256];
             text.assign(buffer, std::fread(buffer, 1, sizeof buffer, f));
             std::fclose(f);
         }
+        if (std::FILE* f = std::fopen(state_path.c_str(), "rb")) {
+            char head[48];
+            if (std::fread(head, 1, sizeof head, f) == sizeof head && std::memcmp(head, "GBAS", 4) == 0)
+                header_sha1.assign(head + 8, 40);
+            std::fclose(f);
+        }
     }
+    // The version line is for this check, not for the tile.
+    if (const auto at = text.rfind(kMadeWith); at != std::string::npos && (at == 0 || text[at - 1] == '\n')) {
+        made_with = text.substr(at + sizeof kMadeWith - 1);
+        text.erase(at > 0 ? at - 1 : 0);
+    }
+    for (char& c : header_sha1) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    const bool other = !g_savestate_version.empty() && !header_sha1.empty() && header_sha1 != rom_sha1;
+    g_slot_other[slot - 1] = other ? (made_with.empty() ? std::string(ui_text("another version")) : made_with)
+                                   : std::string();
     g_slot_info[slot - 1] = text;
 }
 std::string savestate_slot_info(int slot) {
     std::lock_guard<std::mutex> lock(g_slot_info_mutex);
-    return slot >= 1 && slot <= kSavestateSlots ? g_slot_info[slot - 1] : std::string();
+    if (slot < 1 || slot > kSavestateSlots) return {};
+    const std::string& other = g_slot_other[slot - 1];
+    return g_slot_info[slot - 1] +
+        (other.empty() ? "" : (g_slot_info[slot - 1].empty() ? "" : "\n") + std::string(ui_text("Made with")) + " " + other);
 }
+// Another version's state in `slot`: its name; empty for this ROM's.
+std::string savestate_slot_other_version(int slot) {
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    return slot >= 1 && slot <= kSavestateSlots ? g_slot_other[slot - 1] : std::string();
+}
+bool config_ui_savestate_take_other_version(int slot) {
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    const bool ok = slot > 0 && g_slot_other_ok == slot && !g_slot_other[slot - 1].empty();
+    g_slot_other_ok = 0;
+    return ok;
+}
+namespace {
+// "Made with X. It may not work in this version." before loading it.
+std::string savestate_other_question(int slot) {
+    return std::string(ui_text("Made with")) + " " + savestate_slot_other_version(slot) + ". " +
+        ui_text("It may not work in this version. The game goes back to that moment, and so does your in-game save.");
+}
+void savestate_allow_other_version(int slot) {
+    std::lock_guard<std::mutex> lock(g_slot_info_mutex);
+    g_slot_other_ok = slot;
+}
+}  // namespace
 void config_ui_set_cheats_page(void (*draw)()) { g_cheats_page_draw = draw; }
 void config_ui_set_game_switches(const GameOptionSwitch* switches, int count) {
     g_game_switches = switches;
@@ -1853,7 +1910,8 @@ void draw_savestate_question(ConfigUiState* st) {
         2 * (style.WindowPadding.x + style.DisplaySafeAreaPadding.x);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
                            std::min(room, ImGui::GetFontSize() * 28));
-    ImGui::TextUnformatted(ui_text(load
+    const bool other = load && !savestate_slot_other_version(slot).empty();  // Thor fork
+    ImGui::TextUnformatted(other ? savestate_other_question(slot).c_str() : ui_text(load
         ? "Load this savestate? The game goes back to that moment, and so does your in-game save."
         : "Replace this savestate? The old one is lost."));
     ImGui::PopTextWrapPos();
@@ -1864,7 +1922,8 @@ void draw_savestate_question(ConfigUiState* st) {
           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)));
     ImGui::SetItemDefaultFocus();
     ImGui::SameLine();
-    const bool confirm = native_button(load ? "Load" : "Replace");
+    const bool confirm = native_button(other ? "Load anyway" : load ? "Load" : "Replace");
+    if (confirm && !cancel && other) savestate_allow_other_version(slot);
     if (confirm && !cancel) (load ? st->savestate_load : st->savestate_save) = slot;
     if (confirm || cancel) {
         g_savestate_question = {};
@@ -2712,13 +2771,17 @@ void draw_phone_menu(ConfigUiState* st) {
         } else if (g_slot_mode != kSlotsClosed && g_ask_slot) {
             // Replace a full slot, or load one? (the Savestates page asks the same).
             const bool load = g_slot_mode == kSlotsLoad;
-            const char* items[] = {ui_text("Cancel"), ui_text(load ? "Load" : "Replace")};
+            const bool other = load && !savestate_slot_other_version(g_ask_slot).empty();
+            const std::string other_question = other ? savestate_other_question(g_ask_slot) : std::string();
+            const char* items[] = {ui_text("Cancel"), ui_text(other ? "Load anyway" : load ? "Load" : "Replace")};
             android_dialog_want(kAndroidDialogConfirm, savestate_slot_name(g_ask_slot).c_str(),
-                ui_text(load ? "Load this savestate? The game goes back to that moment, and so does your in-game save."
-                             : "Replace this savestate? The old one is lost."), items, 2);
+                other ? other_question.c_str()
+                : ui_text(load ? "Load this savestate? The game goes back to that moment, and so does your in-game save."
+                               : "Replace this savestate? The old one is lost."), items, 2);
             choice = android_dialog_take(kAndroidDialogConfirm);
             if (choice == 0) g_ask_slot = 0;  // back to the slots
             if (choice >= 1) {
+                if (other) savestate_allow_other_version(g_ask_slot);
                 (load ? st->savestate_load : st->savestate_save) = g_ask_slot;
                 g_ask_slot = 0;
             }
