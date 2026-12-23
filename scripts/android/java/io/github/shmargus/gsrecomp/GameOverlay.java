@@ -43,11 +43,16 @@ final class GameOverlay {
     // grid's empty cell in its last row, only where the grid is on the panel.
     private static final int DIALOG_LOOK = 100;
     private static final String LOOK_TITLE = "Bottom screen";
+    // A settings page on the bottom screen (BottomPage, bottom_pages.cpp).
+    private static final int DIALOG_PAGE = 101;
 
     private static native int nativeButtons(float[] out);
     private static native void nativeButtonTap(int which);
     private static native String[] nativeDialog();
     private static native void nativeDialogChoice(int serial, int choice);
+    private static native String nativePage();
+    private static native void nativePageAction(String action);
+    private static native void nativePagesReady(boolean ready);
 
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -76,6 +81,9 @@ final class GameOverlay {
     void start() {
         if (running) return;
         running = true;
+        // files/top-pages: the settings pages stay on top (upstream's), to
+        // compare the two; checked as the game comes to the front.
+        pagesOnTop = new java.io.File(activity.getFilesDir(), "top-pages").exists();
         handler.post(poll);
     }
 
@@ -103,10 +111,14 @@ final class GameOverlay {
             try {
                 flags = nativeButtons(state);
                 wanted = nativeDialog();
+                // The pages come below where the grid does.
+                nativePagesReady(!pagesOnTop && bottomHost(gridCount, COLUMNS) != null);
+                pageWanted = nativePage();
             } catch (Throwable notYet) {
                 // The engine has not registered these yet (or never will).
                 flags = 0;
                 wanted = null;
+                pageWanted = null;
             }
             layoutButtons(flags);
             showDialog(wanted);
@@ -127,28 +139,33 @@ final class GameOverlay {
         speed.setOn((flags & VIEW_SPEED_ON) != 0);
     }
 
-    // In the middle of its bar, as large as the engine's button (14% of the
-    // short side, times its size setting) but inside the bar, so it never
-    // covers the picture; 48 dp at least.
+    // In the middle of its bar, two thirds of the engine's button (14% of the
+    // short side, times its size setting) and inside the bar, so it never
+    // covers the picture; its touch target 48 dp at least. The engine draws
+    // the same while placing (touch_controls.cpp view_circle).
+    private static final float VIEW_SCALE = 2f / 3f;
+
     private static void place(IconButton b, boolean shown, boolean rightSide, float bar,
                               float yShare, float size, int w, int h, float density) {
         b.setVisibility(shown ? View.VISIBLE : View.GONE);
         if (!shown) return;
         float margin = 8 * density;
-        float d = Math.min(0.14f * Math.min(w, h) * size, bar - 2 * margin);
-        d = Math.max(d, 48 * density);
-        int px = Math.round(d);
+        float full = Math.max(Math.min(0.14f * Math.min(w, h) * size, bar - 2 * margin), 48 * density);
+        float d = full * VIEW_SCALE;              // drawn
+        float t = Math.max(d, 48 * density);      // touched
+        int px = Math.round(t);
         float cx = rightSide ? w - bar / 2 : bar / 2;
-        if (bar < d) cx = rightSide ? w - d / 2 : d / 2;  // no bar: at the edge
-        float cy = Math.max(d / 2, Math.min(h - d / 2, yShare * h));
+        if (bar < t) cx = rightSide ? w - t / 2 : t / 2;  // no bar: at the edge
+        float cy = Math.max(t / 2, Math.min(h - t / 2, yShare * h));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.getLayoutParams();
         if (lp.width != px || lp.height != px) {
             lp.width = px;
             lp.height = px;
             b.setLayoutParams(lp);
         }
-        b.setX(cx - d / 2);
-        b.setY(cy - d / 2);
+        b.setDrawn(Math.round(d));
+        b.setX(cx - t / 2);
+        b.setY(cy - t / 2);
     }
 
     // A Material filled tonal icon button: a round, quiet container with a
@@ -159,7 +176,9 @@ final class GameOverlay {
         private final Path path = new Path();
         private final GradientDrawable container = new GradientDrawable();
         private final int iconColor, iconOnColor, containerColor, containerOnColor;
+        private RippleDrawable ripple;
         private boolean on;
+        private int drawn;  // the circle's diameter; the view may be larger to touch
 
         IconButton(Context context, int icon) {
             super(context);
@@ -173,7 +192,10 @@ final class GameOverlay {
             GradientDrawable mask = new GradientDrawable();
             mask.setShape(GradientDrawable.OVAL);
             mask.setColor(Color.WHITE);
-            setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), container, mask));
+            // Drawn by hand: the circle may be smaller than the view.
+            ripple = new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), container, mask);
+            ripple.setCallback(this);
+            setWillNotDraw(false);
             // Never take focus: the controller's keys belong to the game.
             setFocusable(false);
             setClickable(true);
@@ -185,6 +207,31 @@ final class GameOverlay {
             return (Math.round(a * 255) << 24) | (c & 0xFFFFFF);
         }
 
+        void setDrawn(int diameter) {
+            if (drawn == diameter) return;
+            drawn = diameter;
+            invalidate();
+        }
+
+        @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable who) {
+            return who == ripple || super.verifyDrawable(who);
+        }
+
+        @Override protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            if (ripple.setState(getDrawableState())) invalidate();
+        }
+
+        @Override public void drawableHotspotChanged(float x, float y) {
+            super.drawableHotspotChanged(x, y);
+            ripple.setHotspot(x, y);
+        }
+
+        @Override public void jumpDrawablesToCurrentState() {
+            super.jumpDrawablesToCurrentState();
+            ripple.jumpToCurrentState();
+        }
+
         void setOn(boolean value) {
             if (on == value) return;
             on = value;
@@ -194,7 +241,13 @@ final class GameOverlay {
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float s = Math.min(getWidth(), getHeight()) * 0.5f / 24f;  // icon: half the button
+            // The circle, centred, `drawn` across.
+            int d = drawn > 0 ? Math.min(drawn, Math.min(getWidth(), getHeight()))
+                              : Math.min(getWidth(), getHeight());
+            int left = (getWidth() - d) / 2, top = (getHeight() - d) / 2;
+            ripple.setBounds(left, top, left + d, top + d);
+            ripple.draw(canvas);
+            float s = d * 0.5f / 24f;  // icon: half the circle
             float ox = (getWidth() - 24 * s) / 2, oy = (getHeight() - 24 * s) / 2;
             paint.setColor(on ? iconOnColor : iconColor);
             path.reset();
@@ -239,7 +292,14 @@ final class GameOverlay {
                          : kind == DIALOG_CONFIRM && items.length >= 2 ? bottomHost(COLUMNS, COLUMNS) : null;
         lookTile = host != null && kind == DIALOG_LIST ? lookBlank(items) : -1;
         if (lookTile < 0) lookOpen = false;
-        if (host != null && lookOpen) showLook(host, serial);
+        if (kind == DIALOG_LIST) gridCount = items.length;
+        // A page open: the page instead of the grid, once the engine has
+        // described it (a frame or two after the tap; the grid until then).
+        boolean pageShown = host != null && kind == DIALOG_LIST && selected >= 0 && !lookOpen
+                && (pageWanted != null || bottomKind == DIALOG_PAGE);
+        if (pageShown && pageWanted != null) showPage(host, serial, pageWanted);
+        else if (pageShown) { }  // between descriptions: as it is
+        else if (host != null && lookOpen) showLook(host, serial);
         else if (host != null && list) showBottom(host, serial, kind, title, message, withLookTile(items), selected);
         else if (host != null) showQuestion(host, serial, title, message, items);
         else hideBottom();
@@ -366,6 +426,7 @@ final class GameOverlay {
 
     private void hideBottom() {
         if (gridHost != null && gridView != null) gridHost.removeView(gridView);
+        page = null;
         gridHost = null;
         gridView = null;
         gridTiles = null;
@@ -498,6 +559,7 @@ final class GameOverlay {
     // panel's window takes no keys): the D-pad moves an outline, A picks,
     // B resumes. Called from GameActivity before the game sees the key.
     boolean onKey(android.view.KeyEvent e) {
+        if (bottomKind == DIALOG_PAGE && page != null) return page.onKey(e);
         if (bottomKind == DIALOG_CONFIRM && questionButtons != null) return onQuestionKey(e);
         if (gridTiles == null || gridSelected >= 0) return false;
         int key = e.getKeyCode();
@@ -598,6 +660,35 @@ final class GameOverlay {
             return;
         }
         choose(gridSerial, which);
+    }
+
+    // ---- a settings page on the bottom screen --------------------------------
+    // The engine records the page it would draw on top (bottom_pages.cpp) and
+    // describes it; BottomPage draws it and sends taps back to its widgets.
+
+    private String pageWanted;      // the engine's description, or null
+    private boolean pagesOnTop;     // files/top-pages
+    private int gridCount = 4 * COLUMNS;  // the grid's tiles, for bottomHost
+    private BottomPage page;
+
+    private void showPage(FrameLayout host, int serial, String description) {
+        if (bottomKind != DIALOG_PAGE || host != gridHost || page == null) {
+            hideBottom();
+            bottomKind = DIALOG_PAGE;
+            gridHost = host;
+            page = new BottomPage(host.getContext(), new BottomPage.Host() {
+                @Override public void act(String action) {
+                    try { nativePageAction(action); } catch (Throwable notYet) { }
+                }
+                @Override public void resume() { choose(gridSerial, -1); }
+            });
+            gridView = page.view();
+            host.addView(gridView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        gridSerial = serial;
+        gridSelected = -1;
+        page.update(description);
     }
 
     // ---- the bottom screen's page: brightness, black when idle ------------
