@@ -1,5 +1,6 @@
 
 #include "host_config_ui.h"
+#include "bottom_pages.h"  // Thor fork
 #include "game_options.h"
 #include "host_window.h"
 #include "view_config.h"
@@ -521,6 +522,8 @@ bool native_button(const char* label, ImVec2 size = ImVec2(0, 0)) {
 // category changes all reveal the selected tab without reducing the font.
 void tab_strip(const char* id, const char* const* names, int count,
                int& selected, bool reveal = false) {
+    // Thor fork: the bottom screen's pages show their own tabs.
+    if (bottom_pages::recording()) { bottom_pages::tabs(names, count, &selected); return; }
     const ImGuiStyle& style = ImGui::GetStyle();
     float width = 0;
     for (int i = 0; i < count; ++i)
@@ -558,6 +561,7 @@ bool native_selectable(const char* label, bool selected) {
         ImGui::PushStyleColor(role, ImVec4(0,0,0,0));
     const bool pressed = ImGui::Selectable((std::string("##")+label).c_str(), selected,
                                            0, ImVec2(0, ImGui::GetFrameHeight()));
+    bottom_pages::option(selected);  // Thor fork: the bottom screen's pages
     ImGui::PopStyleColor(3);
     const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     const bool highlight = selected || ImGui::IsItemHovered() || ImGui::IsItemFocused();
@@ -584,6 +588,7 @@ bool native_combo(const char* id, const char* value) {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0,0,0,0));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0,0,0,0));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+    bottom_pages::combo_ahead(id);  // Thor fork: the bottom screen's pages
     const bool open = ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_NoArrowButton);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(2);
@@ -706,6 +711,7 @@ struct SettingsPanel {
         ImGui::Dummy(ImVec2(0, padding));
         ImGui::Indent(padding);
         window->WorkRect.Max.x -= padding;
+        bottom_pages::heading(ui_text(title));  // Thor fork
         ImGui::TextColored(kGold, "%s", ui_text(title));
         ImGui::Spacing();
     }
@@ -873,6 +879,8 @@ void request_bind(ConfigUiState* st, Capture kind, int index, int slot, int valu
 
 // Keep explanations in the fixed help panel, for mouse and nav focus alike.
 void caption(const char* text) {
+    // Thor fork: the bottom screen's pages print the help under the setting.
+    if (bottom_pages::recording()) { bottom_pages::caption(ui_text(text)); return; }
     if (g_setting_label_hovered ||
         ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ||
         ImGui::IsItemFocused() || ImGui::IsItemActive()) {
@@ -1033,6 +1041,12 @@ struct SliderEdit {
 template <typename T>
 SliderEdit finish_slider(bool dragged, T* value, T lo, T hi, T step) {
     SliderEdit edit{dragged, ImGui::IsItemDeactivatedAfterEdit()};
+    // Thor fork: a value set on the bottom screen's page, committed as on release.
+    if (double v = static_cast<double>(*value);
+        bottom_pages::slider(ImGui::GetItemID(), &v, lo, hi, step, std::is_integral_v<T>)) {
+        *value = static_cast<T>(v);
+        edit.changed = edit.committed = true;
+    }
     if (const int dir = dpad_slider_step()) {
         const T v = std::clamp(static_cast<T>(*value + step * dir), lo, hi);
         if (v != *value) {
@@ -2603,6 +2617,25 @@ void config_ui_savestate_failed(bool load) {
     g_slot_failed = true;
 }
 
+// Thor fork: the open page on the bottom screen (bottom_pages.h). Java draws
+// it from this same page code; the top screen keeps the game.
+bool g_page_on_bottom = false;  // this frame
+void record_bottom_page(ConfigUiState* st, const char* title) {
+    struct Open { ConfigUiState* st; int page; };
+    Open open{st, g_phone_page};
+    bottom_pages::record(g_phone_page, ui_text(title), g_capture != Capture::None,
+        [](void* user) {
+            const Open* o = static_cast<const Open*>(user);
+            draw_settings_page(o->st, o->page);
+            draw_bind_conflict(o->st);  // its question on the bottom screen too
+        }, &open);
+    g_page_on_bottom = true;
+    if (bottom_pages::take_back()) {
+        g_phone_page = -1;
+        g_capture = Capture::None;
+    }
+}
+
 void draw_phone_menu(ConfigUiState* st) {
     struct Tile { const char* name; int id; };  // id: ConfigPage
     // Trackers, 1 to 4 blanks to end its row, last row (Save capture takes
@@ -2741,6 +2774,14 @@ void draw_phone_menu(ConfigUiState* st) {
             return;
         }
         if (st->controller_prompt || g_phone_page < 0) return;
+        // Thor fork: on the bottom screen, where Java can show it.
+        if (bottom_pages::java_ready()) {
+            const char* title = "Settings";
+            for (int i = 0; i < count; ++i)
+                if (tiles[i].id == g_phone_page) title = tiles[i].name;
+            record_bottom_page(st, title);
+            return;
+        }
         // A page is open: draw it as before.
     }
 
@@ -2848,6 +2889,7 @@ void draw_phone_menu(ConfigUiState* st) {
 
 void config_ui_draw(ConfigUiState* st) {
     if (!g_ready || !st) return;
+    g_page_on_bottom = false;  // Thor fork: set by draw_phone_menu
     // Escape backs out of a popup before closing the whole settings window.
     const bool popup_was_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
     // Remember focus before NewFrame/InputText handles Escape and releases it.
@@ -2904,6 +2946,14 @@ void config_ui_draw(ConfigUiState* st) {
     }
 #endif
 
+    // Thor fork, desktop tests: a page recorded as the bottom screen would.
+    if (const int page = bottom_pages::test_page(); page >= 0) {
+        const int open = g_phone_page;
+        g_phone_page = page;
+        record_bottom_page(st, "Test");
+        bottom_pages::test_frame();
+        g_phone_page = open;
+    }
     if (g_visible && touch_ui::kEnabled) {
         draw_phone_menu(st);
     } else if (g_visible) {
@@ -3191,7 +3241,11 @@ void config_ui_draw(ConfigUiState* st) {
     if (g_config_ui_extra_draw) g_config_ui_extra_draw();
     draw_quit_confirmation(st);
     android_dialog_end_frame();
-    draw_bind_conflict(st);
+    // Thor fork: a page on the bottom screen asks there (record_bottom_page).
+    if (!g_page_on_bottom) {
+        bottom_pages::closed();
+        draw_bind_conflict(st);
+    }
     draw_savestate_question(st);
     // Phones: the on-screen buttons and the menu button, over everything.
     if (touch_controls_enabled()) {

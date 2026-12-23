@@ -238,7 +238,11 @@ if(GBARECOMP_SDL2_OK)
         # imgui_impl_opengl3: real multi-viewport support (panels torn off
         # into their own OS windows). imgui_impl_sdlrenderer2 has none
         # upstream. Uses its own function loader, so no GLEW/GLAD is needed.
-        ${GBARECOMP_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp)
+        ${GBARECOMP_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+        # Thor fork: ImGui's item hooks, for the bottom screen's settings
+        # pages (bottom_pages.cpp). Off in every context but that one.
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/imgui_item_hooks.cpp)
+    target_compile_definitions(gbarecomp_imgui PRIVATE IMGUI_ENABLE_TEST_ENGINE)
     target_include_directories(gbarecomp_imgui PUBLIC
         ${GBARECOMP_IMGUI_DIR}
         ${GBARECOMP_IMGUI_DIR}/backends
@@ -290,6 +294,7 @@ add_library(gbarecomp_runtime STATIC
     src/runtime/screen_filter.cpp
     src/runtime/host_overlay.cpp
     src/runtime/host_config_ui.cpp
+    src/runtime/bottom_pages.cpp
     src/runtime/touch_controls.cpp
     src/runtime/gpu_present.cpp
     src/runtime/gpu_timing.cpp

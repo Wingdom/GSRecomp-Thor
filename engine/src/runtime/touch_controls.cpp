@@ -11,10 +11,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "bottom_pages.h"
 #include "host_config_ui.h"
 #include "imgui.h"
 
@@ -183,7 +185,42 @@ bool float_tucked(const FloatButton& fb) {
     return !fb.held && SDL_GetTicks64() - fb.last_used > kTuckAfterMs;
 }
 
+// Its height as a share of the window's: where it was placed, else its default.
+float float_y_share(const FloatButton& fb) {
+    const Placed& p = g_placed[float_item(fb)];
+    return p.x >= 0 ? p.y : fb.y_share;
+}
+
+bool views_active();
+extern Rect g_screen_rect;
+
+// Android's dp in pixels on the game's screen (DisplayMetrics.density).
+float dp_px() {
+    static float dp = 0;
+    if (dp <= 0) {
+        float ddpi = 0;
+        dp = SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0 ? ddpi / 160.0f : 2.0f;
+    }
+    return dp;
+}
+
+// Thor fork: the button as GameOverlay.java's view draws it (place()): two
+// thirds of the engine's button, held inside its bar beside the picture, at
+// the edge if there is none; the touch target stays 48 dp. Placing draws
+// this, so what is placed is what shows.
+constexpr float kViewScale = 2.0f / 3.0f;
+Circle view_circle(const FloatButton& fb, float w, float h) {
+    const float dp = dp_px();
+    const float bar = fb.right ? w - (g_screen_rect.x + g_screen_rect.w) * w : g_screen_rect.x * w;
+    const float full = std::max(std::min(2 * float_radius(fb, w, h), bar - 16 * dp), 48 * dp);
+    const float d = full * kViewScale, touch = std::max(d, 48 * dp);
+    const float from_edge = bar >= touch ? bar * 0.5f : touch * 0.5f;
+    const float y = std::clamp(float_y_share(fb) * h, touch * 0.5f, std::max(touch * 0.5f, h - touch * 0.5f));
+    return {fb.right ? w - from_edge : from_edge, y, d * 0.5f};
+}
+
 Circle float_circle(const FloatButton& fb, float w, float h) {
+    if (g_placing && views_active()) return view_circle(fb, w, h);
     const float r = float_radius(fb, w, h);
     const Placed& position = g_placed[float_item(fb)];
     float y = fb.y_share * h;
@@ -749,9 +786,9 @@ TouchControlsInput touch_controls_poll(int width, int height, bool menu_open) {
                        (g_fast_forward ? kViewSpeedOn : 0);
         g_view.screen_x = g_screen_rect.x;
         g_view.screen_w = g_screen_rect.w;
-        g_view.menu_y = g_menu.y_share;
+        g_view.menu_y = float_y_share(g_menu);  // Thor fork: as placed
         g_view.menu_size = g_placed[kMenuItem].size;
-        g_view.speed_y = g_speed.y_share;
+        g_view.speed_y = float_y_share(g_speed);
         g_view.speed_size = g_placed[kSpeedItem].size;
     }
     const bool view_menu_tap = g_view_menu_tap.exchange(false);
@@ -1130,6 +1167,29 @@ Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialogChoice(JNIEnv*, jclass,
     g_choice = choice;
 }
 
+// The settings page on the bottom screen (bottom_pages.h): its description,
+// or null with none open.
+extern "C" JNIEXPORT jstring JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativePage(JNIEnv* env, jclass) {
+    const std::string page = gbarecomp::bottom_pages::page();
+    return page.empty() ? nullptr : env->NewStringUTF(page.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativePageAction(JNIEnv* env, jclass, jstring action) {
+    if (!action) return;
+    const char* text = env->GetStringUTFChars(action, nullptr);
+    if (!text) return;
+    gbarecomp::bottom_pages::act(text);
+    env->ReleaseStringUTFChars(action, text);
+}
+
+// Each poll: whether the bottom screen can show the pages now.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_GameOverlay_nativePagesReady(JNIEnv*, jclass, jboolean ready) {
+    gbarecomp::bottom_pages::set_java_ready(ready == JNI_TRUE);
+}
+
 namespace gbarecomp {
 namespace {
 // Once, on the SDL thread (a Java thread, so FindClass sees the app's classes).
@@ -1150,8 +1210,14 @@ void register_overlay_bridge() {
          reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialog)},
         {const_cast<char*>("nativeDialogChoice"), const_cast<char*>("(II)V"),
          reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativeDialogChoice)},
+        {const_cast<char*>("nativePage"), const_cast<char*>("()Ljava/lang/String;"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativePage)},
+        {const_cast<char*>("nativePageAction"), const_cast<char*>("(Ljava/lang/String;)V"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativePageAction)},
+        {const_cast<char*>("nativePagesReady"), const_cast<char*>("(Z)V"),
+         reinterpret_cast<void*>(Java_io_github_shmargus_gsrecomp_GameOverlay_nativePagesReady)},
     };
-    if (env->RegisterNatives(cls, methods, 4) != JNI_OK) env->ExceptionClear();
+    if (env->RegisterNatives(cls, methods, int(std::size(methods))) != JNI_OK) env->ExceptionClear();
     else std::fprintf(stderr, "[touch] GameOverlay bridge registered\n");
     env->DeleteLocalRef(cls);
 }
