@@ -22,6 +22,10 @@ import java.util.Locale;
 //   am start -n io.github.shmargus.gsrecomp/.PlayActivity --es rom /sdcard/ROMs/gba/Golden Sun.gba
 //   am start -n io.github.shmargus.gsrecomp/.PlayActivity -a android.intent.action.VIEW -d <file or content URI>
 //
+// The dev app (build_apk.py without --release) answers under its own id,
+// with the class named in full, as the Java package stays the same:
+//   am start -n io.github.shmargus.gsrecomp.dev/io.github.shmargus.gsrecomp.PlayActivity --es game tbs
+//
 // "game" is tbs or tla (also 1/2, gs1/gs2, BrokenSeal/LostAge). A ROM, by
 // path or URI, only says which game: the code in its header (AGS = The
 // Broken Seal, AGF = The Lost Age), else its file name. The game plays the

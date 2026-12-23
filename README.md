@@ -192,6 +192,12 @@ export ANDROID_HOME=~/android GSR_ANDROID_DIR=~/android GSR_JDK=/usr/lib/jvm/jav
 python3 scripts/android/build_apk.py --release --version <version>
 ```
 
+The APK lands in `Releases/android/GoldenSunRecompiled.apk`. Without `--release`
+you get a separate test app instead, "GSRecomp Thor Dev"
+(`io.github.shmargus.gsrecomp.dev`, `Releases/android/GSRecomp-Thor-dev.apk`).
+It installs beside the real one and keeps its files in its own `GSRecomp-Dev`
+folder.
+
 The first APK build also compiles Clang and lld for the phone, which takes
 about an hour. The APK is signed with `local/android/gsrecomp-sideload.keystore`,
 made on first use: keep it, or a new APK will not install over the old one.
