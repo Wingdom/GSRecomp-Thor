@@ -190,6 +190,9 @@ inline ManagedFiles named_paths(const fs::path& root, const fs::path& stem) {
     return {root, rom, save, state_base};
 }
 } // namespace storage_detail
+} // namespace gsr_collection
+#include "thor_save_names.h"  // Thor fork: romhack saves by family
+namespace gsr_collection {
 
 // Each game's ROM revision, as a row of its revision list (launcher_game.h
 // rom_codes; 0 is USA/Europe). The player chooses it with the buttons under
@@ -223,7 +226,11 @@ inline ManagedFiles managed_paths(const fs::path& root, const std::string& game_
     if (language == -1) language = rom_language(absolute, game);
     if (language < 0 || language >= gsr_launcher::rom_revision_count(gsr_launcher::kGames[game]))
         throw std::runtime_error("Unknown ROM language.");
-    return storage_detail::named_paths(absolute, storage_detail::revision_stem(gsr_launcher::kGames[game], language));
+    auto files = storage_detail::named_paths(absolute, storage_detail::revision_stem(gsr_launcher::kGames[game], language));
+    // Thor fork: saves and states by romhack family, not version (thor_save_names.h).
+    const auto saves = storage_detail::named_paths(absolute, thor_saves::save_stem(gsr_launcher::kGames[game], language));
+    files.save = saves.save; files.state_base = saves.state_base;
+    return files;
 }
 
 // The romhacks already loaded for `game` (their ROM is in ROMs under the
@@ -327,6 +334,7 @@ inline bool sync_legacy_states(const ManagedFiles& files, std::string& error) {
     using namespace storage_detail;
     error.clear();
     try {
+        thor_saves::migrate(files);  // Thor fork: progress under older names (thor_save_names.h)
         bool managed = false;
         // A patched ROM's files (patched_paths) never had the legacy layout.
         for (const auto& game : gsr_launcher::kGames)

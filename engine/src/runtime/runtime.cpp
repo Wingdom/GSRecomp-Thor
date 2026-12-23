@@ -2960,7 +2960,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             ? std::filesystem::path(collection_state_base)
             : (args.user_directory.empty() ? std::filesystem::path(args.rom)
                                           : std::filesystem::path(args.user_directory) / "game");
-        p.replace_extension(".state" + std::to_string(slot));
+        // Thor fork: the launcher's base is a name, not a file: append, or a
+        // dot in it is taken for an extension ("Reloaded 1.83a" -> "Reloaded 1.state1").
+        if (collection_state_base && *collection_state_base) p += ".state" + std::to_string(slot);
+        else p.replace_extension(".state" + std::to_string(slot));
         return p.string();
     };
     auto publish_savestates = [&]() {
@@ -2968,7 +2971,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         for (int slot = 1; slot <= kSavestateSlots; ++slot) {
             std::error_code ec;
             const auto written = std::filesystem::last_write_time(slot_path(slot), ec);
-            config_ui_savestate_info_read(slot, slot_path(slot), !ec);  // Thor fork
+            config_ui_savestate_info_read(slot, slot_path(slot), !ec, rom_sha1);  // Thor fork
             if (ec) continue;
             // file_clock has no portable conversion: go through both clocks' now.
             const auto age = std::filesystem::file_time_type::clock::now() - written;
@@ -3294,7 +3297,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (ev.load_slot) {
             std::string path = slot_path(ev.load_slot);
             std::string e;
+            // Thor fork: another version of this romhack's state, after the
+            // player chose Load anyway (host_config_ui): no SHA-1 gate this once.
+            const std::string rom_sha1_kept = rom_sha1;
+            if (config_ui_savestate_take_other_version(ev.load_slot)) rom_sha1.clear();
             const bool ok = do_savestate_load(path, e);
+            rom_sha1 = rom_sha1_kept;
             win.savestate_finished(ev.load_slot, true, ok);
             if (ok) {
                 discard_canonical_audio();

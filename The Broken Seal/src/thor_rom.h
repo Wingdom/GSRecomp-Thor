@@ -33,6 +33,24 @@ inline const char* revision_code() {
     return code;
 }
 
+// The loaded revision's name when it is a romhack ("Reloaded 1.83a"), else
+// empty: what each savestate records as the version that made it
+// (host_config_ui config_ui_set_savestate_version).
+inline const char* romhack_name() {
+    struct Revision { const char* name; const char* sha1; bool romhack; };
+    static constexpr Revision kRevisions[] = {
+#define GSR_ROM_REVISION(code, name, sha1, stamp_builder, stamp_allocator, language, romhack) {name, sha1, romhack},
+#include "rom_revisions.inc"
+#undef GSR_ROM_REVISION
+    };
+    static const char* const name = [] {
+        for (const Revision& r : kRevisions)
+            if (std::strcmp(r.sha1, game_rom_sha1()) == 0) return r.romhack ? r.name : "";
+        return "";
+    }();
+    return name;
+}
+
 // The column of `code` in thor_rom_addresses.inc; -1 for none.
 inline int column(const char* code) {
     static constexpr const char* kColumns[] = {"rl", "dc", "dv", "je"};
