@@ -412,8 +412,12 @@ public abstract class GsrActivity extends SDLActivity {
 
     // GSRecomp-Thor: a fixed name, not the app's label. Upstream's folder,
     // "Golden Sun Recompiled", is renamed to it once (link_shared_folders).
+    // The dev app (package id ending ".dev", build_apk.py without
+    // --release) has its own folder, so it never reads or writes the
+    // player's ROMs, saves or music.
     public String sharedFolder() {
-        return new File(Environment.getExternalStorageDirectory(), "GSRecomp").getPath();
+        String name = getPackageName().endsWith(".dev") ? "GSRecomp-Dev" : "GSRecomp";
+        return new File(Environment.getExternalStorageDirectory(), name).getPath();
     }
 
     public boolean hasFileAccess() {

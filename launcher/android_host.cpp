@@ -235,9 +235,10 @@ bool link_shared_folders(std::string* error) {
     }
     // GSRecomp-Thor: the visible folder was named after the app's label,
     // "Golden Sun Recompiled". Move it across once, so ROMs, saves and music
-    // stay where the app finds them.
+    // stay where the app finds them. Only into "GSRecomp": the dev app's
+    // "GSRecomp-Dev" (GsrActivity.sharedFolder) leaves the player's alone.
     const fs::path legacy = shared.parent_path() / "Golden Sun Recompiled";
-    if (fs::is_directory(legacy, ec) && !fs::exists(shared, ec)) {
+    if (shared.filename() == "GSRecomp" && fs::is_directory(legacy, ec) && !fs::exists(shared, ec)) {
         fs::rename(legacy, shared, ec);
         if (ec) {
             *error = "Could not rename " + legacy.string() + " to " + shared.string() + ": " + ec.message();

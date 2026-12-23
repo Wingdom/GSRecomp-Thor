@@ -127,7 +127,18 @@ PACKAGE = "io.github.shmargus.gsrecomp"
 # GSRecomp-Thor: the fork's own name on the home screen (the package id is
 # still upstream's). The visible folder is "GSRecomp" (GsrActivity.sharedFolder).
 LABEL = "GSRecomp Thor"
+ICON_BACKGROUND = "#0A1620"
 OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled.apk"
+# GSRecomp-Thor: a build without --release is the dev app. It installs beside
+# the player's app and never touches it: its own package id, name, icon
+# colour, app storage and visible folder ("GSRecomp-Dev", GsrActivity
+# .sharedFolder), and its own file here, so an install command cannot pick
+# up a release build by mistake. Only --release builds the player's app.
+DEV = True
+DEV_PACKAGE = PACKAGE + ".dev"
+DEV_LABEL = "GSRecomp Thor Dev"
+DEV_ICON_BACKGROUND = "#1E6B3C"
+DEV_OUTPUT = ROOT / "Releases" / "android" / "GSRecomp-Thor-dev.apk"
 # --profiling: the developer launcher (GSR_LINUX_DEV_LAUNCHER), so every game
 # session runs the cost probe and present cadence and writes the frame
 # timing CSVs beside its log (session_linux.cpp). Debuggable, for simpleperf.
@@ -489,7 +500,7 @@ def ensure_keystore() -> None:
          "-dname", "CN=Golden Sun Recompiled sideload"], env=tool_env())
 
 
-def app_icon(res: Path) -> None:
+def app_icon(res: Path, background: str = ICON_BACKGROUND) -> None:
     """The app icon: the RECOMPILED ribbon on the launcher's own dark blue
     (collection_main.cpp), as an Android adaptive icon. The foreground is
     108 dp at xxxhdpi (432 px); launchers show the middle 72 dp."""
@@ -505,7 +516,7 @@ def app_icon(res: Path) -> None:
     (res / "values").mkdir()
     (res / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-        '    <color name="ic_launcher_background">#0A1620</color>\n</resources>\n',
+        f'    <color name="ic_launcher_background">{background}</color>\n</resources>\n',
         encoding="utf-8")
     (res / "mipmap-anydpi").mkdir()
     (res / "mipmap-anydpi" / "ic_launcher.xml").write_text(
@@ -518,8 +529,13 @@ def app_icon(res: Path) -> None:
 
 def package(llvm: Path, *, mali_test: bool = False) -> Path:
     stage = TBS_BUILD / ("apk-mali-test" if mali_test else "apk")
-    package_name = f"{PACKAGE}.mali" if mali_test else PACKAGE
-    label = "GSR Mali test" if mali_test else LABEL
+    if mali_test:
+        package_name, label, background = f"{PACKAGE}.mali", "GSR Mali test", ICON_BACKGROUND
+    elif DEV:
+        package_name, label, background = DEV_PACKAGE, DEV_LABEL, DEV_ICON_BACKGROUND
+    else:
+        package_name, label, background = PACKAGE, LABEL, ICON_BACKGROUND
+    print(f"Package id: {package_name}")
     output = MALI_TEST_OUTPUT if mali_test else OUTPUT
     if stage.exists():
         shutil.rmtree(stage)
@@ -545,7 +561,7 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
         manifest.replace("@PACKAGE@", package_name).replace("@LABEL@", label)
         .replace("@DEBUGGABLE@", "true" if DEBUGGABLE else "false"), encoding="utf-8")
     res = stage / "res"
-    app_icon(res)
+    app_icon(res, background)
     compiled = stage / "res.zip"
     run([BUILD_TOOLS / f"aapt2{EXE}", "compile", "--dir", res, "-o", compiled])
     base = stage / "base.apk"
@@ -605,7 +621,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="write the signed APK to this path")
     parser.add_argument("--version", help="release version the launcher reports (default: the last release's)")
     parser.add_argument("--release", action="store_true",
-                        help="an APK to share: not open to adb's debugging")
+                        help="an APK to share: not open to adb's debugging; the player's "
+                             "package id (without it: the dev app, io.github.shmargus.gsrecomp.dev)")
     parser.add_argument("--profiling", action="store_true",
                         help="developer launcher: cost probe, present cadence and frame timing CSVs in every session")
     parser.add_argument("--mali-test", action="store_true",
@@ -626,13 +643,16 @@ def main() -> None:
         return
     if missing:
         fail(f"missing Android tool: {missing[0]}")
-    global DEBUGGABLE, APP_VERSION, OUTPUT
-    if args.profiling:
-        OUTPUT = PROFILING_OUTPUT
-    if args.output:
-        OUTPUT = args.output.resolve()
+    global DEBUGGABLE, APP_VERSION, OUTPUT, DEV
     if args.release:
         DEBUGGABLE = False
+        DEV = False
+    if args.profiling:
+        OUTPUT = PROFILING_OUTPUT
+    elif DEV:
+        OUTPUT = DEV_OUTPUT
+    if args.output:
+        OUTPUT = args.output.resolve()
     if args.version and args.version != "dev":
         APP_VERSION = args.version
     if not args.package_only:
