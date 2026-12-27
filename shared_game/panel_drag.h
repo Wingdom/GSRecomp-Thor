@@ -39,7 +39,4 @@ inline PartyMove& party_move() {
     return m;
 }
 
-// The main menu's Status (ids 01 0F 02 07: Psynergy Djinn Item Status).
-inline constexpr int kMainStatus = 3;
-
 }  // namespace gsr::panel_drag

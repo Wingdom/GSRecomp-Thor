@@ -82,8 +82,11 @@ struct Sites {
     std::uint32_t status_who = 0;
 };
 
-// The main menu's options (ids 01 0F 02 07, measured both games).
-inline constexpr int kMainPsynergy = 0, kMainItem = 2;
+// The main menu's options by id (pregame_panel.h kMenuIds): 01 0F 02 07,
+// Psynergy Djinn Item Status, measured both games; 01 02 07 before the first
+// Djinni (main_menu_place).
+inline constexpr std::uint8_t kMainPsynergy = 0x01u, kMainDjinn = 0x0Fu, kMainItem = 0x02u,
+                              kMainStatus = 0x07u;
 // The item command grid's Use, and where its six on/off bytes sit at its
 // frame call (sp + this; 1 on, 0xFF off; measured both games).
 inline constexpr int kUse = 0;
