@@ -3898,6 +3898,13 @@ HostWindow::Events HostWindow::pump() {
                 config_ui_toggle();
             else if (b->hotkeys[HK_GAME_MENU].pad_button == e.cbutton.button)
                 config_ui_open_cheats();
+        } else if (synth_pad_down && config_ui_visible() && !config_ui_text_input_active()) {
+            // Thor fork: a menu bound to L2/R2 or a stick direction closes it too
+            // (those arrive as axis motion, never as the button event above).
+            if (b->hotkeys[HK_MENU].pad_button == synth_pad_button)
+                config_ui_toggle();
+            else if (b->hotkeys[HK_GAME_MENU].pad_button == synth_pad_button)
+                config_ui_open_cheats();
         } else if (e.type == SDL_CONTROLLERBUTTONDOWN && !config_ui_visible() && !config_ui_text_input_active()) {
             // Controller half of the same edge-triggered hotkeys. Gated by
             // !config_ui_visible() like the gameplay pad read below.

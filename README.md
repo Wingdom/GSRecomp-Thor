@@ -69,7 +69,8 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 - Swipe a list to turn its page. In menus and battle lists, **BACK** in the
   bottom-right corner is the B button.
 - **≡** (beside the top picture) opens the settings on the bottom screen.
-  Every page opens there too, with switches, sliders and lists to tap (or
+  Clicking the left stick (L3) opens and closes them too; change or clear
+  that button under **Hotkeys ▸ Settings Menu**. Every page opens there too, with switches, sliders and lists to tap (or
   the D-pad and A; B goes back), while the game stays on top. **Save state**
   and **Load state** show nine slots with place, party and play time;
   **Bottom screen** dims it, or lets it go black when idle. **>>** is fast
