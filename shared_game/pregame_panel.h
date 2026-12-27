@@ -237,6 +237,9 @@ struct Game {
 // as halfwords. Left and Right move the cursor and wrap at both ends.
 inline constexpr std::uint32_t kMenuCursor = 0x8Cu, kMenuCount = 0x8Eu;
 inline constexpr int kMaxOptions = 8;
+// The options' ids, a byte each from +0x84 (the main menu's are
+// member_use.h's kMain*; measured both games, 2026-12-27).
+inline constexpr std::uint32_t kMenuIds = 0x84u;
 // After any A (the pad's, a replay's or a tap's), taps on the menu wait this
 // many frames: the game takes up to 3 frames to clear the icons after an A,
 // and a tap then must not become a second A.
@@ -808,12 +811,14 @@ struct MenuRow {
     bool column = false;                      // icons top to bottom (Pause)
     int x[kMaxOptions]{}, y[kMaxOptions]{};   // icon centres, console pixels
     int half = 16;                            // half the icons' spacing
+    std::uint8_t id[kMaxOptions]{};           // option ids (kMenuIds); 0 = not read
 };
 inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, MenuRow* out,
                       bool in_play = false, bool pause = false) {
     if (bus == nullptr) return false;
     int cursor = -1, n = -1;   // n -1: as many as the icons (Pause)
     bool column = false;
+    std::uint8_t ids[kMaxOptions]{};
     std::uint32_t ctx = 0;
     if (g.menu_context_slot != nullptr) {
         const std::uint32_t slot = g.menu_context_slot();
@@ -827,6 +832,7 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
         cursor = ew[kMenuCursor] | (ew[kMenuCursor + 1] << 8);
         n = ew[kMenuCount] | (ew[kMenuCount + 1] << 8);
         if (n < 1 || n > kMaxOptions || cursor >= n) return false;
+        for (int i = 0; i < n; ++i) ids[i] = ew[kMenuIds + std::uint32_t(i)];
     } else if (pause && ctx == 0u && g.pause_cursor != nullptr) {
         cursor = g.pause_cursor(bus);
         if (cursor < 0 || cursor >= kMaxOptions) return false;
@@ -895,6 +901,7 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
     for (int i = 0; i < n; ++i) {
         r.x[i] = icon[i].x;
         r.y[i] = icon[i].y;
+        r.id[i] = ids[i];
         if (i > 0)
             r.half = std::min(r.half, column ? (icon[i].y - icon[i - 1].y) / 2
                                              : (icon[i].x - icon[i - 1].x) / 2);
@@ -902,6 +909,23 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
     if (r.half < 4) return false;
     *out = r;
     return true;
+}
+
+// Where the main menu holds option `id` (member_use.h kMain*), or -1 when the
+// row is not the main menu (an option it never has) or lacks that one. Not a
+// fixed place: before the first Djinni the menu has no Djinn, 01 02 07, and
+// Item and Status sit one place to the left (TBS prologue, stock and
+// Reloaded, 2026-12-27).
+inline int main_menu_place(const MenuRow& row, std::uint8_t id) {
+    namespace mu = gsr::member_use;
+    int at = -1;
+    for (int i = 0; i < row.n; ++i) {
+        const std::uint8_t o = row.id[i];
+        if (o != mu::kMainPsynergy && o != mu::kMainDjinn && o != mu::kMainItem && o != mu::kMainStatus)
+            return -1;
+        if (o == id) at = i;
+    }
+    return at;
 }
 
 // The option under console pixel (cx, cy): its icon's column (a row, for a
@@ -1232,7 +1256,10 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     // The main menu, counted every frame: it must read the same a few
     // frames running before a press.
     MenuRow row;
-    const bool menu = st.use_phase == UsePhase::Main && read_menu(g, bus, oam, &row, true, false) && row.n == 4;
+    int target = -1;   // the option's place in the main menu
+    if (st.use_phase == UsePhase::Main && read_menu(g, bus, oam, &row, true, false))
+        target = main_menu_place(row, item ? mu::kMainItem : status ? mu::kMainStatus : mu::kMainPsynergy);
+    const bool menu = target >= 0;
     st.use_menu_frames = menu ? st.use_menu_frames + 1 : 0;
 
     const auto step = [&](std::uint16_t key, const char* name, int at, int to) {
@@ -1261,7 +1288,6 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
     } else if (!pt::idle()) {
         // the last press is still held or just released
     } else if (st.use_phase == UsePhase::Main) {
-        const int target = item ? mu::kMainItem : status ? gsr::panel_drag::kMainStatus : mu::kMainPsynergy;
         if (st.use_menu_frames >= kUseMenuSettle) {
             if (row.cursor == target && status && st.use.count == 1) {
                 // A party of one: taken as going straight to the screen
@@ -1432,7 +1458,10 @@ inline void party_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
     }
 
     MenuRow row;
-    const bool menu = st.party_phase == PartyPhase::Main && read_menu(g, bus, oam, &row, true, false) && row.n == 4;
+    int status_at = -1;   // Status's place in the main menu
+    if (st.party_phase == PartyPhase::Main && read_menu(g, bus, oam, &row, true, false))
+        status_at = main_menu_place(row, gsr::member_use::kMainStatus);
+    const bool menu = status_at >= 0;
     st.party_menu_frames = menu ? st.party_menu_frames + 1 : 0;
     const auto step = [&](std::uint16_t key, const char* name, int at, int to) {
         pt::press(key);
@@ -1455,14 +1484,14 @@ inline void party_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
         // the last press is still held or just released
     } else if (st.party_phase == PartyPhase::Main) {
         if (st.party_menu_frames >= kUseMenuSettle) {
-            if (row.cursor == pd::kMainStatus) {
+            if (row.cursor == status_at) {
                 pt::press(pt::kA);
                 std::fprintf(stderr, "[drag] party main menu: A at frame %llu\n", static_cast<unsigned long long>(now));
                 st.party_phase = PartyPhase::Who;
                 st.party_since = now;
             } else {
-                const bool go_right = wrap_right(row.cursor, pd::kMainStatus, row.n);
-                step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, pd::kMainStatus);
+                const bool go_right = wrap_right(row.cursor, status_at, row.n);
+                step(go_right ? pt::kRight : pt::kLeft, go_right ? "Right" : "Left", row.cursor, status_at);
             }
         }
     } else if (st.party_phase == PartyPhase::Who) {
