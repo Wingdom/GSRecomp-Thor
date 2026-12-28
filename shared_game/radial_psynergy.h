@@ -173,6 +173,13 @@ inline void request_external_cast(unsigned id) {
     external_at.store(frames.load());
     external_cast.store(id);
 }
+// Thor fork: the member page's field Psynergy (direct_use.h), a whole word
+// (id | caster << 10): the tapped member casts it, as L/R cast theirs.
+inline std::atomic<std::uint32_t> external_word{0};
+inline void request_external_word(std::uint32_t word) {
+    external_at.store(frames.load());
+    external_word.store(word);
+}
 
 // --- the game's icon decoder ------------------------------------------------
 // The games' icon unpacker (The Broken Seal ARM 0x08015AFC, The Lost Age the
@@ -499,6 +506,7 @@ inline bool on_entry(std::uint32_t pc) {
     poll_frame.store(std::max<std::uint32_t>(1u, frames.load()));
     std::vector<unsigned> play_now;
     unsigned cast = 0, set_l = 0, set_r = 0, asked = 0;
+    std::uint32_t tapped_word = 0;   // Thor fork: request_external_word's
     bool was_open = false;
     {
         std::lock_guard<std::mutex> guard(lock);
@@ -514,6 +522,12 @@ inline bool on_entry(std::uint32_t pc) {
             if (tapped && frames.load() - external_at.load() <= kExternalLifeFrames &&
                 field_psynergy(*b, tapped))
                 cast = tapped;
+            const std::uint32_t whole = external_word.exchange(0);
+            if (!cast && whole && frames.load() - external_at.load() <= kExternalLifeFrames &&
+                ((whole >> 10) & 0xFu) < kCasters && field_psynergy(*b, whole & kWordId)) {
+                cast = whole & kWordId;
+                tapped_word = whole;
+            }
         }
     }
     busy = true;
@@ -524,7 +538,7 @@ inline bool on_entry(std::uint32_t pc) {
     // L and R: the game's own shortcut words, the caster chosen now.
     if (set_l) if (const auto w = word(*b, set_l)) b->write16(game->shortcut_l, static_cast<std::uint16_t>(w));
     if (set_r) if (const auto w = word(*b, set_r)) b->write16(game->shortcut_r, static_cast<std::uint16_t>(w));
-    std::uint32_t w = cast ? word(*b, cast) : 0u;
+    std::uint32_t w = tapped_word ? tapped_word : cast ? word(*b, cast) : 0u;
     if (!cast && !was_open && (asked & kMenu)) {
         auto built = build(*b);
         const bool any = !built.empty();

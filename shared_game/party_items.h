@@ -40,6 +40,8 @@
 #include <vector>
 
 #include "challenge_mode.h"
+#include "direct_use.h"
+#include "field_use.h"
 #include "gba_bus.h"
 #include "gs_text_encode.h"
 #include "map_panel.h"
@@ -438,6 +440,174 @@ inline bool read_status(gba::GbaBus& bus, unsigned hero, const map_panel::Restin
     return true;
 }
 
+
+// ---------------------------------------------------------------------------
+// Thor fork (2026-12-28): the DJINN tab and the page's direct use
+// (direct_use.h; owner: "just use items when we tap on them, use djinn when
+// we tap on them"). Names come from the same text the game prints.
+template <std::size_t N>
+inline void put_text(std::array<char, N>& out, const std::string& in) {
+    out.fill('\0');
+    for (std::size_t i = 0; i < in.size() && i + 1 < N; ++i) out[i] = in[i];
+}
+
+// A Djinni's name (save_editor's name text line), cached per ROM image.
+inline const std::string& djinni_name(gba::GbaBus& bus, unsigned e, unsigned i) {
+    static const std::string none;
+    static const std::uint8_t* rom = nullptr;
+    static std::vector<std::string> names;
+    static std::vector<bool> tried;
+    const save_editor::Game* g = save_editor::state.game;
+    if (g == nullptr || g->items == nullptr || bus.rom_ptr() == nullptr || e >= 4u || i >= 20u) return none;
+    if (rom != bus.rom_ptr()) {
+        rom = bus.rom_ptr();
+        names.assign(80, std::string());
+        tried.assign(80, false);
+    }
+    const std::size_t k = e * 20u + i;
+    if (!tried[k]) {
+        tried[k] = true;
+        mods::TextEncoder text({bus.rom_ptr(), bus.rom_size()}, g->items->text_table, g->items->tree_table);
+        std::string raw;
+        if (text.decode(g->djinn_name_text + std::uint32_t(k), &raw)) names[k] = printable_name(raw);
+        if (names[k].empty()) names[k] = std::string(save_editor::kElementNames[e]) + " " + std::to_string(i + 1u);
+    }
+    return names[k];
+}
+
+// The member's Djinn in the game's order. Set, Standby or Recovering by the
+// game's own test (direct_use::recovering); where direct_use has no Djinn
+// table for this ROM, an unset Djinni is drawn with no state.
+inline bool read_djinn(gba::GbaBus& bus, unsigned hero, map_panel::DjinnPage* out) {
+    *out = map_panel::DjinnPage{};
+    if (radial_psynergy::game == nullptr || hero >= radial_psynergy::kCasters) return false;
+    const bool states = direct_use::djinn_ready(bus);
+    int n = 0;
+    for (unsigned e = 0; e < 4u; ++e)
+        for (unsigned i = 0; i < direct_use::kDjinnPerElement && n < map_panel::kDjinnTiles; ++i) {
+            if (!direct_use::owns(bus, hero, e, i)) continue;
+            map_panel::DjinniTile& t = out->tile[std::size_t(n++)];
+            t.element = std::int32_t(e);
+            t.index = std::int32_t(i);
+            t.state = direct_use::is_set(bus, hero, e, i) ? 0 : !states ? -1 : direct_use::recovering(bus, e, i) ? 2 : 1;
+            put_text(t.name, djinni_name(bus, e, i));
+        }
+    out->rows = n;
+    return true;
+}
+
+inline std::string member_name(gba::GbaBus& bus, unsigned hero) {
+    const run_sheet::Game* sg = run_sheet::state.game;
+    const challenge::Game* cg = challenge::game;
+    if (sg == nullptr || cg == nullptr || cg->records == 0) return "#" + std::to_string(hero);
+    return party_status::hero_name(bus, *sg, cg->records + hero * cg->record_size, hero);
+}
+inline void fill_member(gba::GbaBus& bus, unsigned hero, map_panel::PickMember* m) {
+    *m = map_panel::PickMember{};
+    const std::uint32_t r = direct_use::record(hero);
+    m->hero = std::int32_t(hero);
+    put_text(m->name, member_name(bus, hero));
+    m->hp = bus.read16(r + direct_use::kHp);
+    m->max_hp = bus.read16(r + direct_use::kMaxHp);
+    m->pp = bus.read16(r + direct_use::kPp);
+    m->max_pp = bus.read16(r + direct_use::kMaxPp);
+}
+// The record slot of the member's k-th carried item (as the tab numbers
+// them), or -1.
+inline int item_slot(gba::GbaBus& bus, unsigned hero, int k) {
+    const std::uint32_t rec = member_use::hero_record(hero);
+    if (rec == 0) return -1;
+    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+        if ((bus.read16(rec + random_weapons::kItems + slot * 2u) & random_weapons::kItemMask) == 0u) continue;
+        if (k-- == 0) return int(slot);
+    }
+    return -1;
+}
+inline std::string item_label(gba::GbaBus& bus, int id) { return decoded(bus, unsigned(std::max(0, id))).name; }
+inline std::string psy_label(gba::GbaBus& bus, int id) { return psy_decoded(bus, unsigned(std::max(0, id))).name; }
+inline std::string class_label(gba::GbaBus& bus, int job) {
+    const run_sheet::Game* sg = run_sheet::state.game;
+    if (sg == nullptr || job < 0) return "?";
+    const std::string& n = party_status::class_name(bus, *sg, unsigned(job));
+    return n.empty() ? "?" : n;
+}
+
+// The result line for what direct use did: "Herb on Garet: +30 HP", or the
+// game's reason when nothing happened ("Garet's HP is already full").
+inline std::string result_line(gba::GbaBus& bus, const direct_use::Result& r) {
+    namespace du = direct_use;
+    const du::Request& q = r.asked;
+    const bool all = q.target == int(field_use::kAllTargets);
+    const std::string who = q.hero >= 0 ? member_name(bus, unsigned(q.hero)) : "";
+    const std::string whom = all ? "the party" : q.target >= 0 ? member_name(bus, unsigned(q.target)) : "";
+    const std::string what = q.op == du::Op::Item ? item_label(bus, q.id)
+                           : (q.op == du::Op::Heal || q.op == du::Op::Cast) ? psy_label(bus, q.id)
+                           : q.element >= 0 ? djinni_name(bus, unsigned(q.element), unsigned(q.index)) : "";
+    if (!r.ok) {
+        switch (r.why) {
+        case field_use::kHpFull: return all ? "Everyone's HP is already full" : whom + "'s HP is already full";
+        case field_use::kPpFull: return all ? "Everyone's PP is already full" : whom + "'s PP is already full";
+        case field_use::kTargetDown: return whom + " is down";
+        case du::kWait: return "Wait until you can walk around";
+        case du::kStale: return "Too late: try again";
+        case du::kNoPp: return who + " hasn't enough PP";
+        case du::kGone: return "That changed: try again";
+        case du::kNoUse: return "No use for that here";
+        case du::kRecovering: return what + " is recovering";
+        case du::kNotMember: return "Not in the party";
+        case du::kNoCode: case du::kFailed: return "Not possible here";
+        default: return what + ": no effect";
+        }
+    }
+    switch (q.op) {
+    case du::Op::Item: case du::Op::Heal: {
+        std::string line = what + " on " + whom;
+        if (r.revived) line += ": revived";
+        else if (r.hp > 0) line += ": +" + std::to_string(r.hp) + " HP";
+        else if (r.pp > 0) line += ": +" + std::to_string(r.pp) + " PP";
+        return line;
+    }
+    case du::Op::Cast: return who + " casts " + what;
+    case du::Op::Set: return what + " is set";
+    case du::Op::Standby: return what + " is on standby";
+    case du::Op::Give: return what + " goes to " + member_name(bus, unsigned(q.receiver));
+    case du::Op::Trade:
+        return what + " traded for " + djinni_name(bus, unsigned(q.element2), unsigned(q.index2));
+    default: return what;
+    }
+}
+
+// The Djinni pick's lines: per member the class, HP and PP, Attack, Defense
+// and Agility (and Luck where it changes), before > after, and the Psynergy
+// gained (+) or lost (-), as the game's own preview shows them.
+inline int preview_lines(gba::GbaBus& bus, const direct_use::Preview& pv,
+                         std::array<std::array<char, map_panel::kPreviewChars>, map_panel::kPreviewLines>* out) {
+    int n = 0;
+    const auto line = [&](const std::string& t) {
+        if (n < map_panel::kPreviewLines) put_text((*out)[std::size_t(n++)], t);
+    };
+    const auto pair = [](const char* name, int a, int b) {
+        return std::string(name) + " " + std::to_string(a) + (a != b ? ">" + std::to_string(b) : "");
+    };
+    for (int k = 0; k < pv.members; ++k) {
+        const direct_use::Change& c = pv.member[std::size_t(k)];
+        const std::string from = class_label(bus, c.before.job), to = class_label(bus, c.after.job);
+        line(member_name(bus, unsigned(c.before.hero)) + ": " + from + (c.before.job != c.after.job ? " > " + to : ""));
+        line("  " + pair("HP", c.before.max_hp, c.after.max_hp) + "  " + pair("PP", c.before.max_pp, c.after.max_pp));
+        // Parts two spaces apart: the pick breaks a line there if it is too wide.
+        std::string st = "  " + pair("Atk", c.before.attack, c.after.attack) + "  " +
+                         pair("Def", c.before.defense, c.after.defense) + "  " +
+                         pair("Agi", c.before.agility, c.after.agility);
+        if (c.before.luck != c.after.luck) st += "  " + pair("Luck", c.before.luck, c.after.luck);
+        line(st);
+        std::string psy;
+        for (const int id : c.gained) if (id >= 0) psy += "  +" + psy_label(bus, id);
+        for (const int id : c.lost) if (id >= 0) psy += "  -" + psy_label(bus, id);
+        if (!psy.empty()) line(psy);
+    }
+    return n;
+}
+
 // ---------------------------------------------------------------------------
 // Which list is open, and the taps that open and close it.
 struct State {
@@ -454,8 +624,21 @@ struct State {
     bool room = false;
     // The resting panel's room map button this frame (map_panel::View).
     map_panel::RoomButton button = map_panel::RoomButton::None;
+    // Thor fork (2026-12-28): direct use. The pick over the list, the request
+    // it completes, the Djinni's own action (Set or Standby), and the result
+    // line with the frame it goes away.
+    map_panel::Pick pick;
+    direct_use::Request building;
+    direct_use::Op toggle = direct_use::Op::None;
+    bool preview_wait = false, confirm_ok = false;
+    bool trade_from_give = false;  // the Trade list came from TRADE beside GIVE (Cancel goes back to Give)
+    std::string result;
+    bool result_ok = false;
+    std::uint64_t result_until = 0;
 };
 inline State& state() { static State s; return s; }
+// The result line stays this long (a chosen time, three seconds).
+constexpr std::uint64_t kResultFrames = 180u;
 
 inline void close(State& s, const char* why) {
     if (s.room) {
@@ -475,6 +658,223 @@ inline void close(State& s, const char* why) {
     s.hero = -1;
     s.cursor = -1;
     s.logged.clear();
+    s.pick = map_panel::Pick{};
+    s.preview_wait = false;
+    s.result.clear();
+    s.result_until = 0;
+}
+
+
+// --- Thor fork (2026-12-28): the page's direct use -----------------------------
+inline void say(State& s, const std::string& line, bool ok) {
+    s.result = line;
+    s.result_ok = ok;
+    s.result_until = panel_touch::frame_now() + kResultFrames;
+    std::fprintf(stderr, "[direct] page says: %s\n", line.c_str());
+    GSR_PANEL_LOG("direct says: %s", line.c_str());
+}
+inline void close_pick(State& s, const char* why) {
+    if (s.pick.kind != map_panel::PickKind::None)
+        std::fprintf(stderr, "[direct] pick closed (%s)\n", why);
+    s.pick = map_panel::Pick{};
+    s.building = direct_use::Request{};
+    s.preview_wait = s.confirm_ok = s.trade_from_give = false;
+}
+// The party (the game's order) in the pick's member boxes, but `except`.
+inline void pick_members(gba::GbaBus& bus, map_panel::Pick* pk, int except) {
+    pk->members = 0;
+    for (const unsigned h : radial_psynergy::party(bus)) {
+        if (int(h) == except || pk->members >= map_panel::kPickMembers) continue;
+        fill_member(bus, h, &pk->member[std::size_t(pk->members++)]);
+    }
+}
+// Whom an item or a heal is for: the pick lists the whole party.
+inline void open_target(State& s, gba::GbaBus& bus, const direct_use::Request& r, const std::string& what) {
+    close_pick(s, "a new pick");
+    s.result.clear();
+    s.building = r;
+    s.pick.kind = map_panel::PickKind::Target;
+    put_text(s.pick.title, what + ": on whom?");
+    pick_members(bus, &s.pick, -1);
+    std::fprintf(stderr, "[direct] pick: %s, %d members\n", s.pick.title.data(), int(s.pick.members));
+    GSR_PANEL_LOG("direct pick target: %s", s.pick.title.data());
+}
+inline void ask_djinni_preview(State& s) {
+    s.preview_wait = true;
+    s.confirm_ok = false;
+    s.pick.confirm.fill('\0');
+    s.pick.alt.fill('\0');
+    s.pick.lines = 1;
+    put_text(s.pick.line[0], "...");
+    direct_use::ask_preview(s.building);
+}
+// A Djinni tapped (or dragged onto `receiver`): its pick, with the game's
+// preview of Set or Standby, or of Give or Trade to the receiver.
+inline void open_djinni(State& s, gba::GbaBus& bus, const map_panel::DjinniTile& t, int receiver) {
+    namespace du = direct_use;
+    const std::string name = djinni_name(bus, unsigned(t.element), unsigned(t.index));
+    if (t.state == 2) { say(s, name + " is recovering", false); return; }
+    if (!du::djinn_ready(bus)) { say(s, "Djinn: use the game's menu here", false); return; }
+    close_pick(s, "a new pick");
+    s.result.clear();
+    s.toggle = t.state == 0 ? du::Op::Standby : du::Op::Set;
+    s.building = du::Request{s.toggle, s.hero, -1, -1, -1, t.element, t.index, -1, -1, -1, 0};
+    s.pick.kind = map_panel::PickKind::Djinni;
+    put_text(s.pick.title, name + " (" + save_editor::kElementNames[std::size_t(t.element)] + ")");
+    pick_members(bus, &s.pick, s.hero);
+    if (receiver >= 0) {
+        s.building.op = du::Op::Give;
+        s.building.receiver = receiver;
+        for (int i = 0; i < s.pick.members; ++i)
+            s.pick.member[std::size_t(i)].on = s.pick.member[std::size_t(i)].hero == receiver;
+    }
+    std::fprintf(stderr, "[direct] pick: %s, %s%s\n", s.pick.title.data(), du::op_name(s.building.op),
+                 receiver >= 0 ? " (dragged)" : "");
+    GSR_PANEL_LOG("direct pick djinni: %s %s", s.pick.title.data(), du::op_name(s.building.op));
+    ask_djinni_preview(s);
+}
+// The Trade's own pick of the receiver's Djinni (The Lost Age): its Djinn
+// as tiles; one tapped is the Djinni traded for.
+inline void open_trade_list(State& s, gba::GbaBus& bus) {
+    s.building.op = direct_use::Op::Trade;
+    s.building.element2 = s.building.index2 = -1;
+    s.pick.kind = map_panel::PickKind::Trade;
+    put_text(s.pick.title, "Trade " + djinni_name(bus, unsigned(s.building.element), unsigned(s.building.index)) +
+                               " for which?");
+    read_djinn(bus, unsigned(s.building.receiver), &s.pick.tiles);
+    s.pick.lines = 0;
+    s.pick.confirm.fill('\0');
+    s.pick.alt.fill('\0');
+    std::fprintf(stderr, "[direct] pick: %s, %d Djinn\n", s.pick.title.data(), int(s.pick.tiles.rows));
+}
+// The preview direct_use computed: the lines and the action, or the Trade's
+// own pick of the receiver's Djinni (The Lost Age).
+inline void take_preview(State& s, gba::GbaBus& bus) {
+    namespace du = direct_use;
+    du::Preview& pv = du::state().preview;
+    if (!s.preview_wait || !pv.ready) return;
+    s.preview_wait = false;
+    pv.ready = false;
+    if (s.pick.kind != map_panel::PickKind::Djinni) return;
+    if (pv.why == du::kTradePick && pv.asked.receiver >= 0) {
+        s.building = pv.asked;
+        open_trade_list(s, bus);
+        return;
+    }
+    s.pick.lines = 0;
+    s.pick.confirm.fill('\0');
+    s.pick.alt.fill('\0');
+    if (pv.why != du::kDone) {
+        du::Result r;
+        r.asked = pv.asked;
+        r.why = pv.why;
+        s.pick.lines = 1;
+        put_text(s.pick.line[0], result_line(bus, r));
+        std::fprintf(stderr, "[direct] preview: %s\n", s.pick.line[0].data());
+        return;
+    }
+    s.building = pv.asked;
+    s.confirm_ok = true;
+    s.pick.lines = preview_lines(bus, pv, &s.pick.line);
+    const char* label = pv.asked.op == du::Op::Set ? "SET" : pv.asked.op == du::Op::Standby ? "STANDBY"
+                      : pv.asked.op == du::Op::Give ? "GIVE" : "TRADE";
+    put_text(s.pick.confirm, label);
+    // The Lost Age's hand can also go onto one of the receiver's Djinn,
+    // a Trade with it, where the game's rule allows Give.
+    map_panel::DjinnPage theirs;
+    if (pv.asked.op == du::Op::Give && du::djinn_game && du::djinn_game->trade_any &&
+        (read_djinn(bus, unsigned(pv.asked.receiver), &theirs), theirs.rows > 0))
+        put_text(s.pick.alt, "TRADE");
+    std::string all;
+    for (int i = 0; i < s.pick.lines; ++i) all += std::string(i ? " / " : "") + s.pick.line[std::size_t(i)].data();
+    std::fprintf(stderr, "[direct] preview %s: %s\n", label, all.c_str());
+    GSR_PANEL_LOG("direct preview %s: %s", label, all.c_str());
+}
+// A box of the pick pressed, by a tap or by A on the highlight.
+inline void pick_press(State& s, gba::GbaBus& bus, int box) {
+    namespace du = direct_use;
+    const map_panel::PickLayout k =
+        map_panel::pick_layout(map_panel::panel_width(), map_panel::panel_height(), s.pick);
+    if (box < 0 || box >= k.boxes) return;
+    const map_panel::PickBox& b = k.box[std::size_t(box)];
+    const auto send = [&](const char* how) {
+        du::Request r = s.building;
+        r.frame = panel_touch::frame_now();
+        std::fprintf(stderr, "[direct] %s: %s asked (hero %d id %d target %d djinni %d/%d to %d %d/%d)\n", how,
+                     du::op_name(r.op), r.hero, r.id, r.target, r.element, r.index, r.receiver, r.element2,
+                     r.index2);
+        GSR_PANEL_LOG("direct ask %s (%s)", du::op_name(r.op), how);
+        du::ask(r);
+        close_pick(s, "asked");
+    };
+    switch (b.hit) {
+    case map_panel::PickHit::Alt:
+        if (s.pick.kind == map_panel::PickKind::Djinni && s.building.receiver >= 0) {
+            s.trade_from_give = true;
+            s.confirm_ok = false;
+            open_trade_list(s, bus);
+        }
+        return;
+    case map_panel::PickHit::Cancel:
+        if (s.pick.kind == map_panel::PickKind::Trade && s.trade_from_give) {
+            // Back to the Give the TRADE button came from.
+            s.trade_from_give = false;
+            s.pick.kind = map_panel::PickKind::Djinni;
+            s.pick.tiles = map_panel::DjinnPage{};
+            put_text(s.pick.title, djinni_name(bus, unsigned(s.building.element), unsigned(s.building.index)) +
+                                       " (" + save_editor::kElementNames[std::size_t(s.building.element)] + ")");
+            s.building.op = du::Op::Give;
+            s.building.element2 = s.building.index2 = -1;
+            ask_djinni_preview(s);
+        } else if (s.pick.kind == map_panel::PickKind::Trade) {
+            // Back to the Djinni's own pick, no receiver.
+            s.pick.kind = map_panel::PickKind::Djinni;
+            s.pick.tiles = map_panel::DjinnPage{};
+            put_text(s.pick.title, djinni_name(bus, unsigned(s.building.element), unsigned(s.building.index)) +
+                                       " (" + save_editor::kElementNames[std::size_t(s.building.element)] + ")");
+            for (int i = 0; i < s.pick.members; ++i) s.pick.member[std::size_t(i)].on = 0;
+            s.building.op = s.toggle;
+            s.building.receiver = s.building.element2 = s.building.index2 = -1;
+            ask_djinni_preview(s);
+        } else {
+            close_pick(s, "Cancel");
+        }
+        return;
+    case map_panel::PickHit::Confirm:
+        if (s.confirm_ok && !s.preview_wait) send("Confirm");
+        return;
+    case map_panel::PickHit::Member: {
+        map_panel::PickMember& m = s.pick.member[std::size_t(b.index)];
+        if (s.pick.kind == map_panel::PickKind::Target) {
+            s.building.target = m.hero;
+            send("target");
+            return;
+        }
+        const bool was = m.on != 0;
+        for (int i = 0; i < s.pick.members; ++i) s.pick.member[std::size_t(i)].on = 0;
+        m.on = was ? 0 : 1;
+        s.building.op = was ? s.toggle : du::Op::Give;
+        s.building.receiver = was ? -1 : m.hero;
+        s.building.element2 = s.building.index2 = -1;
+        std::fprintf(stderr, "[direct] pick: %s %s\n", was ? "no receiver," : "receiver", was ? du::op_name(s.toggle) : m.name.data());
+        ask_djinni_preview(s);
+        return;
+    }
+    case map_panel::PickHit::Tile: {
+        const map_panel::DjinniTile t = s.pick.tiles.tile[std::size_t(b.index)];  // a copy: the tiles go below
+        s.building.op = du::Op::Trade;
+        s.building.element2 = t.element;
+        s.building.index2 = t.index;
+        s.pick.kind = map_panel::PickKind::Djinni;
+        s.pick.tiles = map_panel::DjinnPage{};
+        put_text(s.pick.title, djinni_name(bus, unsigned(s.building.element), unsigned(s.building.index)) + " for " +
+                                   djinni_name(bus, unsigned(t.element), unsigned(t.index)));
+        std::fprintf(stderr, "[direct] pick: trade for %d/%d\n", int(t.element), int(t.index));
+        ask_djinni_preview(s);
+        return;
+    }
+    default: return;
+    }
 }
 
 // The menu's Trackers tile while the bottom screen shows the party
@@ -595,6 +995,17 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     for (int i = 0; i < resting->members && i < map_panel::kPartySlots; ++i)
         if (s.hero >= 0 && resting->party[std::size_t(i)].hero == s.hero) at = i;
     if (s.hero >= 0 && at < 0) close(s, "no longer in the party");
+    // Thor fork: direct use's answers (direct_use.h): the result line, and
+    // the Djinni pick's preview.
+    {
+        direct_use::Result r;
+        if (direct_use::take_result(&r) && s.hero >= 0) say(s, result_line(*bus, r), r.ok);
+        if (s.result_until != 0 && panel_touch::frame_now() > s.result_until) {
+            s.result.clear();
+            s.result_until = 0;
+        }
+        take_preview(s, *bus);
+    }
 
     // Hit-tested against what the panel last showed, at its own size.
     const int pw = map_panel::panel_width(), ph = map_panel::panel_height();
@@ -652,6 +1063,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     // (the resting rows' order, party_status.h), wrapping, on the same tab.
     const auto step_member = [&](int dir, const char* how) {
         if (s.hero < 0 || at < 0 || members <= 1) return;
+        close_pick(s, "another member");
         at = (at + dir + members) % members;
         s.hero = resting->party[std::size_t(at)].hero;
         std::fprintf(stderr, "[items] %s: member %d (hero %d)\n", how, at, s.hero);
@@ -659,14 +1071,18 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     };
     const auto set_tab = [&](int t, const char* how) {
         if (s.cursor >= 0) s.cursor = 0;
+        close_pick(s, "another tab");
         s.tab = map_panel::MemberTab(t);
         std::fprintf(stderr, "[items] %s: tab %s\n", how, map_panel::kMemberTabNames[t]);
         GSR_PANEL_LOG("items tab %d (%s)", t, how);
     };
-    // Items and Psynergy: row `row` of the list last shown asks the game to
-    // use it, through its own menu (member_use.h; pregame_panel.h takes the
-    // request next frame and decides whether the game would allow it). A tap
-    // on the row and A on its highlight both come here.
+    // Items and Psynergy: row `row` of the list last shown. Thor fork
+    // (2026-12-28): used at once by the game's own routines (direct_use.h),
+    // after the page's own pick of the target where one is needed; only what
+    // those routines cannot do still walks the game's menu (member_use.h;
+    // pregame_panel.h takes the request next frame and decides whether the
+    // game would allow it). A tap on the row and A on its highlight both come
+    // here.
     const auto use_row = [&](int row, const char* how) {
         int count = 0, id = -1;
         const bool item = s.tab == map_panel::MemberTab::Items;
@@ -678,6 +1094,56 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             id = s.items.psy.row[std::size_t(row)].id;
         }
         if (id < 0) return false;
+        namespace du = direct_use;
+        gba::GbaBus& b = *bus;
+        const auto hero = unsigned(s.hero);
+        du::Request r;
+        r.hero = s.hero;
+        r.id = id;
+        r.frame = panel_touch::frame_now();
+        bool direct = false, target = false;
+        std::string what;
+        if (item && du::items_ready(b)) {
+            const unsigned ability = field_use::item_use(b, unsigned(id));
+            if (ability != 0u) {
+                const std::uint16_t word = member_use::item_slot_word(b, hero, row);
+                if ((word & random_weapons::kItemMask) != unsigned(id) || !member_use::sites_read() ||
+                    !member_use::item_usable(b, member_use::sites(), hero, word)) {
+                    say(s, "No use for that here", false);   // the game's Use is off here too
+                    return true;
+                }
+                r.op = du::Op::Item;
+                r.slot = item_slot(b, hero, row);
+                direct = true;
+                target = !field_use::whole_party(b, ability);
+                what = item_label(b, id);
+            }
+        } else if (!item && du::items_ready(b) && field_use::field_heal(b, unsigned(id))) {
+            r.op = du::Op::Heal;
+            direct = true;
+            target = !field_use::whole_party(b, unsigned(id));
+            what = psy_label(b, id);
+        } else if (!item && radial_psynergy::field_psynergy(b, unsigned(id))) {
+            r.op = du::Op::Cast;   // as L/R cast it (radial_psynergy.h)
+            direct = true;
+        }
+        if (direct) {
+            std::fprintf(stderr, "[items] %s on %s row %d (id %d): direct %s%s\n", how,
+                         map_panel::kMemberTabNames[int(s.tab)], row, id, du::op_name(r.op), target ? ", whom?" : "");
+            GSR_PANEL_LOG("items direct %s row=%d id=%d (%s)", du::op_name(r.op), row, id, how);
+            if (!du::field_free()) { say(s, "Wait until you can walk around", false); return true; }
+            if (r.op != du::Op::Item && !member_use::psy_usable(b, hero, unsigned(id))) {
+                say(s, member_name(b, hero) + " hasn't enough PP", false);   // the menu's red row
+                return true;
+            }
+            if (target) { open_target(s, b, r, what); return true; }
+            if (r.op != du::Op::Cast) r.target = int(field_use::kAllTargets);
+            du::ask(r);
+            return true;
+        }
+        // The menu walk, where no routine here does it (an item whose use
+        // the effect routine has no field effect for, or a ROM whose code is
+        // not the measured one).
         member_use::Request& q = member_use::request();
         q = member_use::Request{true, item ? member_use::Kind::Item : member_use::Kind::Psynergy,
                                 at, s.hero, row, count, id, panel_touch::frame_now()};
@@ -686,13 +1152,48 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         GSR_PANEL_LOG("items use asked tab=%d row=%d id=%d (%s)", int(s.tab), row, id, how);
         return true;
     };
+    // The DJINN tab's tile `i` (as last shown): its pick.
+    const auto djinni_row = [&](int i, int receiver, const char* how) {
+        if (i < 0 || i >= s.items.djinn.rows) return false;
+        std::fprintf(stderr, "[items] %s on DJINN tile %d%s\n", how, i, receiver >= 0 ? " (dragged)" : "");
+        open_djinni(s, *bus, s.items.djinn.tile[std::size_t(i)], receiver);
+        return true;
+    };
 
     // A swipe across the name: leftward the next member, rightward the one
     // before. Only a mostly sideways drag that went down on the name counts.
     if (s.hero >= 0 && pw > 0 && ph > 0) {
         const map_panel::MemberLayout m = map_panel::member_layout(pw, ph);
+        // Thor fork: a Djinni dragged from the DJINN tab onto another member
+        // (the right column): Give or Trade, by the game's rule, in its pick.
+        // While under way the Djinni follows the finger.
+        const bool djinn_tab = s.tab == map_panel::MemberTab::Djinn && s.pick.kind == map_panel::PickKind::None &&
+                               s.items.tab == s.tab && s.items.hero == s.hero && s.items.djinn.rows > 0;
+        const map_panel::DjinnLayout dl =
+            map_panel::djinn_layout(pw, ph, s.items.djinn.rows, s.items.djinn_targets.members);
+        int gx0 = 0, gy0 = 0, gx = 0, gy = 0;
+        if (djinn_tab && panel_touch::dragging(&gx0, &gy0, &gx, &gy) && dl.tile_at(gx0, gy0) >= 0) {
+            int tx = 0, ty = 0;
+            dl.tile(dl.tile_at(gx0, gy0), &tx, &ty);
+            map_panel::DragOverlay& d = map_panel::drag_overlay();
+            d = map_panel::DragOverlay{};
+            d.on = true;
+            d.content = map_panel::Content::Items;
+            d.src_x = tx; d.src_y = ty; d.src_w = dl.col_w; d.src_h = dl.row_h - dl.gap;
+            d.grab_x = gx0; d.grab_y = gy0; d.at_x = gx; d.at_y = gy;
+            const int to = dl.member_at(gx, gy);
+            if (to >= 0) { d.tgt_x = dl.mem_x; d.tgt_y = dl.member_y(to); d.tgt_w = dl.mem_w; d.tgt_h = dl.mem_h; }
+        }
         panel_touch::Drop drop;
         while (panel_touch::take_drop(&drop)) {
+            if (djinn_tab && dl.tile_at(drop.x0, drop.y0) >= 0) {
+                const int from = dl.tile_at(drop.x0, drop.y0);
+                const int to = drop.x >= 0 && drop.y >= 0 ? dl.member_at(drop.x, drop.y) : -1;
+                std::fprintf(stderr, "[items] drag %d,%d -> %d,%d: Djinni %d onto member %d\n", drop.x0, drop.y0,
+                             drop.x, drop.y, from, to);
+                if (to >= 0) djinni_row(from, s.items.djinn_targets.member[std::size_t(to)].hero, "drag");
+                continue;
+            }
             const int dx = drop.x - drop.x0, dy = drop.y - drop.y0;
             if (!m.on_name(drop.x0, drop.y0) || drop.x < 0 || std::abs(dx) < panel_touch::kTapSlop ||
                 std::abs(dx) <= std::abs(dy)) {
@@ -738,6 +1239,23 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (s.hero >= 0) {
             const map_panel::MemberLayout m = map_panel::member_layout(pw, ph);
             const map_panel::ItemsLayout& l = m.l;
+            // Thor fork: the pick over the list takes the taps on it; any
+            // other tap puts it away first. A tap on the result line puts that
+            // away.
+            if (s.pick.kind != map_panel::PickKind::None) {
+                const map_panel::PickLayout k = map_panel::pick_layout(pw, ph, s.pick);
+                if (tap.x >= k.x && tap.y >= k.y && tap.x < k.x + k.w && tap.y < k.y + k.h) {
+                    const int box = k.at(tap.x, tap.y);
+                    std::fprintf(stderr, "[direct] tap at panel %d,%d on the pick: box %d\n", tap.x, tap.y, box);
+                    pick_press(s, *bus, box);
+                    continue;
+                }
+                close_pick(s, "a tap off the pick");
+            } else if (!s.result.empty() && map_panel::result_layout(pw, ph).on(tap.x, tap.y)) {
+                s.result.clear();
+                s.result_until = 0;
+                continue;
+            }
             if (m.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
             if (m.on_name(tap.x, tap.y)) { step_member(1, "name tap"); continue; }
             const int t = m.tab_at(tap.x, tap.y);
@@ -755,6 +1273,12 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             char how[48];
             std::snprintf(how, sizeof(how), "tap at panel %d,%d", tap.x, tap.y);
             if (use_row_at >= 0 && use_row(use_row_at, how)) continue;
+            if (s.tab == map_panel::MemberTab::Djinn && s.items.djinn.rows > 0) {
+                const map_panel::DjinnLayout dl =
+                    map_panel::djinn_layout(pw, ph, s.items.djinn.rows, s.items.djinn_targets.members);
+                if (djinni_row(dl.tile_at(tap.x, tap.y), -1, how)) continue;
+                if (dl.member_at(tap.x, tap.y) >= 0) { say(s, "Drag a Djinni here to give it", true); continue; }
+            }
             std::fprintf(stderr, "[items] tap at panel %d,%d on the list: nothing\n", tap.x, tap.y);
             continue;
         }
@@ -776,7 +1300,24 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     // (shown by the first press, as on the settings pages); A does what a tap
     // on that row does; B closes the page. A tab whose rows do nothing
     // (Equipment, Status) has no highlight, as a tap there does nothing.
-    if (s.hero >= 0 && keys != 0) {
+    if (s.hero >= 0 && keys != 0 && s.pick.kind != map_panel::PickKind::None) {
+        // Thor fork: on a pick the D-pad steps through its boxes, A presses
+        // one, B is its CANCEL; L and R wait until it is put away.
+        namespace pt = panel_touch;
+        const map_panel::PickLayout k = map_panel::pick_layout(pw, ph, s.pick);
+        int& c = s.pick.cursor;
+        if (keys & pt::kB) {
+            for (int i = 0; i < k.boxes; ++i)
+                if (k.box[std::size_t(i)].hit == map_panel::PickHit::Cancel) pick_press(s, *bus, i);
+        } else if (k.boxes > 0 && (keys & (pt::kUpKey | pt::kLeft))) {
+            c = c <= 0 ? k.boxes - 1 : c - 1;
+        } else if (k.boxes > 0 && (keys & (pt::kDownKey | pt::kRight))) {
+            c = c < 0 ? 0 : (c + 1) % k.boxes;
+        } else if (keys & pt::kA) {
+            if (c < 0 || c >= k.boxes) c = 0;
+            else pick_press(s, *bus, c);
+        }
+    } else if (s.hero >= 0 && keys != 0) {
         namespace pt = panel_touch;
         if (keys & pt::kL) set_tab((int(s.tab) + map_panel::kMemberTabs - 1) % map_panel::kMemberTabs, "key L");
         if (keys & pt::kR) set_tab((int(s.tab) + 1) % map_panel::kMemberTabs, "key R");
@@ -785,6 +1326,10 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         if (s.tab == map_panel::MemberTab::Psynergy) {
             n = std::max(0, s.items.psy.rows);
             per_col = psy_per_column(n);
+        }
+        if (s.tab == map_panel::MemberTab::Djinn) {
+            n = std::max(0, s.items.djinn.rows);
+            per_col = map_panel::djinn_per_column(n);
         }
         // The tab or the member changed this frame: its rows are not read yet.
         if (s.items.tab != s.tab || s.items.hero != s.hero) n = 0;
@@ -804,7 +1349,8 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
                     s.cursor = i;
                     std::fprintf(stderr, "[items] key: highlight on row %d\n", s.cursor);
                 } else if (keys & pt::kA) {
-                    use_row(s.cursor, "key A");
+                    if (s.tab == map_panel::MemberTab::Djinn) djinni_row(s.cursor, -1, "key A");
+                    else use_row(s.cursor, "key A");
                 }
             }
         }
@@ -851,10 +1397,22 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     if (s.tab == map_panel::MemberTab::Psynergy) read_psynergy(*bus, unsigned(s.hero), &s.items.psy);
     if (s.tab == map_panel::MemberTab::Status)
         read_status(*bus, unsigned(s.hero), resting->party[std::size_t(at)], &s.items.status);
+    if (s.tab == map_panel::MemberTab::Djinn) {
+        read_djinn(*bus, unsigned(s.hero), &s.items.djinn);
+        map_panel::DjinnTargets& to = s.items.djinn_targets;
+        for (const unsigned h : radial_psynergy::party(*bus))
+            if (int(h) != s.hero && to.members < map_panel::kPickMembers)
+                fill_member(*bus, h, &to.member[std::size_t(to.members++)]);
+    }
+    // Thor fork: the pick over the list and the result line.
+    s.items.pick = s.pick;
+    put_text(s.items.result, s.result);
+    s.items.result_ok = s.result.empty() ? -1 : s.result_ok ? 1 : 0;
     // The highlight, on a row that is there (the list can shrink under it).
     {
         const int n = s.tab == map_panel::MemberTab::Items ? s.items.rows
-                    : s.tab == map_panel::MemberTab::Psynergy ? s.items.psy.rows : 0;
+                    : s.tab == map_panel::MemberTab::Psynergy ? s.items.psy.rows
+                    : s.tab == map_panel::MemberTab::Djinn ? s.items.djinn.rows : 0;
         if (s.cursor >= 0 && n > 0) s.cursor = std::min(s.cursor, n - 1);
         s.items.cursor = s.cursor >= 0 && n > 0 ? s.cursor : -1;
     }
@@ -905,6 +1463,17 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             now += one;
         }
     }
+    if (s.tab == map_panel::MemberTab::Djinn && s.items.djinn.rows >= 0) {
+        now += " | djinn " + std::to_string(s.items.djinn.rows) + ":";
+        static const char* kState[] = {"S", "B", "R"};
+        for (int i = 0; i < s.items.djinn.rows; ++i) {
+            const map_panel::DjinniTile& t = s.items.djinn.tile[std::size_t(i)];
+            now += std::string(" [") + t.name.data() + " " + (t.state >= 0 && t.state < 3 ? kState[t.state] : "-") + "]";
+        }
+    }
+    if (s.pick.kind != map_panel::PickKind::None)
+        now += std::string(" | pick ") + s.pick.title.data() + (s.pick.confirm[0] ? std::string(" [") + s.pick.confirm.data() + "]" : "");
+    if (!s.result.empty()) now += " | result " + s.result;
     if (s.items.cursor >= 0) now += " | highlight " + std::to_string(s.items.cursor);
     if (now != s.logged) {
         s.logged = now;

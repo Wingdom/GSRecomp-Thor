@@ -60,6 +60,7 @@
 #include "random_weapons_tbs.h"
 #include "save_editor_tbs.h"
 #include "companion_screen_tbs.h"
+#include "direct_use_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "../../shared_game/cartridge_label.h"
@@ -6490,6 +6491,7 @@ int main(int argc, char** argv) {
         gsr::run_sheet::tbs::install();
         gsr::save_editor::tbs::install();
         gsr::companion_screen::tbs::install();
+        gsr::direct_use::tbs::install();   // Thor fork: the member page's direct use
         gbarecomp::config_ui_set_cheats_page(gsr::save_editor::draw);
         // Challenge Mode (challenge_mode.h). Its four bytes: save header
         // 0x02000028..2B, saved with the file (block 0 payload +0x28) but never
