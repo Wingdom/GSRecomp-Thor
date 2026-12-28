@@ -56,8 +56,12 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
   another member to give or trade it.
 - **World map:** press R on the world map to see the whole map on the bottom
   screen, with the party marked. The field stays on top. R or B closes it.
-- **Room map:** in towns and dungeons, tap the place name for the whole room,
-  with the party leader marked as they walk.
+- **Room map:** in towns and dungeons, tap **MAP** in the top-right corner (or
+  the place name) for the whole room, with the party leader marked as they
+  walk. Tap the map to zoom in on the leader, and again for the whole room.
+  Where R does nothing in the game the corner reads **R: MAP**, and R opens
+  and closes the map; B closes it too. With a Psynergy shortcut set on R, R
+  stays the game's.
 - **Menus below, game above:** the main and START menus, shops (Buy, Sell,
   Artifacts, Repair), inns, sanctums, the Djinn screens, the title screen,
   New Game questions and name entry all open on the bottom screen.
