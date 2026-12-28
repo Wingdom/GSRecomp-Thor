@@ -31,6 +31,7 @@
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
+#include "runtime_arm.h"
 
 namespace gsr::menu_lists {
 
@@ -317,9 +318,20 @@ inline void trace_entry(std::uint32_t pc, std::uint32_t lr) {
         return lo << 32 | hi;
     }();
     if (range == 0u || pc < std::uint32_t(range >> 32) || pc >= std::uint32_t(range)) return;
+    // GSR_ENTRY_TRACE_FRAMES=<lo>-<hi> (decimal): only those frames.
+    static const std::uint64_t frames = [] {
+        const char* e = std::getenv("GSR_ENTRY_TRACE_FRAMES");
+        if (e == nullptr) return std::uint64_t(0);
+        char* end = nullptr;
+        const std::uint64_t lo = std::strtoull(e, &end, 10);
+        const std::uint64_t hi = *end == '-' ? std::strtoull(end + 1, nullptr, 10) : lo + 1;
+        return lo << 32 | hi;
+    }();
     const gba::GbaPpu* ppu = gbarecomp::active_ppu();
-    std::fprintf(stderr, "[entry] f=%llu pc=%08X lr=%08X\n",
-                 static_cast<unsigned long long>(ppu ? ppu->frame_count() : 0), pc, lr);
+    const std::uint64_t f = ppu ? ppu->frame_count() : 0;
+    if (frames != 0u && (f < (frames >> 32) || f >= (frames & 0xFFFFFFFFu))) return;
+    std::fprintf(stderr, "[entry] f=%llu pc=%08X lr=%08X r0-3=%X,%X,%X,%X\n", static_cast<unsigned long long>(f), pc,
+                 lr, g_cpu.R[0], g_cpu.R[1], g_cpu.R[2], g_cpu.R[3]);
 }
 
 // GSR_RAM_POKE=<frame>@<hex addr>=<hex byte>[,...] (research): writes the
