@@ -14,6 +14,10 @@
 // around each address are identical in place in Reloaded 1.83a, Dawn of
 // Djinn 2.0.5 Veteran and Jenna Edition 1.0.0 Modern. Dawn of Djinn Casual
 // takes Veteran's values: the two differ only in tuning (owner, 2026-12-21).
+// 2026-12-28: 0x080844EC, the characters' ROM data (the member page's Status
+// tab, party_items.h), is a table, not a site: its getter 0x08078ED8 names it
+// and that getter, the element-level sum 0x080797FC and the table's element
+// bytes are identical in place in the three ROMs above (Casual takes Veteran's).
 THOR_REVISION("rl")
 THOR_REVISION("dc")
 THOR_REVISION("dv")
@@ -25,6 +29,7 @@ THOR_ROM_ADDR(0x0802489Cu, 0x0802489Cu, 0x0802489Cu, 0x0802489Cu, 0x0802489Cu)
 THOR_ROM_ADDR(0x08025104u, 0x08025104u, 0x08025104u, 0x08025104u, 0x08025104u)
 THOR_ROM_ADDR(0x080258C6u, 0x080258C6u, 0x080258C6u, 0x080258C6u, 0x080258C6u)
 THOR_ROM_ADDR(0x08026028u, 0x08026028u, 0x08026028u, 0x08026028u, 0x08026028u)
+THOR_ROM_ADDR(0x080844ECu, 0x080844ECu, 0x080844ECu, 0x080844ECu, 0x080844ECu)
 THOR_ROM_ADDR(0x080A3762u, 0x080A3762u, 0x080A3762u, 0x080A3762u, 0x080A3762u)
 THOR_ROM_ADDR(0x080A3B22u, 0x080A3B22u, 0x080A3B22u, 0x080A3B22u, 0x080A3B22u)
 THOR_ROM_ADDR(0x080A4350u, 0x080A4350u, 0x080A4350u, 0x080A4350u, 0x080A4350u)

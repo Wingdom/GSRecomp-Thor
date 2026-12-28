@@ -240,8 +240,22 @@ inline const gsr::panel_frame::GameMap kGameMap{
 // card decides whether to stand down (pregame_panel.h at_capture).
 inline void at_capture() { gsr::panel_frame::at_capture(kGameMap); }
 
+// The member page's Status tab (party_items.h read_status): the characters'
+// ROM data, 0xB4 bytes each (the getter 0x08078ED8), the base element levels
+// at +0x92. A revision the fork has not measured gets none.
+inline void install_status_game() {
+    static const bool once = [] {
+        if (gs::thor::measured()) gsr::party_items::status_game() = {GS_ROM(0x080844ECu), 0xB4u, 0x92u};
+        return true;
+    }();
+    (void)once;
+}
+
 // One frame's panel (panel_frame.h), once per presented frame from
 // golden_sun_present_override() in runner_main.cpp.
-inline void publish_from_bus() { gsr::panel_frame::publish_from_bus(kGameMap); }
+inline void publish_from_bus() {
+    install_status_game();
+    gsr::panel_frame::publish_from_bus(kGameMap);
+}
 
 }  // namespace tbs_map_panel

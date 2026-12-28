@@ -14,6 +14,10 @@
 // Measured 2026-12-21 (thor/notes/2026-12-21-romhacks.md): the 0x80 bytes
 // around each address are identical in place in Reloaded 1.83 and Maheo Hack
 // 2.0. Balance Age: dropped (owner, 2026-12-21), not measured.
+// 2026-12-28: 0x080C0F4C, the characters' ROM data (the member page's Status
+// tab, party_items.h), is a table, not a site: its getter 0x080AF79C names it
+// and that getter, the element-level sum 0x080AFFAC and the table's element
+// bytes are identical in place in both.
 TLA_THOR_REVISION("rl")
 TLA_THOR_REVISION("mh")
 TLA_THOR_ROM_ADDR(0x0804476Au, 0x0804476Au, 0x0804476Au, 0)
@@ -23,6 +27,7 @@ TLA_THOR_ROM_ADDR(0x080490BEu, 0x080490BEu, 0x080490BEu, 0)
 TLA_THOR_ROM_ADDR(0x08049958u, 0x08049958u, 0x08049958u, 0)
 TLA_THOR_ROM_ADDR(0x0804A0DEu, 0x0804A0DEu, 0x0804A0DEu, 0)
 TLA_THOR_ROM_ADDR(0x0804A814u, 0x0804A814u, 0x0804A814u, 0)
+TLA_THOR_ROM_ADDR(0x080C0F4Cu, 0x080C0F4Cu, 0x080C0F4Cu, 0)
 TLA_THOR_ROM_ADDR(0x080FA726u, 0x080FA726u, 0x080FA726u, 0)
 TLA_THOR_ROM_ADDR(0x080FAAD8u, 0x080FAAD8u, 0x080FAAD8u, 0)
 TLA_THOR_ROM_ADDR(0x080FB2EAu, 0x080FB2EAu, 0x080FB2EAu, 0)
