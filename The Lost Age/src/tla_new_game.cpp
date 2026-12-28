@@ -1148,12 +1148,17 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                                                                 {TLA_ROM(0x080485FEu), true}};
             gsr::menu_lists::on_frame_call(lr, g_cpu.R, kGrids, kLists, kDjinn, kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
-            // (thor/notes/2026-12-09-battle-touch.md).
+            // (thor/notes/2026-12-09-battle-touch.md); which picker and its
+            // entries (Thor fork, thor/notes/2026-12-28-battle-menu.md).
             static const gsr::menu_lists::PagedSite kPaged[] = {
-                {TLA_ROM(0x0804A814u), Slot{8, 0}, Slot{11, 0}, Slot{-1, 0x44}, 5},   // Psynergy
-                {TLA_ROM(0x080490BEu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},  // Djinn
-                {TLA_ROM(0x08049958u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},  // Summon
-                {TLA_ROM(0x0804A0DEu), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},    // Item
+                {TLA_ROM(0x0804A814u), Slot{8, 0}, Slot{11, 0}, Slot{-1, 0x44}, 5,
+                 gsr::menu_lists::Picker::Psynergy, Slot{-1, 0x48}},  // Psynergy
+                {TLA_ROM(0x080490BEu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5,
+                 gsr::menu_lists::Picker::Djinn, Slot{-1, 0x38}},  // Djinn
+                {TLA_ROM(0x08049958u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4,
+                 gsr::menu_lists::Picker::Summon, Slot{-1, 0xF0}, true},  // Summon
+                {TLA_ROM(0x0804A0DEu), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5,
+                 gsr::menu_lists::Picker::Item, Slot{-1, 0x4C}},  // Item
             };
             // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+14];
             // the HP box's members at [0x03000024]+0x58.

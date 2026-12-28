@@ -27,6 +27,10 @@
 // 0x1E0 bytes in both ROMs (Maheo changed bytes just before the veneer
 // 0x080AD008, not the veneer). Both changed the stat routine itself
 // (0x080AD3F8 + 0x1C): the veneer calls each hack's own.
+// 2026-12-28: 0x080C150C, the summon table (the battle menu's Summon list,
+// battle_menu.h): its getter 0x080AFF7C and builder 0x080AFF28 are identical
+// in place in both and the getter's literal names it; both retune the Djinn
+// three summons need (entries 26-28), which the menu reads live.
 TLA_THOR_REVISION("rl")
 TLA_THOR_REVISION("mh")
 TLA_THOR_ROM_ADDR(0x08014D78u, 0x08014D78u, 0x08014D78u, 0)
@@ -46,6 +50,7 @@ TLA_THOR_ROM_ADDR(0x080AD170u, 0x080AD170u, 0x080AD170u, 0)
 TLA_THOR_ROM_ADDR(0x080AD178u, 0x080AD178u, 0x080AD178u, 0)
 TLA_THOR_ROM_ADDR(0x080B0E40u, 0x080B0E40u, 0x080B0E40u, 0)
 TLA_THOR_ROM_ADDR(0x080C0F4Cu, 0x080C0F4Cu, 0x080C0F4Cu, 0)
+TLA_THOR_ROM_ADDR(0x080C150Cu, 0x080C150Cu, 0x080C150Cu, 0)
 TLA_THOR_ROM_ADDR(0x080FA726u, 0x080FA726u, 0x080FA726u, 0)
 TLA_THOR_ROM_ADDR(0x080FAAD8u, 0x080FAAD8u, 0x080FAAD8u, 0)
 TLA_THOR_ROM_ADDR(0x080FB2EAu, 0x080FB2EAu, 0x080FB2EAu, 0)

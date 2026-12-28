@@ -207,11 +207,22 @@ inline bool pregame_use_sites(gsr::member_use::Sites* out) {
     *out = s;
     return true;
 }
+// Our own battle menu (shared_game/battle_menu.h): the battle's context
+// [0x03000024] and its ally list +0x58 (the target pick's, tla_new_game.cpp),
+// and the summon table 0x080C150C, 29 entries (its getter 0x080AFF7C;
+// thor/notes/2026-12-28-battle-menu.md).
+inline bool pregame_battle_menu(gsr::battle_menu::Sites* out) {
+    if (!tla_rom::thor::measured()) return false;   // the fork's addresses, not measured here
+    static const gsr::battle_menu::Sites s{0x03000024u, 0x58u, TLA_ROM(0x080C150Cu), 29};
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
                                          &pregame_field_menu_open, &pregame_battle_active,
                                          &pregame_shop_open, &tla_save_files_list,
-                                         &pregame_pause_cursor, &tla_qol_list, &pregame_use_sites};
+                                         &pregame_pause_cursor, &tla_qol_list, &pregame_use_sites,
+                                         &pregame_battle_menu};
 
 inline const gsr::panel_frame::GameMap kGameMap{
     kMapW, kMapH, kScale, tla_flat_map::kRowBytes, tla_flat_map::kMapNumber,

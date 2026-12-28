@@ -26,6 +26,10 @@
 // place from the address on for at least 0x171 bytes in the three ROMs, and
 // the 0x80 bytes around it too (Casual takes Veteran's). Reloaded changed the
 // stat routine itself (0x08077428 + 0x1C): the veneer calls Reloaded's own.
+// 2026-12-28: 0x08084A9C, the summon table (the battle menu's Summon list,
+// battle_menu.h): its getter 0x080797D4 and builder 0x0807977C are identical
+// in place (±0x40), the getter's literal names it, and its 16 entries are the
+// same bytes in the three ROMs (Casual takes Veteran's).
 THOR_REVISION("rl")
 THOR_REVISION("dc")
 THOR_REVISION("dv")
@@ -46,6 +50,7 @@ THOR_ROM_ADDR(0x080771C0u, 0x080771C0u, 0x080771C0u, 0x080771C0u, 0x080771C0u)
 THOR_ROM_ADDR(0x080771C8u, 0x080771C8u, 0x080771C8u, 0x080771C8u, 0x080771C8u)
 THOR_ROM_ADDR(0x080771D0u, 0x080771D0u, 0x080771D0u, 0x080771D0u, 0x080771D0u)
 THOR_ROM_ADDR(0x080844ECu, 0x080844ECu, 0x080844ECu, 0x080844ECu, 0x080844ECu)
+THOR_ROM_ADDR(0x08084A9Cu, 0x08084A9Cu, 0x08084A9Cu, 0x08084A9Cu, 0x08084A9Cu)
 THOR_ROM_ADDR(0x080A3762u, 0x080A3762u, 0x080A3762u, 0x080A3762u, 0x080A3762u)
 THOR_ROM_ADDR(0x080A3B22u, 0x080A3B22u, 0x080A3B22u, 0x080A3B22u, 0x080A3B22u)
 THOR_ROM_ADDR(0x080A4350u, 0x080A4350u, 0x080A4350u, 0x080A4350u, 0x080A4350u)

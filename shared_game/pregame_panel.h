@@ -101,6 +101,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "battle_menu.h"
 #include "battle_view.h"
 #include "enemy_hp_bar.h"
 #include "env_flag.h"
@@ -230,6 +231,9 @@ struct Game {
     // The party panel's tap-to-use (member_use.h): the list sites its walk
     // goes through. Null or false: the member page's rows stay view-only.
     bool (*use_sites)(gsr::member_use::Sites* out) = nullptr;
+    // Our own battle menu (battle_menu.h, Thor fork 2026-12-28): the battle's
+    // places it reads. Null or false: the game's interface, mirrored.
+    bool (*battle_menu)(gsr::battle_menu::Sites* out) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -479,6 +483,7 @@ inline void refresh_enabled() {
     state().enabled = gbarecomp::game_option_get(kOptionKey, 1) != 0;
     state().field_menu_enabled = gbarecomp::game_option_get(kFieldMenuOptionKey, 1) != 0;
     state().battle_enabled = gbarecomp::game_option_get(kBattleOptionKey, 1) != 0;
+    gsr::battle_menu::refresh_enabled();
 }
 
 // The menu latch, for the party panel's gate: while it is set the game is on
@@ -1822,6 +1827,22 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     }
     if (allowed && st.screen == Screen::Battle) want_bg_prio = kBattleBgPrio0;
     const unsigned show_bg = want_bg | applied_bg, show_obj = want_obj | applied_obj;
+    // Our own battle menu (battle_menu.h): the step the game is on, and
+    // whether this page shows it (else the mirror below, as before). The
+    // top screen hides the same layers either way.
+    namespace bm = gsr::battle_menu;
+    gsr::panel_touch::page_keys_elsewhere() = false;
+    bm::Sites bm_sites;
+    gsr::menu_lists::View bm_list;
+    bool battle_ours = false;
+    if (allowed && st.screen == Screen::Battle && bm::state().enabled && g.battle_menu != nullptr &&
+        g.battle_menu(&bm_sites)) {
+        const bool have = current_list(g, bus, ppu->frame_count(), &bm_list);
+        battle_ours = bm::begin(*bus, bm_list, have, ppu->frame_count(),
+                                (bus->io().raw()[0x130] & 0x01u) == 0u);
+    } else {
+        bm::stand_down();
+    }
     const unsigned show_bg_prio = want_bg_prio | applied_bg_prio;
 
     // New Game's questions, the letter grid included. Shown below while
@@ -1998,6 +2019,42 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             }
         }
         gsr::panel_touch::drop_taps();
+    } else if (battle_ours) {
+        // Our battle menu takes every tap, and the controller while it shows
+        // something to choose (panel_touch.h §6). A pick walks the game's
+        // cursor to the entry by its id and presses A (the list walk below);
+        // Back is B.
+        namespace pt = gsr::panel_touch;
+        const bool keys = bm::wants_keys();
+        pt::set_page_wants_keys(keys ? pt::kPageKeys : 0);
+        pt::page_keys_elsewhere() = keys;
+        const std::uint64_t now = ppu->frame_count();
+        const bool settled =
+            st.menu_target < 0 && st.walk_target < 0 && pt::idle() &&
+            !(st.a_seen && now >= st.last_a_frame && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
+            !(st.b_seen && now >= st.last_b_frame && now - st.last_b_frame <= std::uint64_t(kMenuAfterA));
+        const bm::Action a = bm::touch(settled, now);
+        const gsr::menu_lists::View& lv = bm::state().lv;
+        if (a.kind == bm::Action::Kind::Walk && a.entry >= 0) {
+            st.menu_target = a.entry;
+            st.menu_id = a.id;
+            st.menu_steps = 0;
+            st.menu_first = lv.first;
+            st.menu_end = a.end;
+            st.menu_site = lv.site;
+            st.menu_screen = st.screen;
+            st.menu_since = now;
+            std::fprintf(stderr, "[battle menu] walk to entry %d (id %X)%s at frame %llu\n", a.entry, unsigned(a.id),
+                         a.end == gsr::menu_lists::End::None ? ", aim only" : "", static_cast<unsigned long long>(now));
+            GSR_PANEL_LOG("battle menu walk entry=%d id=%X aim=%d", a.entry, unsigned(a.id),
+                          int(a.end == gsr::menu_lists::End::None));
+        } else if (a.kind == bm::Action::Kind::Press) {
+            pt::press(a.keys);
+            std::fprintf(stderr, "[battle menu] press 0x%03X at frame %llu\n", unsigned(a.keys),
+                         static_cast<unsigned long long>(now));
+            GSR_PANEL_LOG("battle menu press 0x%03X", unsigned(a.keys));
+        }
+        pt::drop_taps();
     } else if (allowed &&
                (st.screen == Screen::FieldMenu || st.screen == Screen::Shop || st.screen == Screen::Battle) &&
                current_list(g, bus, ppu->frame_count(), &list_view)) {
@@ -2369,8 +2426,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             abandon = "the list went away";
         else if (now - st.menu_since > std::uint64_t(kWalkFrames))
             abandon = "timed out";
-        else if (v.first != st.menu_first)
-            abandon = "the list scrolled";
+        else if (v.first != st.menu_first &&
+                 !(v.kind == gsr::menu_lists::Kind::Paged && st.menu_id >= 0 && v.rows > 0))
+            abandon = "the list scrolled";   // a picker walked by id turns its own pages
         else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
             const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
             const bool dj = v.kind == gsr::menu_lists::Kind::Djinn;
@@ -2403,8 +2461,18 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                  want, static_cast<unsigned long long>(now), st.menu_steps);
                 GSR_PANEL_LOG("touch list A entry=%d moves=%d", want, st.menu_steps);
                 st.menu_target = -1;
-            } else if (st.menu_steps >= (dj ? v.cols + gsr::menu_lists::kDjinnAnyRow : v.count)) {
+            } else if (st.menu_steps >= (dj ? v.cols + gsr::menu_lists::kDjinnAnyRow
+                                         : v.kind == gsr::menu_lists::Kind::Paged ? v.count + v.rows : v.count)) {
                 abandon = "too many moves";
+            } else if (v.kind == gsr::menu_lists::Kind::Paged && st.menu_id >= 0 && v.rows > 0 &&
+                       want / v.rows != v.cursor / v.rows) {
+                // A battle picker's entry on another page (our battle menu
+                // shows them all): Left/Right turn the game's page.
+                const bool forward = want > v.cursor;
+                gsr::panel_touch::press(forward ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft);
+                ++st.menu_steps;
+                std::fprintf(stderr, "[touch] list: %s at frame %llu (page of entry %d -> %d)\n",
+                             forward ? "Right" : "Left", static_cast<unsigned long long>(now), v.cursor, want);
             } else {
                 // Rows first (Up/Down), then cells along the row (Left/Right).
                 // Djinn: columns (Left/Right) first, then rows (Up/Down).
@@ -2561,6 +2629,17 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         (want_bg == 0u && want_obj == 0u && in_play(st.applied_screen));
     if ((show_bg & kMenuBg) && st.screen != Screen::NameEntry && g.paint_overlays != nullptr)
         g.paint_overlays(st.mirror.data(), kW, kH);
+    // Our battle menu's command icons: the icon row's own layer, alone (no
+    // highlight over the chosen one), until every icon shown is kept.
+    if (battle_ours && bm_list.kind == gsr::menu_lists::Kind::Grid) {
+        const int x0 = gsr::menu_lists::icon_row_x0(oam, bm_list.cursor);
+        if (bm::wants_icons(bm_list, x0)) {
+            static std::array<std::uint8_t, kW * kH * 3> icons{};
+            if (ppu->render_latched_scene_showing(icons.data(), pal.data(), 0u, 0u, kBattleBgPrio0, false))
+                bm::take_icons(bm_list, x0, icons.data(), kW, gsr::map_panel::kPreGroundR,
+                               gsr::map_panel::kPreGroundG, gsr::map_panel::kPreGroundB);
+        }
+    }
     // Battle, picking an enemy: every candidate's name in the label window
     // (map_panel.h PreGameView::names), so any of them can be tapped. Made
     // here, before the pointer's copy is drawn: with the names up the copy
@@ -2716,6 +2795,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // Layout.
     gsr::map_panel::PreGameView& v = st.view;
     v.mirror = st.mirror.data();
+    v.battle = nullptr;
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
     v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
@@ -2904,6 +2984,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                 offsetof(gsr::map_panel::PreGameView::Names, text) + sizeof v.names.text, h);
     h ^= v.mirror == nullptr ? 0x7F4A7C15u : 0u;
     v.hash = h;
+    // Our battle menu: drawn instead of the mirror (which its Wait step shows).
+    if (battle_ours) {
+        v.battle = bm::build(*bus, bm_sites, st.mirror.data(), h);
+        if (v.battle != nullptr) v.hash = v.battle->hash ^ 0x5BD1E995u;
+    }
     return &v;
 }
 

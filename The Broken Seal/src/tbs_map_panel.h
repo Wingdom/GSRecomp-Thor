@@ -221,12 +221,22 @@ inline bool tbs_pregame_use_sites(gsr::member_use::Sites* out) {
     *out = s;
     return true;
 }
+// Our own battle menu (shared_game/battle_menu.h): the battle's context
+// [0x03001E74] and its ally list +0x58 (the target pick's, runner_ram_code.cpp),
+// and the summon table 0x08084A9C, 16 entries (its getter 0x080797D4;
+// thor/notes/2026-12-28-battle-menu.md).
+inline bool tbs_pregame_battle_menu(gsr::battle_menu::Sites* out) {
+    if (!gs::thor::measured()) return false;   // the fork's addresses, not measured here
+    static const gsr::battle_menu::Sites s{gs::ram(0x03001E74u), 0x58u, GS_ROM(0x08084A9Cu), 16};
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
                                          &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
                                          &tbs_pregame_shop_open, &tbs_pregame_save_list,
                                          &tbs_pregame_pause_cursor, &tbs_pregame_qol_list,
-                                         &tbs_pregame_use_sites};
+                                         &tbs_pregame_use_sites, &tbs_pregame_battle_menu};
 
 // The console's window IS the whole map here: BG1 does not scroll and its
 // tilemap covers the picture exactly, so the composer draws no rectangle

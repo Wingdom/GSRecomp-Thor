@@ -473,6 +473,11 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     // The menus A and START open, and their screens, on the bottom screen.
     {gsr::pregame::kFieldMenuSwitchLabel, gsr::pregame::kFieldMenuSwitchCaption,
      gsr::pregame::kFieldMenuOptionKey, 1},
+    // Battle on the bottom screen as our own battle menu (Thor fork,
+    // 2026-12-28), else the game's interface, mirrored. Before the battle
+    // switch: the table's last row is the one F1 > Game lists (qol set_switches).
+    {gsr::battle_menu::kSwitchLabel, gsr::battle_menu::kSwitchCaption,
+     gsr::battle_menu::kOptionKey, 1},
     // Battle's interface on the bottom screen.
     {gsr::pregame::kBattleSwitchLabel, gsr::pregame::kBattleSwitchCaption,
      gsr::pregame::kBattleOptionKey, 1}};
