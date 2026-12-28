@@ -787,13 +787,18 @@ struct Room {
     std::array<char, 2 * kNameChars + 1> name{};
 };
 
-// One geometry for the composer and the hit-test: the tabs and Back as the
-// member page has them, then the tab's own grid or lists.
+// One geometry for the composer and the hit-test: the tabs on Back's row,
+// each one as wide as the widest label needs and never narrower than Back
+// (the owner's floor for a tap target, 2026-12-28), then the tab's own grid
+// or lists. A tab's touch area runs from the panel's top to the list, from
+// the panel's left edge (first tab), meeting its neighbour halfway across the
+// gap, and halfway into the gap before the count (last tab): never onto Back.
 struct TrackersLayout {
     ItemsLayout l;
     int label_scale = 1;
     std::array<int, kTrackerTabs> tab_x{}, tab_w{};
     int tab_y = 0, tab_h = 0;
+    int tab_gap = 0, count_x = 0;           // between the tabs; the count beside them
     // DJINN
     int cell = 0, grid_x = 0, head_h = 0, head_scale = 1, rows = 1, section_h = 0;
     int detail_y = 0, detail_scale = 1;
@@ -802,10 +807,13 @@ struct TrackersLayout {
     int arrows_y = 0, arrows_h = 0;
     int list2_x = 0, list2_w = 0, treasure_row_h = 0;
     int tab_at(int x, int y) const {
-        for (int i = 0; i < kTrackerTabs; ++i)
-            if (x >= tab_x[std::size_t(i)] && x < tab_x[std::size_t(i)] + tab_w[std::size_t(i)] && y >= tab_y &&
-                y < tab_y + tab_h)
-                return i;
+        if (y < 0 || y >= l.list_y || x < 0) return -1;
+        for (int i = 0; i < kTrackerTabs; ++i) {
+            const std::size_t k = std::size_t(i);
+            const int end = i + 1 < kTrackerTabs ? (tab_x[k] + tab_w[k] + tab_x[k + 1]) / 2
+                                                 : (tab_x[k] + tab_w[k] + count_x) / 2;
+            if (x < end) return i;
+        }
         return -1;
     }
     int section_y(int e) const { return l.list_y + e * section_h; }
@@ -842,14 +850,20 @@ inline TrackersLayout trackers_layout(int pw, int ph, int per_element, int colum
     t.label_scale = std::max(1, 3 * u / 4);
     t.tab_y = l.back_y;
     t.tab_h = l.back_h;
-    int x = 3 * u;
+    t.tab_gap = u;
+    int w = l.back_w;
     for (int i = 0; i < kTrackerTabs; ++i) {
         int n = 0;
         while (kTrackerTabNames[i][n]) ++n;
-        t.tab_x[std::size_t(i)] = x;
-        t.tab_w[std::size_t(i)] = n * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
-        x += t.tab_w[std::size_t(i)] + u;
+        w = std::max(w, n * 8 * t.label_scale - 3 * t.label_scale + 4 * u);
     }
+    int x = 3 * u;
+    for (int i = 0; i < kTrackerTabs; ++i) {
+        t.tab_x[std::size_t(i)] = x;
+        t.tab_w[std::size_t(i)] = w;
+        x += w + t.tab_gap;
+    }
+    t.count_x = x - t.tab_gap + 3 * u;
     const int bottom = ph - 3 * u;
     // DJINN: four sections down the page, each a header line over its rows;
     // the cells as large as both directions allow; two lines below for the
@@ -1938,7 +1952,8 @@ inline void compose_trackers(const Paint& p, const Trackers* tr) {
         const int tx = t.tab_x[std::size_t(i)], tw = t.tab_w[std::size_t(i)];
         if (on) p.fill(tx, t.tab_y, tw, t.tab_h, 24, 27, 38);
         p.frame(tx, t.tab_y, tw, t.tab_h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
-        p.text(tx + 2 * u, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, kTrackerTabNames[i], t.label_scale,
+        const int lx = tx + (tw - Paint::text_width(kTrackerTabNames[i], t.label_scale) + 3 * t.label_scale) / 2;
+        p.text(lx, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, kTrackerTabNames[i], t.label_scale,
                on ? kEdgeR : kDimR, on ? kEdgeG : kDimG, on ? kEdgeB : kDimB);
     }
     p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
@@ -1955,8 +1970,7 @@ inline void compose_trackers(const Paint& p, const Trackers* tr) {
         for (int e = 0; e < kElements; ++e)
             for (int i = 0; i < per; ++i) found += int((tr->have[std::size_t(e)] >> i) & 1u);
         std::snprintf(line, sizeof(line), "%d/%d", found, kElements * per);
-        const int after = t.tab_x[kTrackerTabs - 1] + t.tab_w[kTrackerTabs - 1] + 3 * u;
-        p.text(after, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line, t.label_scale, kTextR, kTextG, kTextB);
+        p.text(t.count_x, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line, t.label_scale, kTextR, kTextG, kTextB);
         for (int e = 0; e < kElements; ++e) {
             const std::uint8_t* c = kGem[e];
             const int y0 = t.section_y(e);
@@ -2028,8 +2042,7 @@ inline void compose_trackers(const Paint& p, const Trackers* tr) {
     if (tr->places < 0) return;
     const int ts = t.text_scale;
     std::snprintf(line, sizeof(line), "%s %d/%d", tr->chests_only ? "CHESTS" : "", tr->total_done, tr->total);
-    const int after = t.tab_x[kTrackerTabs - 1] + t.tab_w[kTrackerTabs - 1] + 3 * u;
-    p.text(after, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line[0] == ' ' ? line + 1 : line, t.label_scale,
+    p.text(t.count_x, t.tab_y + (t.tab_h - 7 * t.label_scale) / 2, line[0] == ' ' ? line + 1 : line, t.label_scale,
            kTextR, kTextG, kTextB);
     const int pages = std::max(1, (tr->places + t.per_page - 1) / t.per_page);
     const int page = std::clamp(int(tr->page), 0, pages - 1);
