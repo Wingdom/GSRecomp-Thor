@@ -23,13 +23,9 @@
 #include "treasure_randomizer_tbs.h"
 #include "seamless_mode.h"
 #include "save_files_tbs.h"
-#include "walk_through_walls.h"
-#include "developer_session.h"
 #include "text_speed_cheat.h"
-#include "settings_page.h"
 #include "tbs_map_panel.h"
 #include "../../shared_game/settings_help.h"
-#include "battle_speed.h"
 #include "../../shared_game/auto_field_psynergy_labels.h"
 #include "../../shared_game/code_box.h"
 #include "../../shared_game/enemy_hp_bar.h"
@@ -40,6 +36,8 @@
 #include "../../shared_game/reward_cheats.h"
 #include "host_config_ui.h"
 #include "gba_ppu.h"
+#include "settings_page.h"
+#include "battle_speed.h"
 #include "../../shared_game/challenge_mode.h"
 #include "runtime.h"
 #include "runtime_arm.h"
@@ -439,7 +437,6 @@ void seamless_frame_end() {
     gbarecomp::request_exit(gbarecomp::seamless::kExitCodeBase + g_seamless_slot);
 }
 
-// Developer sessions also list the developer-only cheats after these.
 const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     {gsr::auto_field_psynergy::kSwitchLabel, gsr::auto_field_psynergy::kSwitchCaption,
      gsr::auto_field_psynergy::kOptionKey},
@@ -478,10 +475,7 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
      gsr::pregame::kFieldMenuOptionKey, 1},
     // Battle's interface on the bottom screen.
     {gsr::pregame::kBattleSwitchLabel, gsr::pregame::kBattleSwitchCaption,
-     gsr::pregame::kBattleOptionKey, 1},
-    {gbarecomp::walk_through_walls::kSwitchLabel,
-     gbarecomp::walk_through_walls::kSwitchCaption,
-     gbarecomp::walk_through_walls::kOptionKey}};
+     gsr::pregame::kBattleOptionKey, 1}};
 const int kGameSwitchCount = static_cast<int>(std::size(kGameSwitches));
 
 std::uint16_t cheat_menu_keyinput_filter(std::uint16_t keyinput) {
