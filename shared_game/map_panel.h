@@ -879,13 +879,17 @@ inline TrackersLayout trackers_layout(int pw, int ph, int per_element, int colum
     t.section_h = t.head_h + t.rows * t.cell;
     t.grid_x = l.list_x + (l.list_w - columns * t.cell) / 2;
     // TREASURE: the places down the left half, a page at a time, arrows under
-    // them; the chosen place's treasures on the right.
+    // them; the chosen place's treasures on the right. Each place row (drawn
+    // one unit short of its pitch) and the arrows' bar are at least Back's
+    // height, the owner's floor for a tap target; the rows share out what is
+    // left over, so the last one ends at the arrows.
     t.text_scale = std::max(1, u / 2);
     t.place_w = (l.list_w - 3 * u) / 2;
-    t.arrows_h = 12 * u;
+    t.arrows_h = std::max(l.back_h, 12 * u);
     t.arrows_y = bottom - t.arrows_h;
-    t.place_row_h = 11 * u;
-    t.per_page = std::max(1, (t.arrows_y - u - l.list_y) / t.place_row_h);
+    const int rows_h = t.arrows_y - u - l.list_y;
+    t.per_page = std::max(1, rows_h / (l.back_h + u));
+    t.place_row_h = std::max(l.back_h + u, rows_h / t.per_page);
     t.list2_x = l.list_x + t.place_w + 3 * u;
     t.list2_w = l.list_x + l.list_w - t.list2_x;
     t.treasure_row_h = 10 * t.text_scale;
