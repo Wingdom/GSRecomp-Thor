@@ -7,7 +7,7 @@ the party, menus, map and battle commands sit on the touch screen below.
 This is an unofficial fork of
 [Golden Sun Recompiled](https://github.com/Shmargus/GSRecomp), which turns
 the Game Boy Advance games into native programs by static recompilation. This
-fork builds only the Android app.
+fork, based on its 0.9.7, builds only the Android app.
 
 <p align="center">
   <img src="screenshots/press-start.png" width="45%" alt="Golden Sun on the AYN Thor: the title screen on top, PRESS START on the bottom screen">
@@ -79,7 +79,8 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 ### From Golden Sun Recompiled
 
 Quality of Life options (walking speed, encounter rate, battle speed and
-more), Randomizer and Challenge Mode, wider views, and music mods. The
+more), Randomizer and Challenge Mode, cheats (now also walking through
+walls), wider views, and music mods. The
 Romhack button loads Golden Sun Reloaded, Dawn of Djinn and Jenna Edition
 (The Broken Seal) and Golden Sun Reloaded and Maheo Hack (The Lost Age) from
 your patched ROM. Reloaded for The Broken Seal is played on the Thor; the
@@ -221,3 +222,6 @@ made on first use: keep it, or a new APK will not install over the old one.
 - Vincent Dortel aka [Juste-D](https://www.youtube.com/@JusteDni), for the
   remastered soundtracks and his permission to share them.
 - David Reid, for [dr_flac](https://github.com/mackron/dr_libs).
+- [ethubert](https://github.com/ethubert), for Golden Sun Recompiled's own
+  second screen (0.9.7). This app shows its bottom screen instead wherever
+  it finds one, so only one of the two is ever up.
