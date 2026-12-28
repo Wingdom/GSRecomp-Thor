@@ -105,6 +105,7 @@
 #include "../../shared_game/run_sheet.h"
 #include "../../shared_game/save_editor.h"
 #include "../../shared_game/companion_screen.h"
+#include "direct_use_tla.h"
 #include "../../shared_game/name_scroll.h"
 #include "../../shared_game/name_entry.h"
 #include "../../shared_game/menu_lists.h"
@@ -1057,6 +1058,7 @@ void tla_install_new_game(gbarecomp::RunOptions& options) {
     gsr::save_editor::install(editor_game());
     gbarecomp::config_ui_set_cheats_page(gsr::save_editor::draw);
     install_second_screen();
+    gsr::direct_use::tla::install(rw_game());   // Thor fork: the member page's direct use
 }
 
 bool tla_new_game_on_entry(std::uint32_t pc) {
@@ -1170,6 +1172,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         repair_set_djinn_counts();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
         gsr::companion_screen::frame();
+        gsr::direct_use::frame();   // Thor fork: the member page's direct use
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
         hold_entry(pc);

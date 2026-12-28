@@ -86,6 +86,17 @@ struct Sites {
     std::uint32_t psy_list = 0;
 };
 
+// Thor fork (direct_use.h): this game's Sites as pregame_panel.h read them
+// this frame, for the Use rule (item_usable) outside the walk.
+inline Sites& sites() {
+    static Sites s;
+    return s;
+}
+inline bool& sites_read() {
+    static bool read = false;
+    return read;
+}
+
 // The main menu's options by id (pregame_panel.h kMenuIds): 01 0F 02 07,
 // Psynergy Djinn Item Status, measured both games; 01 02 07 before the first
 // Djinni (main_menu_place).

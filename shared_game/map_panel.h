@@ -595,11 +595,60 @@ struct StatusPage {
     std::array<std::int32_t, kElements> power{{-1, -1, -1, -1}}, resist{{-1, -1, -1, -1}};
 };
 
+// The DJINN tab (Thor fork, 2026-12-28; party_items.h read_djinn): the
+// member's Djinn in the game's order (Venus, Mercury, Mars, Jupiter, then the
+// index), each Set, on Standby or Recovering. A tap opens the Djinni's pick
+// (Pick below); the game's own routines do the rest (direct_use.h).
+inline constexpr int kDjinnTiles = 32;
+struct DjinniTile {
+    std::int32_t element = -1, index = -1;
+    std::int32_t state = -1;                 // 0 Set, 1 Standby, 2 Recovering; -1 not read
+    std::array<char, kItemChars> name{};
+};
+struct DjinnPage {
+    std::int32_t rows = -1;                  // -1: not read
+    std::array<DjinniTile, kDjinnTiles> tile{};
+};
+// Rows a column: eight while two columns hold them all, else sixteen (each
+// still as tall as Back on both panels), as the Psynergy tab.
+inline int djinn_per_column(int rows) { return rows <= 16 ? 8 : 16; }
+
+// What the member page asks over its list (Thor fork, 2026-12-28): whom an
+// item or a heal is for, what a Djinni does (Set or Standby, or Give or Trade
+// to a member, with the game's own preview of the class and stats), or which
+// of the receiver's Djinn a Trade takes. Filled by party_items.h.
+enum class PickKind : std::int32_t { None = 0, Target = 1, Djinni = 2, Trade = 3 };
+inline constexpr int kPickMembers = 8, kPreviewLines = 8, kPreviewChars = 48;
+struct PickMember {
+    std::int32_t hero = -1;
+    std::array<char, kNameChars> name{};
+    std::int32_t hp = -1, max_hp = -1, pp = -1, max_pp = -1;
+    std::int32_t on = 0;                     // 1: the receiver chosen
+};
+// The DJINN tab's right column: the party's other members, where a Djinni
+// dragged from the left is given or traded (Thor fork, 2026-12-28).
+struct DjinnTargets {
+    std::int32_t members = 0;
+    std::array<PickMember, kPickMembers> member{};
+};
+struct Pick {
+    PickKind kind = PickKind::None;
+    std::array<char, kPreviewChars> title{};
+    std::int32_t members = 0;
+    std::array<PickMember, kPickMembers> member{};
+    std::int32_t lines = 0;
+    std::array<std::array<char, kPreviewChars>, kPreviewLines> line{};
+    std::array<char, kNameChars> confirm{};  // the Djinni's action ("SET" ...); empty: none
+    std::array<char, kNameChars> alt{};      // a second one beside it (The Lost Age: "TRADE" by GIVE)
+    DjinnPage tiles;                         // Trade: the receiver's Djinn
+    std::int32_t cursor = -1;                // the controller's highlight: a pick_layout button
+};
+
 // The member page's tabs. Items is the default (and the page as it was
 // before tabs, below the header). L and R step through them, wrapping.
-enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2, Status = 3 };
-inline constexpr int kMemberTabs = 4;
-inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY", "STATUS"};
+enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2, Djinn = 3, Status = 4 };
+inline constexpr int kMemberTabs = 5;
+inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY", "DJINN", "STATUS"};
 
 struct Items {
     std::int32_t hero = -1;
@@ -617,6 +666,13 @@ struct Items {
     // The member's place in the party (the game's order) and the party's
     // size, for the name box's "2/3".
     std::int32_t member_at = -1, members = 0;
+    // Thor fork (direct use, 2026-12-28): the DJINN tab, the pick over the
+    // list, and the last result line ("Herb on Garet: +30 HP"), empty: none.
+    DjinnPage djinn;
+    DjinnTargets djinn_targets;
+    Pick pick;
+    std::array<char, 2 * kPreviewChars> result{};
+    std::int32_t result_ok = -1;
 };
 
 // The item list's geometry, for the composer and the hit-test alike. Two
@@ -729,6 +785,142 @@ inline MemberLayout member_layout(int pw, int ph) {
     l.row_h = (ph - 3 * u - l.list_y) / kItemsPerColumn;
     l.list_h = l.row_h * kItemsPerColumn;
     return m;
+}
+
+// The pick's boxes (Pick; Thor fork, 2026-12-28), for the composer and the
+// hit-test alike. Over the list area: a title row; the members (Target: two
+// columns; Djinni: a column on the right, beside the preview's lines; Trade:
+// the receiver's Djinn as the DJINN tab lays them out); along the bottom
+// CANCEL, drawn as Back is, and the action to its left. Every box is at
+// least Back's size on both panels (owner's rule, touch-target-min-size).
+enum class PickHit : int { None, Member, Tile, Confirm, Cancel, Alt };
+struct PickBox {
+    int x = 0, y = 0, w = 0, h = 0;
+    PickHit hit = PickHit::None;
+    int index = -1;                           // the member or the tile
+};
+struct PickLayout {
+    int x = 0, y = 0, w = 0, h = 0;           // the whole pick: the list area
+    int title_h = 0;
+    int text_x = 0, text_y = 0, text_w = 0, text_h = 0;   // the preview's lines
+    int boxes = 0;
+    std::array<PickBox, kPickMembers + kDjinnTiles + 2> box{};
+    int at(int px, int py) const {
+        for (int i = 0; i < boxes; ++i) {
+            const PickBox& b = box[std::size_t(i)];
+            if (px >= b.x && py >= b.y && px < b.x + b.w && py < b.y + b.h) return i;
+        }
+        return -1;
+    }
+};
+inline PickLayout pick_layout(int pw, int ph, const Pick& pk) {
+    const MemberLayout m = member_layout(pw, ph);
+    const ItemsLayout& l = m.l;
+    const int u = l.unit;
+    PickLayout k;
+    k.x = l.list_x; k.y = l.list_y; k.w = l.list_w; k.h = l.list_h;
+    k.title_h = l.back_h;
+    const auto add = [&](int x, int y, int w, int h, PickHit hit, int index) {
+        if (k.boxes < int(k.box.size())) k.box[std::size_t(k.boxes++)] = PickBox{x, y, w, h, hit, index};
+    };
+    const int by = k.y + k.h - l.back_h - 2 * u;
+    const int cancel_w = std::max(l.back_w, 6 * 8 * u + 3 * u);   // "CANCEL" at Back's scale
+    const int cancel_x = k.x + k.w - 2 * u - cancel_w;
+    const int top = k.y + k.title_h + 2 * u, bottom = by - 2 * u;
+    const int ix = k.x + 2 * u, iw = k.w - 4 * u;
+    const int n = std::max(0, std::min<int>(pk.members, kPickMembers));
+    if (pk.kind == PickKind::Target && n > 0) {
+        const int rows = (n + 1) / 2, bw = (iw - 2 * u) / 2;
+        const int bh = std::min((bottom - top) / rows - 2 * u, 2 * l.back_h);
+        for (int i = 0; i < n; ++i)
+            add(ix + (i % 2) * (bw + 2 * u), top + (i / 2) * (bh + 2 * u), bw, bh, PickHit::Member, i);
+    } else if (pk.kind == PickKind::Djinni) {
+        const int cw = iw * 2 / 5;
+        k.text_x = ix; k.text_y = top; k.text_w = iw - cw - 4 * u; k.text_h = bottom - top;
+        if (n > 0) {
+            const int bh = std::min((bottom - top) / n - 2 * u, 2 * l.back_h);
+            for (int i = 0; i < n; ++i) add(ix + iw - cw, top + i * (bh + 2 * u), cw, bh, PickHit::Member, i);
+        }
+    } else if (pk.kind == PickKind::Trade && pk.tiles.rows > 0) {
+        const int t = std::min<int>(pk.tiles.rows, kDjinnTiles), per_col = djinn_per_column(t);
+        const int cw = (iw - 2 * u) / 2, rh = (bottom - top) / per_col;
+        for (int i = 0; i < t; ++i)
+            add(ix + (i / per_col) * (cw + 2 * u), top + (i % per_col) * rh, cw, rh - 2 * u, PickHit::Tile, i);
+    }
+    // Buttons right to left from Cancel: the action, then the second one.
+    int right = cancel_x;
+    const auto button = [&](const std::array<char, kNameChars>& label, PickHit hit) {
+        if (label[0] == '\0') return;
+        int chars = 0;
+        while (label[std::size_t(chars)] != '\0') ++chars;
+        const int cw = std::max(l.back_w, chars * 8 * u + 6 * u);
+        right -= 2 * u + cw;
+        add(right, by, cw, l.back_h, hit, -1);
+    };
+    button(pk.confirm, PickHit::Confirm);
+    button(pk.alt, PickHit::Alt);
+    add(cancel_x, by, cancel_w, l.back_h, PickHit::Cancel, -1);
+    return k;
+}
+
+// The result line (Thor fork, 2026-12-28): a bar across the bottom of the
+// list, as tall as Back. A tap on it puts it away.
+struct ResultLayout {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool on(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
+};
+inline ResultLayout result_layout(int pw, int ph) {
+    const MemberLayout m = member_layout(pw, ph);
+    const ItemsLayout& l = m.l;
+    return ResultLayout{l.list_x, l.list_y + l.list_h - l.back_h - 2 * l.unit, l.list_w, l.back_h + 2 * l.unit};
+}
+
+// The DJINN tab (Thor fork, 2026-12-28): the member's Djinn on the left three
+// fifths (one column up to eight, else two), filled down; the other members on the right, one
+// box each, where a dragged Djinni is dropped. Every box at least Back's size.
+struct DjinnLayout {
+    int x = 0, y = 0, col_w = 0, gap = 0, per_col = 8, row_h = 0, rows = 0;
+    int mem_x = 0, mem_w = 0, mem_h = 0, members = 0;
+    void tile(int i, int* tx, int* ty) const {
+        *tx = x + (i / per_col) * (col_w + gap);
+        *ty = y + (i % per_col) * row_h;
+    }
+    int tile_at(int px, int py) const {
+        for (int i = 0; i < rows; ++i) {
+            int tx = 0, ty = 0;
+            tile(i, &tx, &ty);
+            if (px >= tx && py >= ty && px < tx + col_w && py < ty + row_h - gap) return i;
+        }
+        return -1;
+    }
+    int member_y(int i) const { return y + i * (mem_h + gap); }
+    int member_at(int px, int py) const {
+        for (int i = 0; i < members; ++i)
+            if (px >= mem_x && px < mem_x + mem_w && py >= member_y(i) && py < member_y(i) + mem_h) return i;
+        return -1;
+    }
+};
+inline DjinnLayout djinn_layout(int pw, int ph, int rows, int members) {
+    const MemberLayout m = member_layout(pw, ph);
+    const ItemsLayout& l = m.l;
+    const int u = l.unit;
+    DjinnLayout d;
+    d.x = l.list_x;
+    d.y = l.list_y;
+    d.gap = 2 * u;
+    d.rows = std::max(0, std::min(rows, kDjinnTiles));
+    d.per_col = djinn_per_column(d.rows);
+    d.row_h = l.list_h / d.per_col;
+    const int left = l.list_w * 3 / 5;
+    // One column while eight fit, so the names stay large; else two.
+    d.col_w = d.rows <= 8 ? left : (left - d.gap) / 2;
+    d.mem_x = l.list_x + left + 2 * d.gap;
+    d.mem_w = l.list_x + l.list_w - d.mem_x;
+    d.members = std::max(0, std::min(members, kPickMembers));
+    // Room for the column's label above the boxes (as tall as Back).
+    if (d.members > 0)
+        d.mem_h = std::min((l.list_h - l.back_h) / d.members - d.gap, 2 * l.back_h);
+    return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -1878,7 +2070,188 @@ inline void compose_status(const Paint& p, const ItemsLayout& l, const StatusPag
 // then the open tab. Items: every carried item in slot order, the
 // cartridge's icon, its name, how many, and a gold E on an equipped one.
 // Drawing only: what a tap or a key does is party_items.h's.
+// Text as large as fits `room` px across (at most `scale`), from `x`, centred
+// in a box `h` high from `y`.
+inline void fit_text(const Paint& p, int x, int y, int h, int room, const char* s, int scale,
+                     std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    int ns = std::max(1, scale);
+    while (ns > 1 && Paint::text_width(s, ns) - 3 * ns > room) --ns;
+    p.text(x, y + (h - 7 * ns) / 2, s, ns, r, g, b);
+}
+
+// Thor fork (2026-12-28): one Djinni, as the DJINN tab and the Trade pick
+// draw it: its element's gem (the game's colours, dim while recovering), its
+// name, and on the right Set / Standby / Recovery.
+inline void draw_djinni(const Paint& p, int x, int y, int w, int h, const DjinniTile& t, int u) {
+    static const std::uint8_t kGem[kElements][3] = {
+        {240, 168, 48}, {72, 144, 248}, {232, 64, 48}, {176, 104, 232}};
+    if (t.element < 0 || t.element >= kElements) return;
+    const std::uint8_t* g = kGem[t.element];
+    const bool resting = t.state == 2;
+    const int gs = std::max(2 * u, std::min(h - 4 * u, 8 * u));
+    const int gx = x + 3 * u, gy = y + (h - gs) / 2;
+    p.fill(gx, gy, gs, gs, std::uint8_t(resting ? g[0] / 2 : g[0]), std::uint8_t(resting ? g[1] / 2 : g[1]),
+           std::uint8_t(resting ? g[2] / 2 : g[2]));
+    const char* label = t.state == 0 ? "SET" : t.state == 1 ? "STANDBY" : t.state == 2 ? "RECOVERY" : "";
+    const int qs = std::max(1, 3 * u / 4);
+    const int lw = Paint::text_width(label, qs) - 3 * qs;
+    const int lx = x + w - 3 * u - lw, ty = y + (h - 7 * qs) / 2;
+    if (t.state == 0) p.text(lx, ty, label, qs, 255, 214, 102);
+    else p.text(lx, ty, label, qs, 128, 134, 150);
+    if (t.name[0] != '\0') {
+        const int nx = gx + gs + 3 * u, room = lx - 3 * u - nx;
+        int ns = qs;
+        while (ns > 1 && Paint::text_width(t.name.data(), ns) - 3 * ns > room) --ns;
+        const std::uint8_t c = resting ? 160 : 236;
+        p.text(nx, y + (h - 7 * ns) / 2, t.name.data(), ns, c, std::uint8_t(resting ? 164 : 238),
+               std::uint8_t(resting ? 176 : 245));
+    }
+}
+
+// The DJINN tab (djinn_layout): the member's Djinn, and the other members a
+// Djinni is dragged to.
+inline void compose_djinn(const Paint& p, const ItemsLayout& l, const DjinnPage& dj, const DjinnTargets& to,
+                          int cursor) {
+    if (dj.rows < 0) return;                         // not read: nothing invented
+    const int u = l.unit;
+    if (dj.rows == 0) {
+        p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO DJINN", 2 * u, 128, 134, 150);
+        return;
+    }
+    const DjinnLayout d = djinn_layout(p.pw, p.ph, dj.rows, to.members);
+    for (int i = 0; i < d.rows; ++i) {
+        int x = 0, y = 0;
+        d.tile(i, &x, &y);
+        if (i == cursor) highlight_cell(p, x, y, d.col_w, d.row_h - d.gap, u);
+        else p.fill(x, y, d.col_w, d.row_h - d.gap, 24, 27, 38);
+        draw_djinni(p, x, y, d.col_w, d.row_h - d.gap, dj.tile[std::size_t(i)], u);
+    }
+    if (d.members <= 0) return;
+    const int ly = l.list_y + l.list_h - l.back_h;
+    fit_text(p, d.mem_x + 2 * u, ly, l.back_h, d.mem_w - 4 * u, "DRAG HERE TO GIVE", 3 * u / 4, 128, 134, 150);
+    for (int i = 0; i < d.members; ++i) {
+        const PickMember& mm = to.member[std::size_t(i)];
+        const int y = d.member_y(i);
+        p.fill(d.mem_x, y, d.mem_w, d.mem_h, 24, 27, 38);
+        p.frame(d.mem_x, y, d.mem_w, d.mem_h, std::max(1, u / 2), 44, 48, 62);
+        fit_text(p, d.mem_x + 4 * u, y, d.mem_h, d.mem_w - 8 * u, mm.name.data(), 3 * u / 2, 236, 238, 245);
+    }
+}
+
+// The pick over the list (Pick, pick_layout).
+inline void compose_pick(const Paint& p, const Pick& pk) {
+    if (pk.kind == PickKind::None) return;
+    const PickLayout k = pick_layout(p.pw, p.ph, pk);
+    const int u = std::max(1, p.pw / 256), rule = std::max(1, u / 2);
+    p.fill(k.x, k.y, k.w, k.h, 16, 18, 26);
+    p.frame(k.x, k.y, k.w, k.h, rule, 255, 214, 102);
+    fit_text(p, k.x + 4 * u, k.y + u, k.title_h, k.w - 8 * u, pk.title.data(), 3 * u / 2, 255, 214, 102);
+    if (pk.kind == PickKind::Djinni && pk.lines > 0) {
+        // A line is a head (a member and class) or an indented detail whose
+        // parts stand two spaces apart ("  HP 77>86  PP 27>30"). A detail
+        // too wide breaks between parts, the rest indented the same, so the
+        // text keeps the largest scale whose lines fit (Set's stats line is
+        // 25 characters: at one scale it did not fit and went to the smallest).
+        const int lines = std::min<int>(pk.lines, kPreviewLines);
+        struct Piece { int line, from, len, indent; };
+        std::array<Piece, 4 * kPreviewLines> piece{};
+        int pieces = 0;
+        const auto wrap = [&](int ls) {
+            pieces = 0;
+            bool fit = true;
+            const auto wide = [&](int chars) { return chars * 8 * ls - 3 * ls > k.text_w; };
+            const auto add = [&](int line, int from, int len, int indent) {
+                if (pieces < int(piece.size())) piece[std::size_t(pieces++)] = Piece{line, from, len, indent};
+                if (wide(indent + len)) fit = false;
+            };
+            for (int i = 0; i < lines; ++i) {
+                const char* t = pk.line[std::size_t(i)].data();
+                int n = 0;
+                while (t[n] != '\0') ++n;
+                int indent = 0;
+                while (indent < n && t[indent] == ' ') ++indent;
+                if (indent == 0 || !wide(n)) { add(i, indent, n - indent, indent); continue; }
+                int from = indent, end = indent;      // the piece so far: [from, end)
+                for (int at = indent; at <= n;) {
+                    int next = at;                     // this part: [at, next)
+                    while (next < n && !(t[next] == ' ' && next + 1 < n && t[next + 1] == ' ')) ++next;
+                    if (end > from && wide(indent + next - from)) { add(i, from, end - from, indent); from = at; }
+                    end = next;
+                    at = next + 2;
+                }
+                if (end > from) add(i, from, end - from, indent);
+            }
+            return fit && pieces * 10 * ls <= k.text_h;
+        };
+        int ls = std::max(1, u);
+        while (ls > 1 && !wrap(ls)) --ls;
+        if (ls == 1) wrap(1);
+        for (int i = 0; i < pieces; ++i) {
+            const Piece& pc = piece[std::size_t(i)];
+            char buf[kPreviewChars + 1] = {};
+            int o = 0;
+            for (int c = 0; c < pc.indent && o < kPreviewChars; ++c) buf[o++] = ' ';
+            for (int c = 0; c < pc.len && o < kPreviewChars; ++c) buf[o++] = pk.line[std::size_t(pc.line)][std::size_t(pc.from + c)];
+            const bool head = pc.indent == 0;
+            p.text(k.text_x + 2 * u, k.text_y + i * 10 * ls, buf, ls, std::uint8_t(head ? 236 : 170),
+                   std::uint8_t(head ? 238 : 176), std::uint8_t(head ? 245 : 190));
+        }
+    }
+    for (int i = 0; i < k.boxes; ++i) {
+        const PickBox& b = k.box[std::size_t(i)];
+        if (b.hit == PickHit::Tile) {
+            if (i == pk.cursor) highlight_cell(p, b.x, b.y, b.w, b.h, u);
+            else p.fill(b.x, b.y, b.w, b.h, 24, 27, 38);
+            draw_djinni(p, b.x, b.y, b.w, b.h, pk.tiles.tile[std::size_t(b.index)], u);
+            continue;
+        }
+        const bool gold = b.hit == PickHit::Confirm || b.hit == PickHit::Cancel || b.hit == PickHit::Alt ||
+                          (b.hit == PickHit::Member && pk.member[std::size_t(b.index)].on);
+        if (i == pk.cursor) highlight_cell(p, b.x, b.y, b.w, b.h, u);
+        else p.fill(b.x, b.y, b.w, b.h, 24, 27, 38);
+        p.frame(b.x, b.y, b.w, b.h, rule, gold ? 255 : 44, gold ? 214 : 48, gold ? 102 : 62);
+        if (b.hit == PickHit::Member) {
+            const PickMember& mm = pk.member[std::size_t(b.index)];
+            const bool two = b.h >= 20 * u && mm.max_hp > 0;
+            const int nh = two ? b.h / 2 : b.h;
+            fit_text(p, b.x + 4 * u, b.y + (two ? u : 0), nh, b.w - 8 * u, mm.name.data(), 3 * u / 2, 236, 238, 245);
+            if (two) {
+                char st[48];
+                std::snprintf(st, sizeof(st), "HP %d/%d  PP %d/%d", int(mm.hp), int(mm.max_hp), int(mm.pp),
+                              int(mm.max_pp));
+                fit_text(p, b.x + 4 * u, b.y + nh - u, b.h - nh, b.w - 8 * u, st, 3 * u / 4,
+                         mm.hp == 0 ? 232 : 128, mm.hp == 0 ? 96 : 134, mm.hp == 0 ? 96 : 150);
+            }
+        } else {
+            const char* t = b.hit == PickHit::Confirm ? pk.confirm.data()
+                          : b.hit == PickHit::Alt   ? pk.alt.data()
+                                                    : "CANCEL";
+            p.text(b.x + (b.w - Paint::text_width(t, u) + 3 * u) / 2, b.y + (b.h - 7 * u) / 2, t, u, 255, 214, 102);
+        }
+    }
+}
+
+// The result line (result_layout), while there is one.
+inline void compose_result(const Paint& p, const Items& it) {
+    if (it.result[0] == '\0' || it.pick.kind != PickKind::None) return;
+    const ResultLayout r = result_layout(p.pw, p.ph);
+    const int u = std::max(1, p.pw / 256);
+    const bool ok = it.result_ok == 1;
+    p.fill(r.x, r.y, r.w, r.h, std::uint8_t(ok ? 22 : 52), std::uint8_t(ok ? 46 : 24), std::uint8_t(ok ? 32 : 28));
+    p.frame(r.x, r.y, r.w, r.h, std::max(1, u / 2), 255, 214, 102);
+    fit_text(p, r.x + 4 * u, r.y, r.h, r.w - 8 * u, it.result.data(), 3 * u / 2, 236, 238, 245);
+}
+
+inline void compose_items_page(const Paint& p, const Items* it);
+// The member page, then (Thor fork) the pick over it and the result line.
 inline void compose_items(const Paint& p, const Items* it) {
+    compose_items_page(p, it);
+    if (it == nullptr) return;
+    compose_pick(p, it->pick);
+    compose_result(p, *it);
+}
+
+inline void compose_items_page(const Paint& p, const Items* it) {
     constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
     constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
     constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
@@ -1940,6 +2313,7 @@ inline void compose_items(const Paint& p, const Items* it) {
     if (tab == MemberTab::Equipment) { compose_equipment(p, l, it->equip); return; }
     if (tab == MemberTab::Psynergy) { compose_psynergy(p, l, it->psy, it->cursor); return; }
     if (tab == MemberTab::Status) { compose_status(p, l, it->status, it->hero); return; }
+    if (tab == MemberTab::Djinn) { compose_djinn(p, l, it->djinn, it->djinn_targets, it->cursor); return; }
     if (it == nullptr || it->rows < 0) return;      // not read: nothing invented
     if (it->rows == 0) {
         p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO ITEMS", 2 * u, kDimR, kDimG, kDimB);
@@ -2368,6 +2742,7 @@ inline void publish(const View& v) {
     }
     if (v.content == Content::Items) {
         compose_items(Paint{panel.data(), panel_w, panel_h}, v.items);
+        draw_drag(panel, panel_w, panel_h, Content::Items);   // a Djinni dragged (Thor fork)
         publish_snapshot(panel, panel_w, panel_h);
         dump_panel(panel, panel_w, panel_h, v, calls);
         return;

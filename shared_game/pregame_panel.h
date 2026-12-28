@@ -2433,6 +2433,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // the member page's STATUS tab: whether a walk would start now.
     gsr::member_use::walk_ready() = g.use_sites != nullptr && !any_walk(st) &&
                                     player_has_control(g, bus, map, ppu->frame_count());
+    gsr::member_use::sites_read() = g.use_sites != nullptr && g.use_sites(&gsr::member_use::sites());
     use_walk(g, bus, ppu, oam, map);
     // Drag: the party panel's move, and the Djinn screen's (above).
     party_walk(g, bus, ppu, oam, map);

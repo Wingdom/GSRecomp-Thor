@@ -45,15 +45,21 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 
 - **Party status** while a save is in play: portraits, level, HP and PP,
   the current place, coins, play time and Djinn on standby.
-- **Tap a party member** for their Items, Equipment, Psynergy and Status.
-  Tap an item or a field Psynergy to use it. Tap the name, or swipe it left
-  or right, for the next or previous member. With the controller, L and R
-  change the tab, the D-pad moves the highlight, A uses it and B closes the
-  page; while the page is open the game doesn't see those presses.
+- **Tap a party member** for their Items, Equipment, Psynergy, Djinn and
+  Status. Tap an item, a healing Psynergy or a field Psynergy to use it at
+  once, without opening the game's menu: if it needs a target, tap who. A
+  line shows what happened ("Herb on Garet: +30 HP"), or the game's reason
+  when nothing does ("Garet's HP is already full"). On the Djinn tab, tap a
+  Djinni to Set it or put it on Standby, or drag it onto another member to
+  give or trade it; the page shows the class and stat change before you
+  confirm. Tap the name, or swipe it left or right, for the next or
+  previous member. With the controller, L and R change the tab, the D-pad
+  moves the highlight, A uses it and B closes the page; while the page is
+  open the game doesn't see those presses.
 - **Trackers:** tap the Djinn gems for every Djinni found so far and where
   the rest hide, and for each place's treasure, taken or not.
-- **Drag** a party member onto another to change the order, or a Djinni onto
-  another member to give or trade it.
+- **Drag** a party member onto another to change the order, or, on the
+  game's Djinn screen, a Djinni onto another member to give or trade it.
 - **World map:** press R on the world map to see the whole map on the bottom
   screen, with the party marked. The field stays on top. R or B closes it.
 - **Room map:** in towns and dungeons, tap **MAP** in the top-right corner (or

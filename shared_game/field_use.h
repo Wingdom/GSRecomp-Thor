@@ -121,6 +121,7 @@ struct Outcome {
     bool ran = false;         // the routine returned
     bool did = false;         // and something happened
     unsigned reason = 0;      // Reason when nothing did, or another number
+    std::uint32_t value = 0;  // Thor fork: what the routine returned (direct_use.h's Djinn rule)
 };
 
 // A whole workspace inside IWRAM or EWRAM, where the allocator hands them out.
@@ -152,6 +153,7 @@ inline Outcome with_workspace(gba::GbaBus& b, const std::vector<unsigned>& party
     std::uint32_t result = 0;
     out.ran = call(routine, r0, r1, r2, r3, &result);
     out.did = out.ran && result != 0xFFFFFFFFu;
+    out.value = result;
     if (!out.ran)
         std::fprintf(stderr, "[field_use] 0x%08X(%u, %u, %u) did not return\n", routine, r0, r1, r2);
     out.reason = b.read16(block + game->message);
