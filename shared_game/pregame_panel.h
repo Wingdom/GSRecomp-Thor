@@ -357,6 +357,7 @@ struct State {
     // The title menu's walk to a tapped option: Left/Right, one press at a
     // time with the cursor re-read before each, then A. -1: no walk.
     int walk_target = -1, walk_steps = 0;
+    std::uint8_t walk_id = 0;             // the option's id (MenuRow::id); 0: by place (Pause)
     std::uint64_t walk_since = 0;
     Screen walk_screen = Screen::None;    // the screen the walk was tapped on
     bool walk_strip = false;              // ... and the title menu's strip then
@@ -372,6 +373,7 @@ struct State {
     // A walk in a menu's list (menu_lists.h): the entry tapped, on which
     // list (its routine's return address) and page.
     int menu_target = -1, menu_steps = 0, menu_first = 0;
+    int menu_id = -1;                     // the entry's id (menu_lists entry_id); -1: by place
     std::uint32_t menu_site = 0;
     gsr::menu_lists::End menu_end = gsr::menu_lists::End::A;
     Screen menu_screen = Screen::None;
@@ -456,6 +458,9 @@ struct State {
     int party_steps = 0, party_menu_frames = 0, party_backs = 0;
     DjinnPhase dj_phase = DjinnPhase::Idle;
     int dj_col = -1, dj_row = -1, dj_to_col = -1, dj_to_row = -1;
+    // The same by the game's ids (menu_lists entry_id): the Djinni, what it
+    // was dropped on, and that column's member; -1: by place.
+    int dj_id = -1, dj_to_id = -1, dj_to_member = -1;
     std::uint32_t dj_site = 0;
     std::uint64_t dj_since = 0, dj_back_at = 0;
     int dj_steps = 0, dj_backs = 0;
@@ -928,6 +933,21 @@ inline int main_menu_place(const MenuRow& row, std::uint8_t id) {
     return at;
 }
 
+// A tapped option's id, when the menu has ids and no other option shares
+// it; 0 otherwise (the Pause menu has none: its walks go by place). And
+// where the row holds that id now, or -1.
+inline std::uint8_t option_id(const MenuRow& row, int option) {
+    const std::uint8_t id = row.id[option];
+    for (int i = 0; i < row.n; ++i)
+        if (i != option && row.id[i] == id) return 0;
+    return id;
+}
+inline int option_place(const MenuRow& row, std::uint8_t id) {
+    for (int i = 0; i < row.n; ++i)
+        if (row.id[i] == id) return i;
+    return -1;
+}
+
 // The option under console pixel (cx, cy): its icon's column (a row, for a
 // menu standing in a column), split halfway to each neighbour, and 20 px
 // either side of the icon's centre across (the highlighted icon is drawn
@@ -1083,7 +1103,6 @@ inline bool current_list(const Game& g, const gba::GbaBus* bus, std::uint64_t no
 // -- and in battle while one of its lists is up (command rows, pickers,
 // targets, Status), not over the messages and the action, where B does
 // nothing. Measured in thor/notes/2026-12-10-touch-back.md.
-inline constexpr int kFightRowCount = 3;
 // Battle: one list hands over to the next with 3-6 frames of neither
 // (command row -> target pick, measured); Back stays up through that many.
 inline constexpr std::uint64_t kBackLinger = 8;
@@ -1094,12 +1113,12 @@ inline bool want_back(const Game& g, const gba::GbaBus* bus, std::uint64_t now, 
         want = true;
     } else if (allowed && st.screen == Screen::Battle) {
         // Fight / Run / Status, the battle's first row, is the battle icons'
-        // row with three: B only redraws it (measured, both games).
+        // row that holds Fight: B only redraws it (measured, both games).
         gsr::menu_lists::View lv;
         namespace ml = gsr::menu_lists;
         const bool list = current_list(g, bus, now, &lv) &&
                !(lv.kind == ml::Kind::Grid && lv.layout.x0 == ml::kBattleIcons.x0 &&
-                 lv.layout.y0 == ml::kBattleIcons.y0 && lv.count == kFightRowCount);
+                 lv.layout.y0 == ml::kBattleIcons.y0 && ml::entry_of(bus, lv, ml::kBattleFight) >= 0);
         if (list) st.back_list_frame = now;
         want = list || (st.back_said && now - st.back_list_frame <= kBackLinger);
     }
@@ -1164,6 +1183,14 @@ inline bool read_order(gba::GbaBus* bus, int n, std::array<int, 8>* out) {
     for (int i = 0; i < n; ++i) (*out)[std::size_t(i)] = bus->read8(cg->order + std::uint32_t(i));
     return true;
 }
+// Where character `hero` stands in the game's order (its first `n`), or -1.
+inline int order_place(gba::GbaBus* bus, int n, int hero) {
+    std::array<int, 8> order{};
+    if (!read_order(bus, n, &order)) return -1;
+    for (int i = 0; i < n; ++i)
+        if (order[std::size_t(i)] == hero) return i;
+    return -1;
+}
 
 // Tap-to-use (member_use.h): the party panel's request, checked here and
 // walked through the game's own menu one press at a time, each chosen from
@@ -1197,7 +1224,6 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
         const bool rstatus = r.kind == mu::Kind::Status;
         const char* why = nullptr;
         std::uint16_t word = 0;
-        std::array<int, 8> order{};
         if (st.use_phase != UsePhase::Idle) why = "a walk is under way";
         else if (!have_sites) why = "no menu sites for this game";
         else if (rstatus && sites.status_who == 0u) why = "no Status site for this game";
@@ -1209,9 +1235,8 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
             why = "the item is not there";
         else if (ritem && !mu::item_usable(*bus, sites, unsigned(r.hero), word))
             why = "the game has no Use for it";
-        else if (rstatus && (r.member < 0 || r.member >= r.count ||
-                             !read_order(bus, r.count, &order) || order[std::size_t(r.member)] != r.hero))
-            why = "the game's order is not the panel's";
+        else if (rstatus && order_place(bus, r.count, r.hero) < 0)
+            why = "the member is not in the game's party";
         else if (!ritem && !rstatus && !mu::psy_usable(*bus, unsigned(r.hero), unsigned(r.id)))
             why = "not enough PP";
         std::fprintf(stderr, "[use] %s row %d (id %d, member %d) at frame %llu: %s%s\n",
@@ -1306,35 +1331,45 @@ inline void use_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, co
         const std::uint32_t who = item ? sites.who_item : status ? sites.status_who : sites.who_psy;
         const std::uint32_t which = item ? sites.which_item : sites.which_psy;
         if (current_list(g, bus, now, &v) && v.kind == ml::Kind::Grid && v.site == who) {
-            if (st.use.member >= v.count) abandon = "no such member";
-            else if (v.cursor == st.use.member && status) {
+            // The member by who it is: the hero's place in the game's order
+            // now, whichever row the panel showed it on.
+            const int at = order_place(bus, v.count, st.use.hero);
+            if (at < 0) abandon = "the member is not in the game's party";
+            else if (v.cursor == at && status) {
                 next(UsePhase::Idle);
-                std::fprintf(stderr, "[use] Status of member %d chosen; the game takes over\n", st.use.member);
-                GSR_PANEL_LOG("use status member=%d chosen", st.use.member);
+                std::fprintf(stderr, "[use] Status of member %d (hero %d) chosen; the game takes over\n", at,
+                             st.use.hero);
+                GSR_PANEL_LOG("use status member=%d hero=%d chosen", at, st.use.hero);
             }
-            else if (v.cursor == st.use.member) next(UsePhase::Which);
-            else step(st.use.member > v.cursor ? pt::kRight : pt::kLeft,
-                      st.use.member > v.cursor ? "Right" : "Left", v.cursor, st.use.member);
-        } else if (!status && current_list(g, bus, now, &v) && v.site == which && st.use.member == 0) {
+            else if (v.cursor == at) next(UsePhase::Which);
+            else step(at > v.cursor ? pt::kRight : pt::kLeft, at > v.cursor ? "Right" : "Left", v.cursor, at);
+        } else if (!status && current_list(g, bus, now, &v) && v.site == which &&
+                   order_place(bus, 1, st.use.hero) == 0) {
             st.use_phase = UsePhase::Which;   // a party of one: no "Whose?"
             st.use_since = now;
         }
     } else if (st.use_phase == UsePhase::Which) {
         const std::uint32_t which = item ? sites.which_item : sites.which_psy;
         if (current_list(g, bus, now, &v) && v.kind == ml::Kind::List && v.site == which) {
-            const int page = st.use.row / ml::kRows, r = st.use.row % ml::kRows, at = v.first / ml::kRows;
-            if (v.count != st.use.count) {
+            // The row: a Psynergy by its id in the game's own list; an item by
+            // its place, the item command grid checking the game's item and
+            // owner before Use (below).
+            const int want = item ? st.use.row : mu::psy_list_place(*bus, sites, v.count, st.use.id);
+            const int page = want / ml::kRows, r = want % ml::kRows, at = v.first / ml::kRows;
+            if (want < 0) {
+                abandon = "the Psynergy is not in the game's list";
+            } else if (item && v.count != st.use.count) {
                 abandon = "the game's list is not the tab's";
             } else if (at != page) {
-                step(page > at ? pt::kRight : pt::kLeft, page > at ? "Right" : "Left", v.cursor, st.use.row);
+                step(page > at ? pt::kRight : pt::kLeft, page > at ? "Right" : "Left", v.cursor, want);
             } else if (v.row != r) {
-                step(r > v.row ? pt::kDownKey : pt::kUpKey, r > v.row ? "Down" : "Up", v.cursor, st.use.row);
+                step(r > v.row ? pt::kDownKey : pt::kUpKey, r > v.row ? "Down" : "Up", v.cursor, want);
             } else if (item) {
                 next(UsePhase::Commands);
             } else {
                 next(UsePhase::Idle);
-                std::fprintf(stderr, "[use] Psynergy row %d chosen; the game takes over\n", st.use.row);
-                GSR_PANEL_LOG("use psy row=%d chosen", st.use.row);
+                std::fprintf(stderr, "[use] Psynergy %d at row %d chosen; the game takes over\n", st.use.id, want);
+                GSR_PANEL_LOG("use psy id=%d row=%d chosen", st.use.id, want);
             }
         }
     } else if (st.use_phase == UsePhase::Commands) {
@@ -1599,32 +1634,40 @@ inline void djinn_walk(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu) 
         // the last press is still held or just released
     } else if (st.dj_phase == DjinnPhase::Pick) {
         if (fresh && !v.choice) {
+            // The Djinni by what it is (its member and its id), where it is now.
             const int col = v.cursor / 16, row = v.cursor % 16;
-            if (st.dj_col >= v.cols || st.dj_row >= v.col_rows[st.dj_col]) abandon = "the Djinni is not there";
-            else if (col != st.dj_col) step(st.dj_col > col ? pt::kRight : pt::kLeft, st.dj_col > col ? "Right" : "Left");
-            else if (row != st.dj_row) step(st.dj_row > row ? pt::kDownKey : pt::kUpKey, st.dj_row > row ? "Down" : "Up");
+            const int e = st.dj_id >= 0 ? ml::entry_of(bus, v, st.dj_id) : st.dj_col * 16 + st.dj_row;
+            const int to_col = e / 16, to_row = e % 16;
+            if (e < 0 || to_col >= v.cols || to_row >= v.col_rows[to_col]) abandon = "the Djinni is not there";
+            else if (col != to_col) step(to_col > col ? pt::kRight : pt::kLeft, to_col > col ? "Right" : "Left");
+            else if (row != to_row) step(to_row > row ? pt::kDownKey : pt::kUpKey, to_row > row ? "Down" : "Up");
             else next(DjinnPhase::Choose);
         }
     } else if (st.dj_phase == DjinnPhase::Choose) {
         if (fresh && v.choice && v.choice_grid) {
             // The Lost Age: the hand over the members; the game decides Give
             // or Trade (with the Djinni under the hand) by its own rule.
+            // The member dropped on, and the Djinni dropped on if any, by id.
             const int col = v.cursor / 16;
-            if (st.dj_to_col >= v.cols) abandon = "no such member";
-            else if (col != st.dj_to_col)
-                step(st.dj_to_col > col ? pt::kRight : pt::kLeft, st.dj_to_col > col ? "Right" : "Left");
-            else if (st.dj_to_row >= 0 && st.dj_to_row < v.col_rows[col] && v.choice_row >= 0 &&
-                     v.choice_row != st.dj_to_row)
-                step(st.dj_to_row > v.choice_row ? pt::kDownKey : pt::kUpKey,
-                     st.dj_to_row > v.choice_row ? "Down" : "Up");
+            const int e = st.dj_to_id >= 0 ? ml::entry_of(bus, v, st.dj_to_id)
+                          : st.dj_to_col * 16 + (st.dj_to_row >= 0 ? st.dj_to_row : ml::kDjinnAnyRow);
+            const int to_col = e < 0 ? v.cols : e / 16, to_row = e % 16 == ml::kDjinnAnyRow ? -1 : e % 16;
+            if (to_col >= v.cols) abandon = "no such member";
+            else if (col != to_col)
+                step(to_col > col ? pt::kRight : pt::kLeft, to_col > col ? "Right" : "Left");
+            else if (to_row >= 0 && to_row < v.col_rows[col] && v.choice_row >= 0 && v.choice_row != to_row)
+                step(to_row > v.choice_row ? pt::kDownKey : pt::kUpKey, to_row > v.choice_row ? "Down" : "Up");
             else next(DjinnPhase::Confirm);
         } else if (fresh && v.choice) {
             // The Broken Seal: one option per member, Set/Standby on its
             // own, Trade or Give on another's (measured with two and three).
+            // Option k is member k's: the member dropped on, by id.
             const int option = v.cursor / 16;
-            if (st.dj_to_col >= v.cols) abandon = "no such option";
-            else if (option != st.dj_to_col)
-                step(st.dj_to_col > option ? pt::kRight : pt::kLeft, st.dj_to_col > option ? "Right" : "Left");
+            const int e = st.dj_to_member >= 0 ? ml::entry_of(bus, v, st.dj_to_member) : st.dj_to_col * 16;
+            const int to = e < 0 ? v.cols : e / 16;
+            if (to >= v.cols) abandon = "no such option";
+            else if (option != to)
+                step(to > option ? pt::kRight : pt::kLeft, to > option ? "Right" : "Left");
             else next(DjinnPhase::Confirm);
         }
     } else if (st.dj_phase == DjinnPhase::Confirm) {
@@ -2060,6 +2103,12 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                     st.dj_row = from.row;
                     st.dj_to_col = over.col;
                     st.dj_to_row = over.row;
+                    st.dj_id = ml::entry_id(bus, list_view, from.col * 16 + from.row);
+                    st.dj_to_id = ml::entry_id(bus, list_view,
+                                               over.col * 16 + (over.row >= 0 ? over.row : ml::kDjinnAnyRow));
+                    st.dj_to_member = ml::entry_id(bus, list_view, over.col * 16 + ml::kDjinnAnyRow);
+                    std::fprintf(stderr, "[drag] djinn: by id %X onto %X (member %X)\n", st.dj_id, st.dj_to_id,
+                                 st.dj_to_member);
                     st.dj_site = list_view.site;
                     st.dj_since = now;
                     st.dj_steps = st.dj_backs = 0;
@@ -2124,6 +2173,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           int(back), list_view.cursor, list_view.count);
             if (entry >= 0) {
                 st.menu_target = entry;
+                st.menu_id = ml::entry_id(bus, list_view, entry);
                 st.menu_steps = 0;
                 st.menu_first = list_view.first;
                 st.menu_end = djinn ? dt.end
@@ -2186,6 +2236,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                           int(back), row.cursor, row.n);
             if (option >= 0) {
                 st.walk_target = option;
+                st.walk_id = option_id(row, option);
                 st.walk_steps = 0;
                 st.walk_since = now;
                 st.walk_screen = st.screen;
@@ -2205,9 +2256,10 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // The walk. One press at a time, each after the last has been released
     // (panel_touch::idle), choosing it from the cursor the game has NOW, so a
     // press the game ignored is made again and nothing overshoots. A only
-    // when the cursor is on the tapped option. Abandoned, with no A, if the
+    // when the cursor is on the tapped option, found by its id (MenuRow::id;
+    // the Pause menu has none, so by place). Abandoned, with no A, if the
     // main menu goes away, if RAM and the screen stop agreeing for too long,
-    // or after more steps than there are options.
+    // if the option is gone, or after more steps than there are options.
     if (st.walk_target >= 0) {
         gsr::panel_touch::drop_taps();   // taps during a walk are dropped
         MenuRow row;
@@ -2220,34 +2272,34 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             abandon = "timed out";
         else if (gsr::panel_touch::idle() &&
                  read_menu(g, bus, oam, &row, !st.walk_strip, st.walk_screen == Screen::FieldMenu)) {
-            if (st.walk_target >= row.n) {
+            const int want = st.walk_id != 0u ? option_place(row, st.walk_id) : st.walk_target;
+            if (want < 0 || want >= row.n) {
                 abandon = "the option is gone";
-            } else if (row.cursor == st.walk_target) {
+            } else if (row.cursor == want) {
                 gsr::panel_touch::press(gsr::panel_touch::kA);
-                std::fprintf(stderr, "[touch] %s: A on option %d at frame %llu (%d moves)\n",
-                             screen_name(st.screen), st.walk_target, static_cast<unsigned long long>(now), st.walk_steps);
-                GSR_PANEL_LOG("touch menu A option=%d moves=%d", st.walk_target, st.walk_steps);
+                std::fprintf(stderr, "[touch] %s: A on option %d (id %02X) at frame %llu (%d moves)\n",
+                             screen_name(st.screen), want, unsigned(st.walk_id),
+                             static_cast<unsigned long long>(now), st.walk_steps);
+                GSR_PANEL_LOG("touch menu A option=%d id=%02X moves=%d", want, unsigned(st.walk_id), st.walk_steps);
                 st.walk_target = -1;
             } else if (st.walk_steps >= row.n) {
                 abandon = "too many moves";
             } else if (row.column) {
                 // A column (Pause): straight there, Up or Down, never round
                 // an end.
-                const bool down = st.walk_target > row.cursor;
+                const bool down = want > row.cursor;
                 gsr::panel_touch::press(down ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
                 ++st.walk_steps;
                 std::fprintf(stderr, "[touch] menu: %s at frame %llu (cursor %d -> option %d)\n",
-                             down ? "Down" : "Up", static_cast<unsigned long long>(now),
-                             row.cursor, st.walk_target);
+                             down ? "Down" : "Up", static_cast<unsigned long long>(now), row.cursor, want);
             } else {
                 // The shorter way round; the cursor wraps at both ends.
-                const bool go_right = wrap_right(row.cursor, st.walk_target, row.n);
+                const bool go_right = wrap_right(row.cursor, want, row.n);
                 gsr::panel_touch::press(go_right ? gsr::panel_touch::kRight
                                                  : gsr::panel_touch::kLeft);
                 ++st.walk_steps;
                 std::fprintf(stderr, "[touch] menu: %s at frame %llu (cursor %d -> option %d)\n",
-                             go_right ? "Right" : "Left", static_cast<unsigned long long>(now),
-                             row.cursor, st.walk_target);
+                             go_right ? "Right" : "Left", static_cast<unsigned long long>(now), row.cursor, want);
             }
         }
         if (abandon != nullptr) {
@@ -2322,14 +2374,19 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
             const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
             const bool dj = v.kind == gsr::menu_lists::Kind::Djinn;
+            // The entry by its id where the list holds ids (a battle target or
+            // icon, a Djinni or a member: menu_lists entry_id), where it is now.
+            const int want = st.menu_id >= 0 ? gsr::menu_lists::entry_of(bus, v, st.menu_id) : st.menu_target;
             // Battle's target pick steps Left/Right through its entries.
             const int cols = grid ? v.layout.cols : dj ? 16 : v.kind == gsr::menu_lists::Kind::Target ? v.count : 1;
             // Djinn: the column first, then the row (unless only the column
             // counts); entries are column * 16 + row.
-            const bool any_row = dj && st.menu_target % 16 == gsr::menu_lists::kDjinnAnyRow;
-            const bool reached = any_row ? v.cursor / 16 == st.menu_target / 16
-                                         : v.cursor == st.menu_target;
-            if (reached) {
+            const bool any_row = dj && want % 16 == gsr::menu_lists::kDjinnAnyRow;
+            const bool reached = any_row ? v.cursor / 16 == want / 16
+                                         : v.cursor == want;
+            if (want < 0) {
+                abandon = "the entry is gone";
+            } else if (reached) {
                 // On the entry: A, or Left/Right on its value, or nothing.
                 using gsr::menu_lists::End;
                 const End end = st.menu_end;
@@ -2339,21 +2396,21 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                 if (end == End::Left || end == End::Right)
                     std::fprintf(stderr, "[touch] %s: %s at frame %llu (value of entry %d, %d moves)\n",
                                  dj ? "djinn" : grid ? "grid" : "list", end == End::Left ? "Left" : "Right",
-                                 static_cast<unsigned long long>(now), st.menu_target, st.menu_steps);
+                                 static_cast<unsigned long long>(now), want, st.menu_steps);
                 else
                     std::fprintf(stderr, "[touch] %s: %s entry %d at frame %llu (%d moves)\n",
                                  dj ? "djinn" : grid ? "grid" : "list", end == End::A ? "A on" : "reached",
-                                 st.menu_target, static_cast<unsigned long long>(now), st.menu_steps);
-                GSR_PANEL_LOG("touch list A entry=%d moves=%d", st.menu_target, st.menu_steps);
+                                 want, static_cast<unsigned long long>(now), st.menu_steps);
+                GSR_PANEL_LOG("touch list A entry=%d moves=%d", want, st.menu_steps);
                 st.menu_target = -1;
             } else if (st.menu_steps >= (dj ? v.cols + gsr::menu_lists::kDjinnAnyRow : v.count)) {
                 abandon = "too many moves";
             } else {
                 // Rows first (Up/Down), then cells along the row (Left/Right).
                 // Djinn: columns (Left/Right) first, then rows (Up/Down).
-                const bool across = dj ? st.menu_target / 16 != v.cursor / 16
-                                       : st.menu_target / cols == v.cursor / cols;
-                const bool forward = st.menu_target > v.cursor;
+                const bool across = dj ? want / 16 != v.cursor / 16
+                                       : want / cols == v.cursor / cols;
+                const bool forward = want > v.cursor;
                 const auto key = across ? (forward ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft)
                                         : (forward ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
                 gsr::panel_touch::press(key);
@@ -2361,7 +2418,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                 std::fprintf(stderr, "[touch] %s: %s at frame %llu (entry %d -> %d)\n",
                              dj ? "djinn" : grid ? "grid" : "list",
                              across ? (forward ? "Right" : "Left") : (forward ? "Down" : "Up"),
-                             static_cast<unsigned long long>(now), v.cursor, st.menu_target);
+                             static_cast<unsigned long long>(now), v.cursor, want);
             }
         }
         if (abandon != nullptr) {

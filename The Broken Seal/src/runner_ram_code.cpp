@@ -2140,9 +2140,10 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080A3B22u), Slot{10, 0}, Slot{-1, 0x14}, 0, kHeads},     // Give: to whom?
                 {GS_ROM(0x080A651Au), Slot{8, 0}, Slot{11, 0}, 0, kHeads},         // Psynergy: on whom?
                 // Battle's icon rows (Fight / Run / Status; each member's
-                // commands): cursor and count through pointers at sp+18 / sp+10.
+                // commands): cursor and count through pointers at sp+18 / sp+10,
+                // the icons' ids from the cursor's word + 8.
                 {GS_ROM(0x0802260Au), Slot{-1, 0x18}, Slot{-1, 0x10}, 0,
-                 gsr::menu_lists::kBattleIcons, -1, true},
+                 gsr::menu_lists::kBattleIcons, -1, true, gsr::menu_lists::kBattleIconIds},
             };
             static const ListSite kLists[] = {
                 {GS_ROM(0x080A5962u), Slot{8, 0}, 0x38, 0x30},            // Which item?
@@ -2151,10 +2152,11 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             };
             // The Djinn screen: column r5, row r6, party [sp+4C]+219, Djinn per
             // column r9+A0; Set / Give: sp+38 of sp+34
-            // (thor/notes/2026-12-09-djinn-touch.md).
+            // (thor/notes/2026-12-09-djinn-touch.md). The columns' members
+            // [sp+4C]+208, their Djinn r9 + 0x14 a column (2026-12-27-pick-by-id.md).
             static const gsr::menu_lists::DjinnSite kDjinn[] = {
                 {GS_ROM(0x080ABCD2u), Slot{5, 0}, Slot{6, 0}, Slot{-1, 0x4C}, 0x219, Slot{9, 0},
-                 0xA0, true, Slot{-1, 0x38}, Slot{-1, 0x34}},
+                 0xA0, true, Slot{-1, 0x38}, Slot{-1, 0x34}, false, Slot{}, 0x208, 0x14},
             };
             // Its "Is this OK?": sp+4 is 0 for Set, 1-2 for Give.
             static const gsr::menu_lists::ConfirmSite kConfirms[] = {
@@ -2174,9 +2176,11 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x08025104u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},     // Summon
                 {GS_ROM(0x080258C6u), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},       // Item
             };
-            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+1C].
+            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+1C];
+            // the HP box's members at [0x03001E74]+0x58.
             static const gsr::menu_lists::TargetSite kTargets[] = {
-                {GS_ROM(0x08026E1Cu), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x1C}, Slot{-1, 0x54}},
+                {GS_ROM(0x08026E1Cu), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x1C}, Slot{-1, 0x54},
+                 gs::ram(0x03001E74u), 0x58},
             };
             gsr::menu_lists::on_battle_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kPaged, kTargets);
         }

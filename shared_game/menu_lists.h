@@ -67,6 +67,9 @@ struct GridSite {
     // The cursor and count slots hold pointers to the words (battle's icon
     // rows).
     bool deref = false;
+    // With deref, >= 0: each entry's id, a word each from this far past the
+    // cursor's word, -1 ending them (battle's icon rows: 8).
+    std::int16_t ids_off = -1;
 };
 
 // Party heads, four to a row at the top left ("Whose item?").
@@ -94,8 +97,13 @@ inline constexpr Layout kSettings{8, 46, 224, 0, 1, 5, 0, kSettingsRowY, false, 
 // Battle's icon rows (Fight / Run / Status, and each member's commands):
 // 24 px icons on the bottom band, rows 136-159. Their left edge comes from
 // the highlight sprite (x0 -1 here; menu_lists::icon_row_x0), one icon per
-// entry (cols = the count, set when noted).
+// entry (cols = the count, set when noted). Each icon's id is a word 8 bytes
+// past the cursor's (GridSite::ids_off): Fight 0E Run 04 Status 07; Attack
+// 00 Psynergy 01 Djinn 0F Summon 10 Item 02 Defend 03 (both games,
+// thor/notes/2026-12-27-pick-by-id.md).
 inline constexpr Layout kBattleIcons{-1, 128, 24, 32, 1, 1, 0};
+inline constexpr std::uint16_t kBattleFight = 0x0Eu;
+inline constexpr std::int16_t kBattleIconIds = 8;
 
 // What reaching the tapped entry presses.
 enum class End : std::uint8_t { A, None, Left, Right };
@@ -137,12 +145,20 @@ inline constexpr int kBattleHandDy = 8, kPageMarkX0 = 204;
 // `range` is the ability's range (1 one target, 2 three, 6 a summon's...);
 // 0xFF takes the whole side and the game ignores Left/Right there (Vine,
 // Granite; measured, both games, sp+0x54), so every name or column is A.
+// `context_slot`: the IWRAM word holding the battle's context, whose
+// `allies_off` is its ally list, halfword character ids in battle order
+// (0xFF ends it). A column of the HP box is that member, found in the
+// target list by id (measured, both games: the list's ids are the target
+// pick's allies in column order, 3 and 4 members). 0: column i is entry i.
 struct TargetSite {
     std::uint32_t lr = 0;
     Slot cursor, count, list, range;
+    std::uint32_t context_slot = 0;
+    std::uint16_t allies_off = 0;
 };
 inline constexpr std::uint32_t kRangeWholeSide = 0xFFu;
 inline constexpr int kTargets = 8;
+inline constexpr int kHpCols = 4;      // the battle's allies, one HP box column each
 inline constexpr int kHpBoxY1 = 26, kHpColW = 48, kBattleBandY = 136;
 
 // The Djinn screen: a column per party member (heads at the top), that
@@ -164,6 +180,13 @@ struct DjinnSite {
     Slot choice, choices;
     bool has_mode = false;
     Slot mode;
+    // Who and what each place is: the columns' members, halfword character
+    // ids `members_off` into the `party` block; each column's Djinn,
+    // `djinn_stride` bytes a column from `rows`, a halfword each whose low
+    // byte is the Djinni (element * 0x20 + index; the high byte its owner).
+    // Measured both games (thor/notes/2026-12-27-pick-by-id.md). 0: none.
+    std::uint16_t members_off = 0;
+    std::uint16_t djinn_stride = 0;
 };
 inline constexpr int kDjinnCols = 8;   // the most party members
 inline constexpr int kDjinnAnyRow = 15;  // an entry's row when only the column counts
@@ -218,9 +241,14 @@ struct Note {
     int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
-    std::uint16_t ids[kTargets] = {};    // Target: the candidates' unit ids (0x80+ enemies)
+    std::uint16_t ids[kTargets] = {};    // Target: the candidates' unit ids (0x80+ enemies);
+                                         // Grid with has_ids: each entry's id
+    bool has_ids = false;                // Grid: ids holds the entries' ids
     bool whole_side = false;             // Target: range 0xFF, the cursor cannot move
     std::uint32_t sp = 0;                // Grid: sp at the frame call (the routine's locals)
+    std::uint16_t hp_cols[kHpCols] = {}; // Target: the HP box columns' members (TargetSite)
+    int hp_n = 0;                        // ... how many; 0: not read
+    std::uint32_t members_at = 0, djinn_at = 0, djinn_stride = 0;   // Djinn: as DjinnSite
 };
 
 inline Note& note() {
@@ -233,6 +261,17 @@ inline bool iwram_word(const gba::GbaBus* bus, std::uint32_t a, std::uint32_t* o
     const std::uint8_t* p = const_cast<gba::GbaBus*>(bus)->iwram_ptr() + (a & 0x7FFFu);
     *out = p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
     return true;
+}
+
+// A halfword of EWRAM or IWRAM straight from the arrays (no bus side
+// effects), or 0xFFFF anywhere else.
+inline std::uint16_t ram16(const gba::GbaBus* bus, std::uint32_t a) {
+    gba::GbaBus* b = const_cast<gba::GbaBus*>(bus);
+    const std::uint32_t o = a & 0xFFFFFFu;
+    const std::uint8_t* p = (a >> 24) == 2u && o + 2u <= 0x40000u ? b->ewram_ptr() + o
+                            : (a >> 24) == 3u && o + 2u <= 0x8000u ? b->iwram_ptr() + o
+                                                                   : nullptr;
+    return p == nullptr ? 0xFFFFu : std::uint16_t(p[0] | (p[1] << 8));
 }
 
 inline bool read_slot(const gba::GbaBus* bus, const std::uint32_t* r, Slot s, std::uint32_t* out) {
@@ -323,12 +362,13 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
     research_poke(bus, ppu->frame_count());
     for (const GridSite& s : grids) {
         if (s.lr != lr) continue;
-        std::uint32_t cursor = 0, count = std::uint32_t(s.fixed_count);
+        std::uint32_t cursor = 0, count = std::uint32_t(s.fixed_count), ids_at = 0;
         if (!read_slot(bus, r, s.cursor, &cursor)) return;
         if (s.fixed_count <= 0 && !read_slot(bus, r, s.count, &count)) return;
         if (s.deref) {
             const auto ram = [](std::uint32_t a) { return (a >> 24) == 2u || (a >> 24) == 3u; };
             if (!ram(cursor) || !ram(count)) return;
+            if (s.ids_off >= 0) ids_at = cursor + std::uint32_t(s.ids_off);
             cursor = bus->read32(cursor);
             count = bus->read32(count);
         }
@@ -340,6 +380,11 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         note() = Note{Kind::Grid, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, s.layout};
         note().sp = r[13];
         if (s.layout.x0 < 0) note().layout.cols = std::int16_t(count);
+        if (ids_at != 0u && count <= std::uint32_t(kTargets)) {
+            for (std::uint32_t i = 0; i < count; ++i)
+                note().ids[i] = std::uint16_t(bus->read32(ids_at + 4u * i));
+            note().has_ids = true;
+        }
         return;
     }
     for (const ListSite& s : lists) {
@@ -366,6 +411,11 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
         n.cols = bus->read8(party + s.party_off);
         if (n.cols <= 0 || n.cols > kDjinnCols || col >= std::uint32_t(n.cols)) return;
         for (int c = 0; c < n.cols; ++c) n.col_rows[c] = std::int8_t(bus->read8(rows + s.rows_off + c));
+        if (s.members_off != 0u && s.djinn_stride != 0u) {
+            n.members_at = party + s.members_off;
+            n.djinn_at = rows;
+            n.djinn_stride = s.djinn_stride;
+        }
         std::uint32_t mode = 0;
         // The Broken Seal's choice: one option per member. `choices` is
         // nonzero exactly while it is up (0 on the screen itself; 2 in the
@@ -450,6 +500,13 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
             else if (id >= 0x80u) enemy = true;
         }
         n.allies = !enemy;
+        std::uint32_t ctx = 0;
+        if (s.context_slot != 0u && iwram_word(bus, s.context_slot, &ctx))
+            for (int i = 0; i < kHpCols; ++i) {
+                const std::uint16_t h = ram16(bus, ctx + s.allies_off + 2u * std::uint32_t(i));
+                if (h >= 0x80u) break;   // 0xFF ends it (0xFFFF: not RAM)
+                n.hp_cols[n.hp_n++] = h;
+            }
         std::uint32_t range = 0;
         n.whole_side = s.range.reg >= 0 || s.range.off != 0 ?
             read_slot(bus, r, s.range, &range) && (range & 0xFFu) == kRangeWholeSide : false;
@@ -473,9 +530,13 @@ struct View {
     int rows = kRows;                    // Paged: rows a page
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
-    std::uint16_t ids[kTargets] = {};
+    std::uint16_t ids[kTargets] = {};    // Target, and Grid with has_ids: as in Note
+    bool has_ids = false;
     bool whole_side = false;             // Target: as in Note
     std::uint32_t sp = 0;                // Grid: as in Note
+    std::uint16_t hp_cols[kHpCols] = {}; // Target: as in Note
+    int hp_n = 0;
+    std::uint32_t members_at = 0, djinn_at = 0, djinn_stride = 0;   // Djinn: as in Note
 };
 
 // The list whose routine made a frame call at most `age` frames ago (2: it
@@ -497,7 +558,12 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
     v.choice_row = n.choice_row;
     v.choice_grid = n.choice_grid;
     v.sp = n.sp;
+    v.has_ids = n.has_ids;
+    v.members_at = n.members_at;
+    v.djinn_at = n.djinn_at;
+    v.djinn_stride = n.djinn_stride;
     std::copy(std::begin(n.col_rows), std::end(n.col_rows), std::begin(v.col_rows));
+    std::copy(std::begin(n.ids), std::end(n.ids), std::begin(v.ids));
     if (n.kind == Kind::Djinn || n.kind == Kind::Confirm || n.kind == Kind::Pages) {
         v.cursor = n.cursor;
     } else if (n.kind == Kind::Target) {
@@ -505,7 +571,8 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
         v.allies = n.allies;
         v.skip = n.skip;
         v.whole_side = n.whole_side;
-        std::copy(std::begin(n.ids), std::end(n.ids), std::begin(v.ids));
+        v.hp_n = n.hp_n;
+        std::copy(std::begin(n.hp_cols), std::end(n.hp_cols), std::begin(v.hp_cols));
     } else if (n.kind == Kind::Paged) {
         v.cursor = n.cursor;
         v.first = n.first;
@@ -631,14 +698,19 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
     *a = false;
     if (v.kind != Kind::Target || cx < 0 || cy < 0) return -1;
     if (cy < kHpBoxY1) {
-        const int x0 = 240 - kHpColW * v.count;
+        const int cols = v.hp_n > 0 ? v.hp_n : v.count;
+        const int x0 = 240 - kHpColW * cols;
         if (!v.allies || cx < x0) return -1;
-        const int c = std::min((cx - x0) / kHpColW, v.count - 1);
+        const int c = std::min((cx - x0) / kHpColW, cols - 1);
         if (v.whole_side) {
             *a = true;
             return -1;
         }
-        return (v.skip >> c) & 1u ? -1 : c;
+        // The column's member, and the entry with that member's id.
+        int e = v.hp_n > 0 ? -1 : c;
+        for (int i = 0; v.hp_n > 0 && i < v.count; ++i)
+            if (v.ids[i] == v.hp_cols[c]) e = i;
+        return e < 0 || (v.skip >> e) & 1u ? -1 : e;
     }
     if (cy >= kBattleBandY) {
         *a = true;
@@ -651,6 +723,55 @@ inline int target_tap(const View& v, int cx, int cy, bool* a) {
         if (c >= 0 && c != v.cursor) return (v.skip >> c) & 1u ? -1 : c;
     }
     *a = !v.allies;
+    return -1;
+}
+
+// The Djinn screen: column c's member (a character id), and the Djinni at
+// row r of it (element * 0x20 + index); -1 when the screen's lists are not
+// known (DjinnSite::members_off) or there is none.
+inline int djinn_member(const gba::GbaBus* bus, const View& v, int c) {
+    if (v.kind != Kind::Djinn || v.members_at == 0u || c < 0 || c >= v.cols) return -1;
+    const std::uint16_t h = ram16(bus, v.members_at + 2u * std::uint32_t(c));
+    return h < 0x80u ? int(h) : -1;
+}
+inline int djinn_id(const gba::GbaBus* bus, const View& v, int c, int r) {
+    if (v.kind != Kind::Djinn || v.djinn_at == 0u || c < 0 || c >= v.cols || r < 0 || r >= v.col_rows[c])
+        return -1;
+    return ram16(bus, v.djinn_at + v.djinn_stride * std::uint32_t(c) + 2u * std::uint32_t(r)) & 0xFFu;
+}
+
+// What entry `e` of the list shown is, by the game's own ids, or -1 when it
+// holds none (then a walk goes by place): a battle target's unit id, a
+// battle icon's id, or on the Djinn screen its column's member (and, unless
+// only the column counts, the Djinni: member << 8 | Djinni; a column alone
+// is member << 8 | 0xFF).
+inline int entry_id(const gba::GbaBus* bus, const View& v, int e) {
+    if (e < 0) return -1;
+    if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids))
+        return e < v.count && e < kTargets ? int(v.ids[e]) : -1;
+    if (v.kind != Kind::Djinn) return -1;
+    const int m = djinn_member(bus, v, e / 16);
+    if (m < 0) return -1;
+    if (e % 16 == kDjinnAnyRow) return m << 8 | 0xFF;
+    const int d = djinn_id(bus, v, e / 16, e % 16);
+    return d < 0 ? -1 : m << 8 | d;
+}
+// The entry with that id in the list shown now, or -1 if it is gone.
+inline int entry_of(const gba::GbaBus* bus, const View& v, int id) {
+    if (id < 0) return -1;
+    if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids)) {
+        for (int i = 0; i < v.count && i < kTargets; ++i)
+            if (int(v.ids[i]) == id) return i;
+        return -1;
+    }
+    if (v.kind != Kind::Djinn) return -1;
+    for (int c = 0; c < v.cols; ++c) {
+        if (djinn_member(bus, v, c) != id >> 8) continue;
+        if ((id & 0xFF) == 0xFF) return c * 16 + kDjinnAnyRow;
+        for (int r = 0; r < v.col_rows[c] && r < kDjinnAnyRow; ++r)
+            if (djinn_id(bus, v, c, r) == (id & 0xFF)) return c * 16 + r;
+        return -1;
+    }
     return -1;
 }
 
