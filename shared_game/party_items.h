@@ -35,6 +35,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,7 @@
 #include "run_sheet.h"
 #include "runtime_bus_bridge.h"
 #include "room_panel.h"
+#include "save_editor.h"
 #include "tracker_panel.h"
 
 namespace gsr::party_items {
@@ -373,10 +375,75 @@ inline bool read_psynergy(gba::GbaBus& bus, unsigned hero, map_panel::Psynergy* 
 }
 
 // ---------------------------------------------------------------------------
+// The STATUS tab (map_panel::StatusPage): our own page of what the game's
+// Status screen shows, from the member's record. Measured against that
+// screen on 2026-12-28 (TBS Isaac Lv 1 and Lv 5 with a Djinni set, TLA Felix;
+// thor/notes/2026-12-28-member-page-controller.md): every number equal.
+//   - Class, Lv, HP, PP: the resting row's (party_status.h).
+//   - Exp: u32 at the save editor's offset (+0x124, both games).
+//   - Attack, Defense, Agility, Luck: as the Equipment tab reads them.
+//   - Per element (Venus, Mercury, Mars, Jupiter): Djinn set / owned, the
+//     count bytes +0x11C / +0x118 (the save editor's djinn_count, +4 for set);
+//     Power and Resist, u16 at +0x48 / +0x4A + element * 4.
+//   - The element's level is not in the record: the game sums it when it
+//     needs it (TBS 0x080797FC, TLA 0x080AFFAC, from the class update): ten
+//     per set Djinni plus the character's base, a byte of its ROM data
+//     (getter TBS 0x08078ED8 / TLA 0x080AF79C: table + id * 0xB4, bytes
+//     +0x92 + element), in tenths; the screen shows whole levels (Isaac's
+//     base 54 3 1 2 reads 5 0 0 0, and 6 with one Venus Djinni set).
+// Each game's map panel installs where its table is (status_game()); a
+// revision without it gets "--" for the levels, never a guess.
+struct StatusGame {
+    std::uint32_t pc_data = 0;       // the characters' ROM data, 0: none here
+    std::uint32_t pc_stride = 0;     // bytes per character
+    std::uint32_t pc_elements = 0;   // the four base element levels (tenths)
+};
+inline StatusGame& status_game() { static StatusGame g; return g; }
+
+constexpr std::uint32_t kPower = 0x48u, kResist = 0x4Au;   // u16, + element * 4
+constexpr std::uint32_t kDjinnOwnedCount = 0x118u, kDjinnSetCount = 0x11Cu;   // u8 per element
+
+inline bool read_status(gba::GbaBus& bus, unsigned hero, const map_panel::RestingMember& m,
+                        map_panel::StatusPage* out) {
+    *out = map_panel::StatusPage{};
+    const challenge::Game* cg = challenge::game;
+    if (cg == nullptr || cg->records == 0 || cg->record_size == 0 || int(hero) >= challenge::kCharacters)
+        return false;
+    const std::uint32_t record = cg->records + hero * cg->record_size;
+    out->job = m.job;
+    out->level = m.level;
+    out->hp = m.hp;
+    out->max_hp = m.max_hp;
+    out->pp = m.pp;
+    out->max_pp = m.max_pp;
+    if (const save_editor::Game* eg = save_editor::state.game; eg != nullptr && eg->exp_offset != 0)
+        out->exp = std::int32_t(bus.read32(record + eg->exp_offset));
+    out->attack = bus.read16(record + kAttack);
+    out->defense = bus.read16(record + kDefense);
+    out->agility = bus.read16(record + kAgility);
+    out->luck = bus.read8(record + kLuck);
+    const StatusGame& sg = status_game();
+    const std::uint32_t pc = sg.pc_data != 0 ? sg.pc_data + hero * sg.pc_stride + sg.pc_elements : 0u;
+    const bool rom_ok = pc != 0u && pc + map_panel::kElements - 0x08000000u <= bus.rom_size();
+    for (int e = 0; e < map_panel::kElements; ++e) {
+        const std::size_t k = std::size_t(e);
+        const std::uint32_t set = bus.read8(record + kDjinnSetCount + std::uint32_t(e));
+        out->djinn_set[k] = std::int32_t(set);
+        out->djinn_owned[k] = bus.read8(record + kDjinnOwnedCount + std::uint32_t(e));
+        out->power[k] = bus.read16(record + kPower + 4u * std::uint32_t(e));
+        out->resist[k] = bus.read16(record + kResist + 4u * std::uint32_t(e));
+        if (rom_ok) out->elem_level[k] = std::int32_t((set * 10u + bus.read8(pc + std::uint32_t(e))) / 10u);
+    }
+    out->read = 1;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Which list is open, and the taps that open and close it.
 struct State {
     int hero = -1;                 // the open member's character id; -1 closed
     map_panel::MemberTab tab = map_panel::MemberTab::Items;
+    int cursor = -1;               // the controller's highlight (map_panel::Items::cursor)
     map_panel::Items items;
     std::string logged;
     // The Trackers page (tracker_panel.h): open instead of the resting panel.
@@ -404,6 +471,7 @@ inline void close(State& s, const char* why) {
     std::fprintf(stderr, "[items] closed (%s)\n", why);
     GSR_PANEL_LOG("items closed (%s)", why);
     s.hero = -1;
+    s.cursor = -1;
     s.logged.clear();
 }
 
@@ -445,6 +513,12 @@ inline bool on_gems(int pw, int ph, int x, int y) {
     return x >= 0 && x < pw / 2 && y >= ph - 12 * u && y < ph;
 }
 
+// The Psynergy tab's rows a column: eight while two columns hold them all,
+// else sixteen (compose_psynergy).
+inline int psy_per_column(int rows) {
+    return rows <= 2 * map_panel::kItemsPerColumn ? map_panel::kItemsPerColumn : 2 * map_panel::kItemsPerColumn;
+}
+
 // Once per presented frame, from each game's publish_from_bus(), after
 // pregame::update() has pumped the taps and before anything can return
 // early. `party_shown`: the resting panel is what the bottom screen would
@@ -454,6 +528,9 @@ inline bool on_gems(int pw, int ph, int x, int y) {
 inline const map_panel::Items* update(bool party_shown, const map_panel::Resting* resting) {
     State& s = state();
     gba::GbaBus* bus = gbarecomp::active_bus();
+    // The member page's buttons (panel_touch.h take_page_keys): taken every
+    // frame, so none waits for a later page.
+    const std::uint16_t keys = panel_touch::take_page_presses();
     const bool shown = party_shown && bus != nullptr && resting != nullptr &&
                        resting->members > 0 && map_panel::panel_up();
     resting_shown().store(shown);
@@ -461,6 +538,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         close(s, "the party panel is not up");
         trackers_wanted().store(false);
         panel_touch::drop_taps();
+        panel_touch::set_page_wants_keys(false);
         return nullptr;
     }
     if (trackers_wanted().exchange(false) && tracker_panel::available()) open_trackers(s, "menu");
@@ -519,6 +597,63 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             m.frame = panel_touch::frame_now();
         }
     }
+    // The member page's actions, for its taps, its swipes and its keys alike.
+    const int members = std::min(resting->members, map_panel::kPartySlots);
+    // The next (dir 1) or previous (dir -1) member in the game's party order
+    // (the resting rows' order, party_status.h), wrapping, on the same tab.
+    const auto step_member = [&](int dir, const char* how) {
+        if (s.hero < 0 || at < 0 || members <= 1) return;
+        at = (at + dir + members) % members;
+        s.hero = resting->party[std::size_t(at)].hero;
+        std::fprintf(stderr, "[items] %s: member %d (hero %d)\n", how, at, s.hero);
+        GSR_PANEL_LOG("items %s: member %d hero %d", how, at, s.hero);
+    };
+    const auto set_tab = [&](int t, const char* how) {
+        if (s.cursor >= 0) s.cursor = 0;
+        s.tab = map_panel::MemberTab(t);
+        std::fprintf(stderr, "[items] %s: tab %s\n", how, map_panel::kMemberTabNames[t]);
+        GSR_PANEL_LOG("items tab %d (%s)", t, how);
+    };
+    // Items and Psynergy: row `row` of the list last shown asks the game to
+    // use it, through its own menu (member_use.h; pregame_panel.h takes the
+    // request next frame and decides whether the game would allow it). A tap
+    // on the row and A on its highlight both come here.
+    const auto use_row = [&](int row, const char* how) {
+        int count = 0, id = -1;
+        const bool item = s.tab == map_panel::MemberTab::Items;
+        if (item && row >= 0 && row < s.items.rows) {
+            count = s.items.rows;
+            id = s.items.row[std::size_t(row)].id;
+        } else if (s.tab == map_panel::MemberTab::Psynergy && row >= 0 && row < s.items.psy.rows) {
+            count = s.items.psy.rows;
+            id = s.items.psy.row[std::size_t(row)].id;
+        }
+        if (id < 0) return false;
+        member_use::Request& q = member_use::request();
+        q = member_use::Request{true, item ? member_use::Kind::Item : member_use::Kind::Psynergy,
+                                at, s.hero, row, count, id, panel_touch::frame_now()};
+        std::fprintf(stderr, "[items] %s on %s row %d (id %d): use asked\n", how,
+                     map_panel::kMemberTabNames[int(s.tab)], row, id);
+        GSR_PANEL_LOG("items use asked tab=%d row=%d id=%d (%s)", int(s.tab), row, id, how);
+        return true;
+    };
+
+    // A swipe across the name: leftward the next member, rightward the one
+    // before. Only a mostly sideways drag that went down on the name counts.
+    if (s.hero >= 0 && pw > 0 && ph > 0) {
+        const map_panel::MemberLayout m = map_panel::member_layout(pw, ph);
+        panel_touch::Drop drop;
+        while (panel_touch::take_drop(&drop)) {
+            const int dx = drop.x - drop.x0, dy = drop.y - drop.y0;
+            if (!m.on_name(drop.x0, drop.y0) || drop.x < 0 || std::abs(dx) < panel_touch::kTapSlop ||
+                std::abs(dx) <= std::abs(dy)) {
+                std::fprintf(stderr, "[items] drag %d,%d -> %d,%d: nothing\n", drop.x0, drop.y0, drop.x, drop.y);
+                continue;
+            }
+            step_member(dx < 0 ? 1 : -1, dx < 0 ? "swipe left" : "swipe right");
+        }
+    }
+
     panel_touch::Tap tap;
     while (pw > 0 && ph > 0 && panel_touch::take_tap(&tap)) {
         if (s.trackers) {
@@ -541,58 +676,25 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             continue;
         }
         if (s.hero >= 0) {
-            const map_panel::ItemsLayout l = map_panel::items_layout(pw, ph);
-            if (l.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
-            const int t = map_panel::tabs_layout(l, resting->party[std::size_t(at)].name.data()).at(tap.x, tap.y);
-            if (t == int(map_panel::MemberTab::Status)) {
-                // Not a page: the game's own Status screen, walked to by its
-                // buttons (pregame_panel.h use_walk), which then shows below.
-                const bool ready = member_use::walk_ready();
-                if (ready) {
-                    member_use::Request& q = member_use::request();
-                    q = member_use::Request{true, member_use::Kind::Status, at, s.hero, -1,
-                                            std::min(resting->members, map_panel::kPartySlots), -1,
-                                            panel_touch::frame_now()};
-                }
-                std::fprintf(stderr, "[items] tab STATUS: %s\n", ready ? "the game's Status asked" : "not now");
-                GSR_PANEL_LOG("items status %s", ready ? "asked" : "not now");
-                continue;
-            }
-            if (t >= 0) {
-                s.tab = map_panel::MemberTab(t);
-                std::fprintf(stderr, "[items] tab %s\n", map_panel::kMemberTabNames[t]);
-                GSR_PANEL_LOG("items tab %d", t);
-                continue;
-            }
+            const map_panel::MemberLayout m = map_panel::member_layout(pw, ph);
+            const map_panel::ItemsLayout& l = m.l;
+            if (m.on_back(tap.x, tap.y)) { close(s, "Back"); continue; }
+            if (m.on_name(tap.x, tap.y)) { step_member(1, "name tap"); continue; }
+            const int t = m.tab_at(tap.x, tap.y);
+            if (t >= 0) { set_tab(t, "tap"); continue; }
             if (!l.in_list(tap.x, tap.y)) { close(s, "a tap off the list"); continue; }
-            // Items and Psynergy: a row asks the game to use it, through its
-            // own menu (member_use.h; pregame_panel.h takes the request next
-            // frame and decides whether the game would allow it). The rows
-            // hit-tested are the ones last shown.
-            int use_row = -1, use_count = 0, use_id = -1;
+            // Items and Psynergy: a row asks the game to use it (use_row).
+            // The rows hit-tested are the ones last shown.
+            int use_row_at = -1;
             if (s.tab == map_panel::MemberTab::Items && s.items.rows > 0) {
-                use_row = l.row_at(tap.x, tap.y, s.items.rows, map_panel::kItemsPerColumn, l.row_h);
-                use_count = s.items.rows;
-                if (use_row >= 0) use_id = s.items.row[std::size_t(use_row)].id;
+                use_row_at = l.row_at(tap.x, tap.y, s.items.rows, map_panel::kItemsPerColumn, l.row_h);
             } else if (s.tab == map_panel::MemberTab::Psynergy && s.items.psy.rows > 0) {
-                const int rows = s.items.psy.rows;
-                const int per_col = rows <= 2 * map_panel::kItemsPerColumn ? map_panel::kItemsPerColumn
-                                                                            : 2 * map_panel::kItemsPerColumn;
-                use_row = l.row_at(tap.x, tap.y, rows, per_col, l.list_h / per_col);
-                use_count = rows;
-                if (use_row >= 0) use_id = s.items.psy.row[std::size_t(use_row)].id;
+                const int per_col = psy_per_column(s.items.psy.rows);
+                use_row_at = l.row_at(tap.x, tap.y, s.items.psy.rows, per_col, l.list_h / per_col);
             }
-            if (use_row >= 0 && use_id >= 0) {
-                member_use::Request& q = member_use::request();
-                q = member_use::Request{true,
-                                        s.tab == map_panel::MemberTab::Items ? member_use::Kind::Item
-                                                                             : member_use::Kind::Psynergy,
-                                        at, s.hero, use_row, use_count, use_id, panel_touch::frame_now()};
-                std::fprintf(stderr, "[items] tap at panel %d,%d on %s row %d (id %d): use asked\n", tap.x,
-                             tap.y, map_panel::kMemberTabNames[int(s.tab)], use_row, use_id);
-                GSR_PANEL_LOG("items use asked tab=%d row=%d id=%d", int(s.tab), use_row, use_id);
-                continue;
-            }
+            char how[48];
+            std::snprintf(how, sizeof(how), "tap at panel %d,%d", tap.x, tap.y);
+            if (use_row_at >= 0 && use_row(use_row_at, how)) continue;
             std::fprintf(stderr, "[items] tap at panel %d,%d on the list: nothing\n", tap.x, tap.y);
             continue;
         }
@@ -605,9 +707,50 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         std::fprintf(stderr, "[items] tap at panel %d,%d -> %s%d\n", tap.x, tap.y,
                      hero >= 0 ? "open row " : "nothing, row ", row);
         GSR_PANEL_LOG("items tap panel=%d,%d row=%d hero=%d", tap.x, tap.y, row, hero);
-        if (hero >= 0) { s.hero = hero; at = row; s.tab = map_panel::MemberTab::Items; }
+        if (hero >= 0) { s.hero = hero; at = row; s.tab = map_panel::MemberTab::Items; s.cursor = -1; }
     }
     panel_touch::drop_taps();
+
+    // The controller on the member page (owner, 2026-12-28): L and R step the
+    // tabs, wrapping; the D-pad moves a highlight through the list's rows
+    // (shown by the first press, as on the settings pages); A does what a tap
+    // on that row does; B closes the page. A tab whose rows do nothing
+    // (Equipment, Status) has no highlight, as a tap there does nothing.
+    if (s.hero >= 0 && keys != 0) {
+        namespace pt = panel_touch;
+        if (keys & pt::kL) set_tab((int(s.tab) + map_panel::kMemberTabs - 1) % map_panel::kMemberTabs, "key L");
+        if (keys & pt::kR) set_tab((int(s.tab) + 1) % map_panel::kMemberTabs, "key R");
+        int n = 0, per_col = map_panel::kItemsPerColumn;
+        if (s.tab == map_panel::MemberTab::Items) n = std::max(0, s.items.rows);
+        if (s.tab == map_panel::MemberTab::Psynergy) {
+            n = std::max(0, s.items.psy.rows);
+            per_col = psy_per_column(n);
+        }
+        // The tab or the member changed this frame: its rows are not read yet.
+        if (s.items.tab != s.tab || s.items.hero != s.hero) n = 0;
+        const std::uint16_t dirs = keys & (pt::kUpKey | pt::kDownKey | pt::kLeft | pt::kRight);
+        if (n > 0 && (dirs != 0 || (keys & pt::kA))) {
+            if (s.cursor < 0 || s.cursor >= n) {
+                s.cursor = std::max(0, std::min(s.cursor, n - 1));
+                std::fprintf(stderr, "[items] key: highlight on row %d\n", s.cursor);
+            } else {
+                int i = s.cursor;
+                const int r = i % per_col, c = i / per_col, cols = (n + per_col - 1) / per_col;
+                if ((keys & pt::kUpKey) && r > 0) i -= 1;
+                else if ((keys & pt::kDownKey) && r + 1 < per_col && i + 1 < n) i += 1;
+                else if ((keys & pt::kLeft) && c > 0) i -= per_col;
+                else if ((keys & pt::kRight) && c + 1 < cols) i = std::min(i + per_col, n - 1);
+                if (i != s.cursor) {
+                    s.cursor = i;
+                    std::fprintf(stderr, "[items] key: highlight on row %d\n", s.cursor);
+                } else if (keys & pt::kA) {
+                    use_row(s.cursor, "key A");
+                }
+            }
+        }
+        if (keys & pt::kB) close(s, "key B");
+    }
+    panel_touch::set_page_wants_keys(s.hero >= 0 && !s.trackers && !s.room);
     if (s.room) {
         if (!room_panel::update(*bus, static_cast<long long>(panel_touch::frame_now()), resting->location.data()))
             close(s, "no room here");
@@ -624,9 +767,19 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
     s.items.name = resting->party[std::size_t(at)].name;
     read(*bus, unsigned(s.hero), &s.items);
     s.items.tab = s.tab;
-    s.items.status_ok = member_use::walk_ready();
+    s.items.member_at = at;
+    s.items.members = std::min(resting->members, map_panel::kPartySlots);
     if (s.tab == map_panel::MemberTab::Equipment) read_equipment(*bus, unsigned(s.hero), &s.items.equip);
     if (s.tab == map_panel::MemberTab::Psynergy) read_psynergy(*bus, unsigned(s.hero), &s.items.psy);
+    if (s.tab == map_panel::MemberTab::Status)
+        read_status(*bus, unsigned(s.hero), resting->party[std::size_t(at)], &s.items.status);
+    // The highlight, on a row that is there (the list can shrink under it).
+    {
+        const int n = s.tab == map_panel::MemberTab::Items ? s.items.rows
+                    : s.tab == map_panel::MemberTab::Psynergy ? s.items.psy.rows : 0;
+        if (s.cursor >= 0 && n > 0) s.cursor = std::min(s.cursor, n - 1);
+        s.items.cursor = s.cursor >= 0 && n > 0 ? s.cursor : -1;
+    }
 
     // One line whenever the open list changes: what the panel shows, to be
     // put beside the game's own Item menu.
@@ -660,6 +813,21 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             now += one;
         }
     }
+    if (s.tab == map_panel::MemberTab::Status && s.items.status.read > 0) {
+        const map_panel::StatusPage& st = s.items.status;
+        char one[256];
+        std::snprintf(one, sizeof(one), " | status %s lv%d exp%d hp%d/%d pp%d/%d atk%d def%d agi%d luck%d", st.job.data(),
+                      int(st.level), int(st.exp), int(st.hp), int(st.max_hp), int(st.pp), int(st.max_pp),
+                      int(st.attack), int(st.defense), int(st.agility), int(st.luck));
+        now += one;
+        for (int e = 0; e < map_panel::kElements; ++e) {
+            const std::size_t k = std::size_t(e);
+            std::snprintf(one, sizeof(one), " [%d/%d lv%d %d/%d]", int(st.djinn_set[k]), int(st.djinn_owned[k]),
+                          int(st.elem_level[k]), int(st.power[k]), int(st.resist[k]));
+            now += one;
+        }
+    }
+    if (s.items.cursor >= 0) now += " | highlight " + std::to_string(s.items.cursor);
     if (now != s.logged) {
         s.logged = now;
         std::fprintf(stderr, "[items] %d: %s\n", s.items.rows, now.c_str());

@@ -37,11 +37,13 @@
 //      host input pump through that chain before the guest sees KEYINPUT and
 //      before the input recorder logs it, so a synthesised press is
 //      indistinguishable from a physical one to the game, to F12's capture
-//      and to an input replay. It is applied FIRST in the chain, so a host
-//      menu that swallows keys (the Quality of Life page, the cheat menu)
-//      swallows a touch's keys too.
+//      and to an input replay. It is applied before the host menus in the
+//      chain, so a host menu that swallows keys (the Quality of Life page,
+//      the cheat menu) swallows a touch's keys too. Only a page of ours that
+//      takes the controller (6. below) comes before it.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -433,6 +435,101 @@ inline std::uint16_t close_map_with_r(std::uint16_t keyinput) {
     return keyinput;
 }
 
+// 6. A page of ours takes the controller (party_items.h: the member page).
+// While a page wants it, a press of the D-pad, A, B, L or R goes to the page,
+// and the game sees that button released from its press to its release. A
+// press the game already had stays the game's until let go; a press the page
+// took stays the page's until let go, even if the page closes on it (B). So a
+// press goes to the page or to the game, never both, and closing the page
+// gives the buttons back. START and Select always reach the game. Applied
+// FIRST in the chain: the presses a page's own actions make through press()
+// (tap-to-use's walk) still reach the game, and every later filter sees only
+// what the game gets. The settings pages on the bottom screen take their keys
+// the same way, but in Java, before the game's input sees them
+// (GameActivity -> GameOverlay.onKey); this page is drawn here, so its keys
+// are taken here, from the same buttons the game reads (the player's binds).
+inline constexpr std::uint16_t kPageKeys = kA | kB | kRight | kLeft | kUpKey | kDownKey | kR | kL;
+// A direction held this many pumps repeats, then every kRepeatEvery.
+inline constexpr int kRepeatDelay = 18, kRepeatEvery = 5;
+struct PageKeys {
+    bool wanted = false;              // a page takes the controller (set each frame)
+    std::uint16_t held = 0;           // the pad's buttons at the last pump
+    std::uint16_t owned = 0;          // held buttons that are the page's
+    std::uint16_t presses = 0;        // the page's presses (and repeats) not yet taken
+    std::array<int, 4> hold{};        // pumps each owned direction has been held
+};
+inline PageKeys& page_keys() { static PageKeys p; return p; }
+inline void set_page_wants_keys(bool on) { page_keys().wanted = on; }
+// The page's presses since the last call, as KEYINPUT masks (kA, kR...).
+inline std::uint16_t take_page_presses() {
+    PageKeys& p = page_keys();
+    const std::uint16_t out = p.presses;
+    p.presses = 0;
+    return out;
+}
+inline std::uint16_t take_page_keys(std::uint16_t keyinput) {
+    PageKeys& p = page_keys();
+    const std::uint16_t held = std::uint16_t(~keyinput & 0x3FFu);
+    const std::uint16_t down = std::uint16_t(held & ~p.held);
+    p.held = held;
+    p.owned &= held;                                  // let go: the game's again
+    if (p.wanted) {
+        const std::uint16_t take = std::uint16_t(down & kPageKeys);
+        p.owned |= take;
+        p.presses |= take;
+#if !defined(__ANDROID__)
+        if (take) std::fprintf(stderr, "[touch] page key 0x%03X at frame %llu\n", unsigned(take),
+                               static_cast<unsigned long long>(frame_now()));
+#endif
+    }
+    static constexpr std::uint16_t kDirs[4] = {kUpKey, kDownKey, kLeft, kRight};
+    for (int i = 0; i < 4; ++i) {
+        const std::uint16_t d = kDirs[i];
+        if (!(p.owned & d) || !p.wanted) { p.hold[std::size_t(i)] = 0; continue; }
+        const int n = ++p.hold[std::size_t(i)];
+        if (n > kRepeatDelay && (n - kRepeatDelay) % kRepeatEvery == 0) p.presses |= d;
+    }
+    return std::uint16_t(keyinput | p.owned);
+}
+
+#if !defined(__ANDROID__)
+// GSR_PANEL_KEY_AT=<frame>:<keys>[/<frames>][,...] (keys as GSR_PANEL_PAD_AT's)
+// holds those buttons as the pad would, for kPressFrames frames or the
+// given number, from that frame: BEFORE the page takes its keys, where
+// GSR_PANEL_PAD_AT's presses (touch's own) come after. The desktop's way to
+// press a real button at a page of ours from a script.
+inline std::uint16_t desktop_held_keys(std::uint64_t frame) {
+    struct Key { std::uint64_t frame; std::uint16_t keys; int frames; };
+    static const std::vector<Key> keys = [] {
+        std::vector<Key> v;
+        const char* e = std::getenv("GSR_PANEL_KEY_AT");
+        for (const char* c = e; c && *c;) {
+            char* end = nullptr;
+            const unsigned long long f = std::strtoull(c, &end, 10);
+            if (end == c || *end != ':') break;
+            Key k{f, 0, kPressFrames};
+            for (++end; *end && *end != ',' && *end != '/'; ++end) {
+                switch (*end) {
+                case 'A': k.keys |= kA; break;      case 'B': k.keys |= kB; break;
+                case 'S': k.keys |= kStart; break;  case 'U': k.keys |= kUpKey; break;
+                case 'D': k.keys |= kDownKey; break; case 'L': k.keys |= kLeft; break;
+                case 'R': k.keys |= kRight; break;  case 'E': k.keys |= kSelect; break;
+                case 'l': k.keys |= kL; break;      case 'r': k.keys |= kR; break;  default: break;
+                }
+            }
+            if (*end == '/') k.frames = std::max(1, int(std::strtol(end + 1, &end, 10)));
+            v.push_back(k);
+            c = *end == ',' ? end + 1 : end;
+        }
+        return v;
+    }();
+    std::uint16_t held = 0;
+    for (const Key& k : keys)
+        if (frame >= k.frame && frame < k.frame + std::uint64_t(k.frames)) held |= k.keys;
+    return held;
+}
+#endif
+
 // Chained into a game's RunOptions. Call AFTER every other installer that
 // sets keyinput_filter, so this runs first and the rest see its keys.
 inline std::uint16_t (*&next_filter())(std::uint16_t) {
@@ -440,6 +537,10 @@ inline std::uint16_t (*&next_filter())(std::uint16_t) {
     return next;
 }
 inline std::uint16_t filter(std::uint16_t keyinput) {
+#if !defined(__ANDROID__)
+    keyinput = std::uint16_t(keyinput & ~desktop_held_keys(frame_now()));
+#endif
+    keyinput = take_page_keys(keyinput);
     keyinput = apply(keyinput);
     if (next_filter()) keyinput = next_filter()(keyinput);
     return close_map_with_r(keyinput);

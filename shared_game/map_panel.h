@@ -578,11 +578,23 @@ struct Psynergy {
     std::array<PsyRow, kPsySlots> row{};
 };
 
+// The STATUS tab: our own page of what the game's Status screen shows, read
+// from the same record (party_items.h read_status; owner, 2026-12-28: "don't
+// show the game's status screen here"). -1 where not read.
+struct StatusPage {
+    std::int32_t read = -1;                  // 1: read; -1: not
+    std::array<char, kNameChars> job{};      // the class name
+    std::int32_t level = -1, exp = -1;
+    std::int32_t hp = -1, max_hp = -1, pp = -1, max_pp = -1;
+    std::int32_t attack = -1, defense = -1, agility = -1, luck = -1;
+    // Venus, Mercury, Mars, Jupiter, as the game's screen lists them.
+    std::array<std::int32_t, kElements> djinn_set{{-1, -1, -1, -1}}, djinn_owned{{-1, -1, -1, -1}};
+    std::array<std::int32_t, kElements> elem_level{{-1, -1, -1, -1}};
+    std::array<std::int32_t, kElements> power{{-1, -1, -1, -1}}, resist{{-1, -1, -1, -1}};
+};
+
 // The member page's tabs. Items is the default (and the page as it was
-// before tabs, below the header).
-// STATUS is not a page of ours: a tap on it walks the game's own menu to
-// its Status screen for the member (member_use.h), so it is never the tab
-// shown, and it is drawn dim while the walk could not start.
+// before tabs, below the header). L and R step through them, wrapping.
 enum class MemberTab : std::int32_t { Items = 0, Equipment = 1, Psynergy = 2, Status = 3 };
 inline constexpr int kMemberTabs = 4;
 inline constexpr const char* kMemberTabNames[kMemberTabs] = {"ITEMS", "EQUIPMENT", "PSYNERGY", "STATUS"};
@@ -595,7 +607,14 @@ struct Items {
     MemberTab tab = MemberTab::Items;
     Equipment equip;
     Psynergy psy;
-    bool status_ok = false;                  // STATUS would start its walk now
+    StatusPage status;
+    // The controller's highlight: a row of the tab's list, -1 none (until
+    // the first D-pad or A, as the settings pages; never on a tab whose rows
+    // do nothing).
+    std::int32_t cursor = -1;
+    // The member's place in the party (the game's order) and the party's
+    // size, for the name box's "2/3".
+    std::int32_t member_at = -1, members = 0;
 };
 
 // The item list's geometry, for the composer and the hit-test alike. Two
@@ -645,55 +664,69 @@ inline ItemsLayout items_layout(int pw, int ph) {
     return l;
 }
 
-// The header: the member's name, then one box per tab, then Back. The name is
-// drawn at twice the unit when the tabs still fit beside it, else at the unit
-// (The Lost Age's narrower panel). One function for the composer and the
+// The member page (owner's layout, 2026-12-28): row 1 the member's name in a
+// box as wide as Back leaves it, then Back; row 2 the four tabs sharing the
+// width; both rows Back's height, so every box is at least Back's size; then
+// the lists, below. A tap on the name goes to the next member, a swipe on it
+// to the next (leftward) or the one before (rightward). The touch areas meet
+// halfway across the gaps and run to the panel's edges, so no tap in the
+// header falls between two controls. One function for the composer and the
 // hit-test, so a tap lands on what was drawn.
-struct TabsLayout {
-    int name_scale = 1, name_x = 0, name_y = 0;
+struct MemberLayout {
+    ItemsLayout l;                   // Back as everywhere; the list below the tabs
+    int name_x = 0, name_y = 0, name_w = 0, name_h = 0;
+    int tab_y = 0, tab_h = 0;
+    std::array<int, kMemberTabs> tab_x{}, tab_w{};
     int label_scale = 1;
-    std::array<int, kMemberTabs> x{}, w{};
-    int y = 0, h = 0;
-    int at(int px, int py) const {
-        for (int i = 0; i < kMemberTabs; ++i)
-            if (px >= x[std::size_t(i)] && px < x[std::size_t(i)] + w[std::size_t(i)] && py >= y && py < y + h)
-                return i;
+    // Where row 1's touch ends (halfway down the gap to row 2), where the
+    // name's touch ends (halfway across the gap to Back).
+    int row1_end = 0, name_end = 0;
+    bool on_name(int x, int y) const { return x >= 0 && x < name_end && y >= 0 && y < row1_end; }
+    bool on_back(int x, int y) const { return x >= name_end && y >= 0 && y < row1_end; }
+    // The tab under (x, y), -1 off row 2 (which runs down to the list).
+    int tab_at(int x, int y) const {
+        if (y < row1_end || y >= l.list_y || x < 0) return -1;
+        for (int i = 0; i < kMemberTabs; ++i) {
+            const std::size_t k = std::size_t(i);
+            const int end = i + 1 < kMemberTabs ? (tab_x[k] + tab_w[k] + tab_x[k + 1]) / 2 : 1 << 30;
+            if (x < end) return i;
+        }
         return -1;
     }
 };
-inline TabsLayout tabs_layout(const ItemsLayout& l, const char* name) {
-    TabsLayout t;
+inline MemberLayout member_layout(int pw, int ph) {
+    MemberLayout m;
+    m.l = items_layout(pw, ph);
+    ItemsLayout& l = m.l;
     const int u = l.unit;
-    t.label_scale = std::max(1, 3 * u / 4);
-    t.y = l.back_y;
-    t.h = l.back_h;
-    auto chars = [](const char* s) { int n = 0; while (s && s[n]) ++n; return n; };
-    const int n = chars(name);
-    int tabs_w = 0;
-    const auto measure = [&] {
-        tabs_w = 0;
-        for (int i = 0; i < kMemberTabs; ++i) {
-            t.w[std::size_t(i)] = chars(kMemberTabNames[i]) * 8 * t.label_scale - 3 * t.label_scale + 4 * u;
-            tabs_w += t.w[std::size_t(i)] + (i ? u : 0);
-        }
-    };
-    measure();
-    // The labels shrink only where even the small name leaves them no room
-    // before Back (The Lost Age's narrower panel since STATUS).
-    if (3 * u + n * 8 * u + 2 * u + tabs_w > l.back_x - 2 * u && t.label_scale > 1) {
-        t.label_scale = std::max(1, u / 2);
-        measure();
-    }
-    t.name_scale = 2 * u;
-    if (3 * u + n * 8 * t.name_scale + 2 * u + tabs_w > l.back_x - 2 * u) t.name_scale = u;
-    t.name_x = 3 * u;
-    t.name_y = l.back_y + (l.back_h - 7 * t.name_scale) / 2;
-    int x = 3 * u + (n ? n * 8 * t.name_scale + 2 * u : 0);
+    m.name_x = 3 * u;
+    m.name_y = l.back_y;
+    m.name_w = l.back_x - 2 * u - m.name_x;
+    m.name_h = l.back_h;
+    m.tab_y = l.back_y + l.back_h + 2 * u;
+    m.tab_h = l.back_h;
+    const int tw = (pw - 6 * u - (kMemberTabs - 1) * u) / kMemberTabs;
     for (int i = 0; i < kMemberTabs; ++i) {
-        t.x[std::size_t(i)] = x;
-        x += t.w[std::size_t(i)] + u;
+        m.tab_x[std::size_t(i)] = 3 * u + i * (tw + u);
+        m.tab_w[std::size_t(i)] = tw;
     }
-    return t;
+    // The labels as large as the longest leaves room for (scale 3 on both
+    // games' panels), one scale for all four.
+    int longest = 0;
+    for (int i = 0; i < kMemberTabs; ++i) {
+        int n = 0;
+        while (kMemberTabNames[i][n]) ++n;
+        longest = std::max(longest, n);
+    }
+    m.label_scale = std::max(1, u);   // 8 px cells, the last 3 of the last blank
+    while (m.label_scale > 1 && longest * 8 * m.label_scale - 3 * m.label_scale + 4 * u > tw) --m.label_scale;
+    m.row1_end = l.back_y + l.back_h + u;
+    m.name_end = (m.name_x + m.name_w + l.back_x) / 2;
+    // The lists start under the tabs; their rows share what is left.
+    l.list_y = m.tab_y + m.tab_h + 2 * u;
+    l.row_h = (ph - 3 * u - l.list_y) / kItemsPerColumn;
+    l.list_h = l.row_h * kItemsPerColumn;
+    return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -1538,6 +1571,13 @@ inline void draw_icon(const Paint& p, const std::array<std::uint32_t, kIconSize 
         }
 }
 
+// The controller's highlight on a list cell: a lighter fill inside the gold
+// rule the selected tab and Back wear.
+inline void highlight_cell(const Paint& p, int x, int y, int w, int h, int u) {
+    p.fill(x, y, w, h, 36, 40, 56);
+    p.frame(x, y, w, h, std::max(1, u / 2), 255, 214, 102);
+}
+
 // The Equipment tab: the game's "View equipment" -- Weapon, Head, Shield,
 // Chest, each with the equipped item's icon and name (blank when nothing of
 // that kind is equipped, as the game leaves it) -- and beside it the stats
@@ -1586,7 +1626,7 @@ inline void compose_equipment(const Paint& p, const ItemsLayout& l, const Equipm
 // The Psynergy tab: the game's field Psynergy list in its order, two columns
 // filled down like the item list (sixteen rows a column past sixteen), each
 // cell the icon, the name and the PP cost on the right.
-inline void compose_psynergy(const Paint& p, const ItemsLayout& l, const Psynergy& ps) {
+inline void compose_psynergy(const Paint& p, const ItemsLayout& l, const Psynergy& ps, int cursor) {
     constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
     constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
     if (ps.rows < 0) return;                         // not read: nothing invented
@@ -1603,7 +1643,8 @@ inline void compose_psynergy(const Paint& p, const ItemsLayout& l, const Psynerg
     for (int i = 0; i < std::min<int>(ps.rows, kPsySlots); ++i) {
         const PsyRow& r = ps.row[std::size_t(i)];
         const int x = l.list_x + (i / per_col) * (l.col_w + l.gap), y = l.list_y + (i % per_col) * row_h;
-        p.fill(x, y, l.col_w, row_h - 2 * u, 24, 27, 38);
+        if (i == cursor) highlight_cell(p, x, y, l.col_w, row_h - 2 * u, u);
+        else p.fill(x, y, l.col_w, row_h - 2 * u, 24, 27, 38);
         const int ix = x + 3 * u, iy = y + (row_h - 2 * u - icon_px) / 2;
         if (r.has_icon) draw_icon(p, r.icon, ix, iy, iscale);
         char pp[16] = "";
@@ -1625,44 +1666,201 @@ inline void compose_psynergy(const Paint& p, const ItemsLayout& l, const Psynerg
     }
 }
 
+// The STATUS tab: what the game's Status screen shows, in the panel's own
+// cells. Top left the face, the class, Lv and Exp, then HP and PP as the
+// party panel draws them; top right Attack, Defense, Agility, Luck as the
+// Equipment tab does; below, per element (Venus, Mercury, Mars, Jupiter,
+// the game's order and gem colours) the Djinn set/owned, the element's
+// level, Power and Resist. Read-only: no row does anything.
+inline void compose_status(const Paint& p, const ItemsLayout& l, const StatusPage& st, int hero) {
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    static const std::uint8_t kGem[kElements][3] = {
+        {240, 168, 48}, {72, 144, 248}, {232, 64, 48}, {176, 104, 232}};
+    if (st.read < 0) return;                         // not read: nothing invented
+    const int u = l.unit;
+    char v[32];
+    const auto num = [&](std::int32_t n) {
+        if (n < 0) std::snprintf(v, sizeof(v), "--");
+        else std::snprintf(v, sizeof(v), "%d", int(n));
+        return v;
+    };
+    const auto right = [&](int x_end, int y, const char* t, int sc, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        p.text(x_end - (Paint::text_width(t, sc) - 3 * sc), y, t, sc, r, g, b);
+    };
+    const int rh = l.row_h;
+    const int x0 = l.list_x, x1 = l.list_x + l.col_w + l.gap;
+
+    // The face, the class, Lv, Exp: two rows' height.
+    {
+        const int h = 2 * rh - 2 * u;
+        p.fill(x0, l.list_y, l.col_w, h, 24, 27, 38);
+        const int face = portrait::kSize;
+        const int pscale = std::max(1, (h - 8 * u) / face);
+        const int face_px = face * pscale;
+        const int fx = x0 + 4 * u, fy = l.list_y + (h - face_px) / 2;
+        p.frame(fx - u, fy - u, face_px + 2 * u, face_px + 2 * u, u, 44, 48, 62);
+        if (const portrait::Picture* pic = portrait::of(hero)) {
+            for (int py = 0; py < face; ++py)
+                for (int px = 0; px < face;) {
+                    const std::uint32_t c = pic->pixels[std::size_t(py) * face + px];
+                    int end = px + 1;
+                    while (end < face && pic->pixels[std::size_t(py) * face + end] == c) ++end;
+                    if ((c >> 24) != 0u)
+                        p.fill(fx + px * pscale, fy + py * pscale, (end - px) * pscale, pscale,
+                               std::uint8_t((c >> 16) & 255u), std::uint8_t((c >> 8) & 255u), std::uint8_t(c & 255u));
+                    px = end;
+                }
+        }
+        const int tx = fx + face_px + 5 * u, room = x0 + l.col_w - 3 * u - tx;
+        int cs = 2 * u;
+        while (cs > 1 && Paint::text_width(st.job.data(), cs) - 3 * cs > room) --cs;
+        const int gap = std::max(u, (h - 7 * cs - 14 * u) / 4);
+        int ty = l.list_y + gap;
+        if (st.job[0] != '\0') p.text(tx, ty, st.job.data(), cs, kTextR, kTextG, kTextB);
+        ty += 7 * cs + gap;
+        p.text(tx, ty, "LV", u, kDimR, kDimG, kDimB);
+        right(x0 + l.col_w - 4 * u, ty, num(st.level), u, kTextR, kTextG, kTextB);
+        ty += 7 * u + gap;
+        p.text(tx, ty, "EXP", u, kDimR, kDimG, kDimB);
+        right(x0 + l.col_w - 4 * u, ty, num(st.exp), u, kTextR, kTextG, kTextB);
+    }
+    // HP and PP, the party panel's gauges.
+    const auto gauge = [&](int y, std::int32_t now, std::int32_t most, const char* tag, std::uint8_t fr,
+                           std::uint8_t fg, std::uint8_t fb) {
+        const int h = rh - 2 * u;
+        p.fill(x0, y, l.col_w, h, 24, 27, 38);
+        const int ty = y + (h - 14 * u) / 2;
+        p.text(x0 + 4 * u, ty, tag, u, kDimR, kDimG, kDimB);
+        if (now < 0 || most <= 0) { right(x0 + l.col_w - 4 * u, ty, "--", u, kDimR, kDimG, kDimB); return; }
+        std::snprintf(v, sizeof(v), "%d/%d", int(now), int(most));
+        right(x0 + l.col_w - 4 * u, ty, v, u, kTextR, kTextG, kTextB);
+        const int bw = l.col_w - 8 * u, gy = ty + 9 * u;
+        p.fill(x0 + 4 * u, gy, bw, 5 * u, 44, 48, 62);
+        p.fill(x0 + 4 * u, gy, int(std::int64_t(bw) * std::min(now, most) / most), 5 * u, fr, fg, fb);
+    };
+    gauge(l.list_y + 2 * rh, st.hp, st.max_hp, "HP", 104, 212, 120);
+    gauge(l.list_y + 3 * rh, st.pp, st.max_pp, "PP", 96, 164, 240);
+    // Attack, Defense, Agility, Luck.
+    {
+        const char* kStats[4] = {"ATTACK", "DEFENSE", "AGILITY", "LUCK"};
+        const std::int32_t values[4] = {st.attack, st.defense, st.agility, st.luck};
+        const int vs = std::max(1, std::min(2 * u, (rh - 6 * u) / 7));
+        for (int i = 0; i < 4; ++i) {
+            const int y = l.list_y + i * rh, h = rh - 2 * u;
+            p.fill(x1, y, l.col_w, h, 24, 27, 38);
+            p.text(x1 + 4 * u, y + (h - 7 * u) / 2, kStats[i], u, kDimR, kDimG, kDimB);
+            right(x1 + l.col_w - 4 * u, y + (h - 7 * vs) / 2, num(values[i]), vs, kTextR, kTextG, kTextB);
+        }
+    }
+    // The elements: a header row of gems and names, then four rows.
+    {
+        const int top = l.list_y + 4 * rh, h = l.list_y + l.list_h - top;
+        const int rows = 5, th = h / rows;
+        const int lw = Paint::text_width("RESIST", u) - 3 * u + 8 * u;
+        const int ew = (l.list_w - lw) / kElements;
+        const char* kElem[kElements] = {"VENUS", "MERCURY", "MARS", "JUPITER"};
+        const char* kRows[4] = {"DJINN", "LV", "POWER", "RESIST"};
+        int ns = u;
+        while (ns > 1 && Paint::text_width("MERCURY", ns) - 3 * ns + 9 * u > ew - 4 * u) --ns;
+        const int vs = std::max(1, std::min(2 * u, (th - 6 * u) / 7));
+        for (int r = 0; r < rows; ++r) {
+            const int y = top + r * th, ch = th - 2 * u;
+            p.fill(x0, y, l.list_w, ch, 24, 27, 38);
+            if (r > 0) p.text(x0 + 4 * u, y + (ch - 7 * u) / 2, kRows[r - 1], u, kDimR, kDimG, kDimB);
+            for (int e = 0; e < kElements; ++e) {
+                const std::size_t k = std::size_t(e);
+                const int ex = x0 + lw + e * ew, xr = ex + ew - 4 * u;
+                const std::uint8_t* c = kGem[e];
+                if (r == 0) {
+                    // A 7-unit gem, corners clipped, as the party panel's foot.
+                    const int gx = xr - (Paint::text_width(kElem[e], ns) - 3 * ns) - 9 * u, gy = y + (ch - 7 * u) / 2;
+                    p.fill(gx + u, gy, 5 * u, 7 * u, c[0], c[1], c[2]);
+                    p.fill(gx, gy + u, 7 * u, 5 * u, c[0], c[1], c[2]);
+                    right(xr, y + (ch - 7 * ns) / 2, kElem[e], ns, c[0], c[1], c[2]);
+                    continue;
+                }
+                const char* t = v;
+                if (r == 1) {
+                    if (st.djinn_set[k] < 0 || st.djinn_owned[k] < 0) std::snprintf(v, sizeof(v), "--");
+                    else std::snprintf(v, sizeof(v), "%d/%d", int(st.djinn_set[k]), int(st.djinn_owned[k]));
+                } else {
+                    t = num(r == 2 ? st.elem_level[k] : r == 3 ? st.power[k] : st.resist[k]);
+                }
+                right(xr, y + (ch - 7 * vs) / 2, t, vs, kTextR, kTextG, kTextB);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
-// One member's items, opened from the resting panel. The resting panel's
-// colours and frame; a header with the member's name and a drawn Back; then
-// every carried item in slot order: the cartridge's icon, its name, how many,
-// and a gold E on an equipped one. Read-only: nothing here acts on the game.
+// One member's page, opened from the resting panel. The resting panel's
+// colours and frame; the header (member_layout: the name, Back, the tabs);
+// then the open tab. Items: every carried item in slot order, the
+// cartridge's icon, its name, how many, and a gold E on an equipped one.
+// Drawing only: what a tap or a key does is party_items.h's.
 inline void compose_items(const Paint& p, const Items* it) {
     constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
     constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
     constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
     constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
-    const ItemsLayout l = items_layout(p.pw, p.ph);
+    const MemberLayout m = member_layout(p.pw, p.ph);
+    const ItemsLayout& l = m.l;
     const int u = l.unit;
     p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
     p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
 
-    // Header: the member's name, the tabs, and Back.
+    // Row 1: the member's name in its box, and Back.
     const char* who = it != nullptr ? it->name.data() : "";
-    const TabsLayout t = tabs_layout(l, who);
-    if (who[0] != '\0') p.text(t.name_x, t.name_y, who, t.name_scale, kTextR, kTextG, kTextB);
-    const MemberTab tab = it != nullptr ? it->tab : MemberTab::Items;
-    for (int i = 0; i < kMemberTabs; ++i) {
-        const bool on = int(tab) == i;
-        const int tx = t.x[std::size_t(i)], tw = t.w[std::size_t(i)];
-        const int ls = t.label_scale;
-        // STATUS while its walk could not start: the frame's colour.
-        const bool off = i == int(MemberTab::Status) && (it == nullptr || !it->status_ok);
-        if (on) p.fill(tx, t.y, tw, t.h, 24, 27, 38);
-        p.frame(tx, t.y, tw, t.h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
-        p.text(tx + 2 * u, t.y + (t.h - 7 * ls) / 2, kMemberTabNames[i], ls,
-               on ? kEdgeR : off ? 64 : kDimR, on ? kEdgeG : off ? 68 : kDimG, on ? kEdgeB : off ? 84 : kDimB);
+    p.fill(m.name_x, m.name_y, m.name_w, m.name_h, 24, 27, 38);
+    p.frame(m.name_x, m.name_y, m.name_w, m.name_h, std::max(1, u / 2), 44, 48, 62);
+    int name_room = m.name_w - 8 * u;
+    if (it != nullptr && it->members > 1 && it->member_at >= 0) {
+        // Where the member is in the party, between the swipe's two arrows.
+        char at[16];
+        std::snprintf(at, sizeof(at), "%d/%d", int(it->member_at) + 1, int(it->members));
+        const int aw = Paint::text_width(at, u) - 3 * u;
+        const int ah = 7 * u, cy = m.name_y + m.name_h / 2;
+        const int right = m.name_x + m.name_w - 4 * u;
+        const int tri = 4 * u;
+        const auto arrow = [&](int x0, bool point_right) {
+            for (int dx = 0; dx < tri; ++dx) {
+                const int half = (ah / 2) * (point_right ? tri - dx : dx + 1) / tri;
+                p.fill(x0 + dx, cy - half, 1, 2 * half + 1, kDimR, kDimG, kDimB);
+            }
+        };
+        arrow(right - tri, true);
+        const int ax = right - tri - 2 * u - aw;
+        p.text(ax, cy - ah / 2, at, u, kDimR, kDimG, kDimB);
+        arrow(ax - 2 * u - tri, false);
+        name_room = ax - 2 * u - tri - 4 * u - (m.name_x + 4 * u);
+    }
+    if (who[0] != '\0') {
+        int ns = std::max(1, std::min(3 * u / 2, (m.name_h - 2 * u) / 7));
+        while (ns > 1 && Paint::text_width(who, ns) - 3 * ns > name_room) --ns;
+        p.text(m.name_x + 4 * u, m.name_y + (m.name_h - 7 * ns) / 2, who, ns, kTextR, kTextG, kTextB);
     }
     p.fill(l.back_x, l.back_y, l.back_w, l.back_h, 24, 27, 38);
     p.frame(l.back_x, l.back_y, l.back_w, l.back_h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
     p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
            l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
 
+    // Row 2: the tabs, the open one gold.
+    const MemberTab tab = it != nullptr ? it->tab : MemberTab::Items;
+    for (int i = 0; i < kMemberTabs; ++i) {
+        const bool on = int(tab) == i;
+        const int tx = m.tab_x[std::size_t(i)], tw = m.tab_w[std::size_t(i)];
+        const int ls = m.label_scale;
+        p.fill(tx, m.tab_y, tw, m.tab_h, 24, 27, 38);
+        p.frame(tx, m.tab_y, tw, m.tab_h, std::max(1, u / 2), on ? kEdgeR : 44, on ? kEdgeG : 48, on ? kEdgeB : 62);
+        p.text(tx + (tw - Paint::text_width(kMemberTabNames[i], ls) + 3 * ls) / 2, m.tab_y + (m.tab_h - 7 * ls) / 2,
+               kMemberTabNames[i], ls, on ? kEdgeR : kDimR, on ? kEdgeG : kDimG, on ? kEdgeB : kDimB);
+    }
+
+    if (it == nullptr) return;
     if (tab == MemberTab::Equipment) { compose_equipment(p, l, it->equip); return; }
-    if (tab == MemberTab::Psynergy) { compose_psynergy(p, l, it->psy); return; }
+    if (tab == MemberTab::Psynergy) { compose_psynergy(p, l, it->psy, it->cursor); return; }
+    if (tab == MemberTab::Status) { compose_status(p, l, it->status, it->hero); return; }
     if (it == nullptr || it->rows < 0) return;      // not read: nothing invented
     if (it->rows == 0) {
         p.text(l.list_x + 4 * u, l.list_y + 4 * u, "NO ITEMS", 2 * u, kDimR, kDimG, kDimB);
@@ -1674,7 +1872,8 @@ inline void compose_items(const Paint& p, const Items* it) {
         const ItemRow& r = it->row[std::size_t(i)];
         int x = 0, y = 0;
         l.cell(i, &x, &y);
-        p.fill(x, y, l.col_w, l.row_h - 2 * u, 24, 27, 38);
+        if (i == it->cursor) highlight_cell(p, x, y, l.col_w, l.row_h - 2 * u, u);
+        else p.fill(x, y, l.col_w, l.row_h - 2 * u, 24, 27, 38);
         const int ix = x + 3 * u, iy = y + (l.row_h - 2 * u - icon_px) / 2;
         if (r.has_icon) {
             for (int py = 0; py < kIconSize; ++py)

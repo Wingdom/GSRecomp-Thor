@@ -222,8 +222,22 @@ inline const gsr::panel_frame::GameMap kGameMap{
 // before the card decides whether to stand down (pregame_panel.h at_capture).
 inline void at_capture() { gsr::panel_frame::at_capture(kGameMap); }
 
+// The member page's Status tab (party_items.h read_status): the characters'
+// ROM data, 0xB4 bytes each (the getter 0x080AF79C), the base element levels
+// at +0x92. A revision the fork has not measured gets none.
+inline void install_status_game() {
+    static const bool once = [] {
+        if (tla_rom::thor::measured()) gsr::party_items::status_game() = {TLA_ROM(0x080C0F4Cu), 0xB4u, 0x92u};
+        return true;
+    }();
+    (void)once;
+}
+
 // One frame's panel (panel_frame.h), once per presented frame from
 // tla_rewind.cpp, the seam that runs whatever renderer is in use.
-inline void publish_from_bus() { gsr::panel_frame::publish_from_bus(kGameMap); }
+inline void publish_from_bus() {
+    install_status_game();
+    gsr::panel_frame::publish_from_bus(kGameMap);
+}
 
 }  // namespace tla_map_panel
