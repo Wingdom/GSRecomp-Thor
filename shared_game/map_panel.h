@@ -431,6 +431,8 @@ inline bool hold_enabled() { return hold_enabled_state(); }
 // Room is the town or dungeon room the party is in (shared_game/room_panel.h),
 // opened by a tap on the resting panel's place name.
 enum class Content { Resting, Map, PreGame, Items, Trackers, Room };
+// The party panel's room map button: none, "R: MAP" (R opens it) or "MAP".
+enum class RoomButton { None, RMap, Map };
 
 constexpr int kViewW = 240, kViewH = 160;      // what the console shows
 
@@ -776,14 +778,18 @@ struct Trackers {
     std::array<TrackerTreasure, kTrackerTreasures> treasure{};
 };
 
-// The room map (Content::Room): room_panel.h's picture of the room, already
-// at the panel's scale, and the leader on it. The picture belongs to
-// room_panel.h and lives until its next render.
+// The room map (Content::Room): room_panel.h's picture of the whole room at
+// 1x, the whole number it is drawn at, the window of it the page shows (a
+// room bigger than the page, or zoomed, shows the part around the leader),
+// and the leader on it. The picture belongs to room_panel.h and lives until
+// its next render.
 struct Room {
-    const std::uint8_t* rgb = nullptr;      // w x h RGB888
+    const std::uint8_t* rgb = nullptr;      // w x h RGB888, room pixels
     int w = 0, h = 0;
+    int scale = 1;                          // page pixels per room pixel
+    int vx = 0, vy = 0;                     // the window's origin, page pixels into the scaled room
     bool marker = false;
-    int mx = 0, my = 0;                     // the leader's feet, picture pixels
+    int mx = 0, my = 0;                     // the leader's feet, room pixels
     std::array<char, 2 * kNameChars + 1> name{};
 };
 
@@ -972,6 +978,52 @@ inline int back_canvas_height(int pw, int ph) {
     return std::max(ph, pw * screen_height().load() / screen_width().load());
 }
 
+// The room map's canvas (Content::Room) is the screen itself, so Android
+// shows it 1:1 and a room drawn at a whole number stays whole on the glass:
+// the other pages are the panel's size, which the Thor's 1240x1080 scales by
+// 1.033 (TBS 1200x800) or 1.211 (TLA 1024x768), so a room pixel there is
+// one or two screen pixels by turns. Its header keeps the other pages' size
+// on the screen: their unit (panel width / 256) times that scale, rounded
+// (Thor: TBS 4, TLA 5; Back 160x56 / 200x70 against the other pages'
+// 165x58 / 194x68 on the glass). The panel's own size is kept by publish().
+inline std::atomic<int>& base_width() { static std::atomic<int> v{0}; return v; }
+inline std::atomic<int>& base_height() { static std::atomic<int> v{0}; return v; }
+inline int room_canvas_width() { return screen_width().load(); }
+inline int room_canvas_height() { return screen_height().load(); }
+inline int room_unit(int cw, int ch) {
+    const int bw = base_width().load(), bh = base_height().load();
+    if (bw <= 0 || bh <= 0 || cw <= 0 || ch <= 0) return std::max(1, cw / 256);
+    const double fit = std::min(double(cw) / bw, double(ch) / bh);
+    return std::max(1, int(std::max(1, bw / 256) * fit + 0.5));
+}
+// The room page: the place name and Back as the other pages' header, the
+// room below them to the frame. One function for the composer and the
+// hit-test.
+struct RoomLayout {
+    int unit = 1;
+    int back_x = 0, back_y = 0, back_w = 0, back_h = 0;
+    int area_x = 0, area_y = 0, area_w = 0, area_h = 0;   // where the room is drawn
+    bool on_back(int x, int y) const {
+        return x >= back_x && y >= back_y && x < back_x + back_w && y < back_y + back_h;
+    }
+    bool in_area(int x, int y) const {
+        return x >= area_x && y >= area_y && x < area_x + area_w && y < area_y + area_h;
+    }
+};
+inline RoomLayout room_layout(int cw, int ch) {
+    RoomLayout l;
+    const int u = l.unit = room_unit(cw, ch);
+    l.back_h = 14 * u;
+    l.back_w = 40 * u;
+    l.back_x = cw - 3 * u - l.back_w;
+    l.back_y = 3 * u;
+    l.area_x = 3 * u;
+    l.area_y = l.back_y + l.back_h + 3 * u;
+    l.area_w = std::max(1, cw - 6 * u);
+    l.area_h = std::max(1, ch - 3 * u - l.area_y);
+    return l;
+}
+
 // One map, and what the console is doing with it this frame.
 struct View {
     const std::uint8_t* rows = nullptr;      // 8bpp, GBA 8x8 tile order
@@ -999,6 +1051,10 @@ struct View {
     // game's publish_from_bus, the projection it keeps the top picture by).
     // Off, the resting panel leaves out its "R: MAP" (towns, dungeons).
     bool map_ready = false;
+    // In a town or dungeon: the room map's button in the same place
+    // (party_items.h room_button()): "R: MAP" where R opens it, "MAP" where
+    // the game has R, none where no room can be read.
+    RoomButton room_button = RoomButton::None;
     // For Content::PreGame.
     const PreGameView* pregame = nullptr;
     // For Content::Items.
@@ -1404,7 +1460,10 @@ inline void compose_pregame(const Paint& whole, const PreGameView* v, int inner_
 // placeholder instead of empty rows -- which is how the R-toggle itself was
 // proven before there was a party to show, and is also what a revision whose
 // records moved would fall back to. It never invents a number.
-inline void compose_resting(const Paint& p, const Resting* r, bool map_ready = true) {
+// `button`: the header's right-hand label, or null: "R: MAP" on the world map,
+// where R opens the game's map; in towns and dungeons "R: MAP" or "MAP" for
+// the room map (View::room_button).
+inline void compose_resting(const Paint& p, const Resting* r, const char* button = "R: MAP") {
     // The panel's own colours: not the game's, deliberately. This is ours.
     constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
     constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;  // the marker's gold
@@ -1428,21 +1487,23 @@ inline void compose_resting(const Paint& p, const Resting* r, bool map_ready = t
         return;
     }
 
-    // The header: where the party is (the game's own name for it), and R.
-    // "PARTY" only when the place could not be read.
+    // The header: where the party is (the game's own name for it), and the
+    // map button. "PARTY" only when the place could not be read.
     char place[2 * kNameChars + 1] = "PARTY";
     if (r->location[0] != '\0') {
-        // Clipped short of R: MAP rather than drawn under it.
-        const int room = (p.pw - 10 * unit - (map_ready ? Paint::text_width("R: MAP", unit) : 0)) / (8 * unit);
+        // Clipped short of the button rather than drawn under it.
+        const int room = (p.pw - 10 * unit - (button != nullptr ? Paint::text_width(button, unit) : 0)) / (8 * unit);
         std::snprintf(place, sizeof(place), "%.*s", std::max(0, room), r->location.data());
     }
     p.text(3 * unit, 3 * unit, place, unit,
            r->location[0] != '\0' ? kTextR : kDimR, r->location[0] != '\0' ? kTextG : kDimG,
            r->location[0] != '\0' ? kTextB : kDimB);
-    // Only where R opens a map (the world map): elsewhere it does nothing.
-    if (map_ready)
-        p.text(p.pw - 3 * unit - Paint::text_width("R: MAP", unit), 3 * unit,
-               "R: MAP", unit, kEdgeR, kEdgeG, kEdgeB);
+    // Only where there is a map to open: the world map's (R), a room's (R
+    // or a tap). Its touch area is larger than the label (party_items.h
+    // on_map_button), so nothing is drawn around it.
+    if (button != nullptr)
+        p.text(p.pw - 3 * unit - Paint::text_width(button, unit), 3 * unit,
+               button, unit, kEdgeR, kEdgeG, kEdgeB);
 
     // The foot, right-aligned: coins and play time, as the Continue screen
     // shows them (H:MM, frames / 3600 minutes). Unread: left out, not 0.
@@ -2099,13 +2160,17 @@ inline void compose_trackers(const Paint& p, const Trackers* tr) {
     }
 }
 
-// The room map page: the place name and Back as the member page's header,
-// the room below, centred, and the leader as the world map's marker.
+// The room map page (room_layout): the place name and Back as the other
+// pages' header, the room below at its whole number, centred where all of it
+// fits and otherwise the window room_panel.h chose around the leader, and
+// the leader as the world map's marker. Every room pixel is `scale` page
+// pixels square, and the page is the screen's own size, so it stays square
+// on the glass.
 inline void compose_room(const Paint& p, const Room* r) {
     constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
     constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
     constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
-    const ItemsLayout l = items_layout(p.pw, p.ph);
+    const RoomLayout l = room_layout(p.pw, p.ph);
     const int u = l.unit;
     p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
     p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
@@ -2119,24 +2184,34 @@ inline void compose_room(const Paint& p, const Room* r) {
     p.text(l.back_x + (l.back_w - Paint::text_width("BACK", u) + 3 * u) / 2,
            l.back_y + (l.back_h - 7 * u) / 2, "BACK", u, kEdgeR, kEdgeG, kEdgeB);
     if (r == nullptr || r->rgb == nullptr || r->w <= 0 || r->h <= 0) return;
-    const int area_h = p.ph - 3 * u - l.list_y;
-    const int x0 = l.list_x + (l.list_w - r->w) / 2, y0 = l.list_y + (area_h - r->h) / 2;
-    for (int y = 0; y < r->h; ++y) {
-        const int py = y0 + y;
-        if (py < 0 || py >= p.ph) continue;
-        const int from = std::max(0, -x0), to = std::min(r->w, p.pw - x0);
-        if (to > from)
-            std::memcpy(p.rgb + (std::size_t(py) * p.pw + x0 + from) * 3u,
-                        r->rgb + (std::size_t(y) * r->w + from) * 3u, std::size_t(to - from) * 3u);
+    const int k = std::max(1, r->scale);
+    const int ww = std::min(r->w * k, l.area_w), wh = std::min(r->h * k, l.area_h);
+    const int x0 = l.area_x + (l.area_w - ww) / 2, y0 = l.area_y + (l.area_h - wh) / 2;
+    for (int y = 0; y < wh; ++y) {
+        std::uint8_t* out = p.rgb + (std::size_t(y0 + y) * p.pw + x0) * 3u;
+        // A scaled room row repeats the one above it k - 1 times in k.
+        if (y > 0 && (r->vy + y) / k == (r->vy + y - 1) / k) {
+            std::memcpy(out, out - std::size_t(p.pw) * 3u, std::size_t(ww) * 3u);
+            continue;
+        }
+        const std::uint8_t* src = r->rgb + std::size_t(std::min(r->h - 1, (r->vy + y) / k)) * r->w * 3u;
+        for (int x = 0; x < ww; ++x) {
+            const std::uint8_t* c = src + std::size_t(std::min(r->w - 1, (r->vx + x) / k)) * 3u;
+            out[x * 3] = c[0];
+            out[x * 3 + 1] = c[1];
+            out[x * 3 + 2] = c[2];
+        }
     }
     if (r->marker) {
-        const int cx = x0 + r->mx, cy = y0 + r->my - 2 * u;
+        // The feet's room pixel, at the middle of its scaled square.
+        const int cx = x0 + r->mx * k + k / 2 - r->vx, cy = y0 + r->my * k + k / 2 - r->vy - 2 * u;
         const int fill = std::max(5, 3 * u / 2), rim = fill + std::max(3, u / 2);
         for (int dy = -rim; dy <= rim; ++dy)
             for (int dx = -rim; dx <= rim; ++dx) {
-                const int d2 = dx * dx + dy * dy;
-                if (d2 <= fill * fill) p.dot(cx + dx, cy + dy, 255, 60, 60);
-                else if (d2 <= rim * rim) p.dot(cx + dx, cy + dy, 24, 16, 16);
+                const int px = cx + dx, py = cy + dy, d2 = dx * dx + dy * dy;
+                if (px < x0 || py < y0 || px >= x0 + ww || py >= y0 + wh) continue;   // the room's window only
+                if (d2 <= fill * fill) p.dot(px, py, 255, 60, 60);
+                else if (d2 <= rim * rim) p.dot(px, py, 24, 16, 16);
             }
     }
 }
@@ -2232,14 +2307,31 @@ inline void publish(const View& v) {
         drag_overlay().content == v.content ? drag_hash(drag_overlay()) : 0u;
     const bool drag_changed = drag_now != drag_seen;
     drag_seen = drag_now;
-    if (!due && !swapped && !pregame_changed && !drag_changed) return;
+    // The room page composes whenever its window or the leader moved, so a
+    // zoomed room scrolls with the party rather than in steps of ten frames.
+    static std::uint32_t room_seen = 0;
+    std::uint32_t room_now = 0;
+    if (v.content == Content::Room && v.room != nullptr) {
+        const int f[] = {v.room->scale, v.room->vx, v.room->vy, v.room->mx, v.room->my, v.room->w, v.room->h};
+        room_now = 2166136261u;
+        for (const int x : f) room_now = (room_now ^ std::uint32_t(x)) * 16777619u;
+    }
+    const bool room_changed = room_now != room_seen;
+    room_seen = room_now;
+    if (!due && !swapped && !pregame_changed && !drag_changed && !room_changed) return;
     composed = v.content;
     if (v.content == Content::PreGame && v.pregame != nullptr) pregame_hash = v.pregame->hash;
 
-    const int panel_w = v.width * v.scale;
+    const int frame_w = v.width * v.scale;
     const int frame_h = v.height * v.scale;
+    base_width() = frame_w;                  // the room page's header follows these
+    base_height() = frame_h;
     const bool back = v.content == Content::PreGame && v.pregame != nullptr && v.pregame->back;
-    const int panel_h = back ? back_canvas_height(panel_w, frame_h) : frame_h;
+    // The room page is the screen's own size (room_layout); every other
+    // picture the panel's, the touch Back's canvas taller.
+    const bool room_page = v.content == Content::Room;
+    const int panel_w = room_page ? room_canvas_width() : frame_w;
+    const int panel_h = room_page ? room_canvas_height() : back ? back_canvas_height(panel_w, frame_h) : frame_h;
     static std::vector<std::uint8_t> panel;  // reused: no 3 MB allocation per compose
     panel.assign(std::size_t(panel_w) * panel_h * 3u, 0);
     auto put = [&](int px, int py, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
@@ -2281,7 +2373,9 @@ inline void publish(const View& v) {
         return;
     }
     if (v.content == Content::Resting) {
-        compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting, v.map_ready);
+        compose_resting(Paint{panel.data(), panel_w, panel_h}, v.resting,
+                        v.map_ready || v.room_button == RoomButton::RMap ? "R: MAP"
+                        : v.room_button == RoomButton::Map ? "MAP" : nullptr);
         draw_drag(panel, panel_w, panel_h, Content::Resting);
         publish_snapshot(panel, panel_w, panel_h);
         dump_panel(panel, panel_w, panel_h, v, calls);

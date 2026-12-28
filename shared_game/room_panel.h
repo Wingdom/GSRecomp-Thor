@@ -1,8 +1,13 @@
 // The room map on the bottom screen (map_panel.h Content::Room): the whole
 // town or dungeon room the party is in, drawn from the game's own room data
 // at its current state, with the leader on it live. Opened by a tap on the
-// resting panel's place name (party_items.h) wherever there is a room (not
-// the world map, where R opens the game's own map); Back closes it.
+// resting panel's place name or its MAP button, or by R where the game does
+// nothing with R (party_items.h), wherever there is a room (not the world
+// map, where R opens the game's own map); Back, B and that R close it.
+// The page is the screen's own size (map_panel.h room_layout), the room at
+// the largest whole number that shows all of it; a tap doubles that around
+// the leader, and another tap goes back. A room bigger than the page at 1x
+// shows the part around the leader. The window follows the leader.
 // Read-only: no button, no guest write; nothing stored but this frame's
 // picture of what the player's cartridge and RAM hold.
 //
@@ -160,30 +165,30 @@ inline void tile_check(const std::uint8_t* ew, const std::uint8_t* vram, const F
 }
 
 struct State {
-    bool open = false;
-    std::vector<std::uint8_t> rgb;
+    std::vector<std::uint8_t> rgb;     // the whole room at 1x
     int w = 0, h = 0;
-    double scale = 1;
+    bool zoomed = false;               // a tap's doubling of the whole-room scale
     int key[6] = {};
     long long rendered_at = -1000;
+    int logged_scale = 0;              // the scale last logged
     map_panel::Room view;
 };
 inline State& state() { static State s; return s; }
+// Each opening starts on the whole room.
+inline void opened() { State& st = state(); st.zoomed = false; st.logged_scale = 0; }
+inline void toggle_zoom() { State& st = state(); st.zoomed = !st.zoomed; }
 
-// The room at the largest scale that fits (area_w x area_h): whole numbers
-// when it is smaller, nearest-sampled when it must shrink. Layers back to
-// front by priority, the lower BG on top at equal priority, as the console.
-inline void render(gba::GbaBus& bus, const Source& s, int area_w, int area_h, State& st) {
+// The whole room at 1x, one picture pixel per room pixel: the page draws it
+// at a whole number (compose_room), so nothing is sampled here. Layers back
+// to front by priority, the lower BG on top at equal priority, as the console.
+inline void render(gba::GbaBus& bus, const Source& s, State& st) {
     const FieldGameProfile& p = field_game_profile();
     const std::uint8_t* ew = bus.ewram_ptr();
     const std::uint8_t* vram = bus.vram_ptr();
     const std::uint8_t* pal = bus.pal_ptr();
     const int room_w = s.max_x - s.min_x, room_h = s.max_y - s.min_y;
-    double sc = std::min(double(area_w) / room_w, double(area_h) / room_h);
-    if (sc >= 1.0) sc = std::floor(sc);
-    st.scale = sc;
-    st.w = std::max(1, int(room_w * sc));
-    st.h = std::max(1, int(room_h * sc));
+    st.w = std::max(1, room_w);
+    st.h = std::max(1, room_h);
     st.rgb.assign(std::size_t(st.w) * st.h * 3u, 0);
     std::array<Layer, 3> order = s.layer;
     std::sort(order.begin(), order.begin() + s.layers, [](const Layer& a, const Layer& b) {
@@ -194,13 +199,11 @@ inline void render(gba::GbaBus& bus, const Source& s, int area_w, int area_h, St
     };
     std::uint8_t backdrop[3];
     colour(0, backdrop);
-    std::vector<int> xs(std::size_t(st.w));
-    for (int ox = 0; ox < st.w; ++ox) xs[std::size_t(ox)] = s.min_x + int((ox + 0.5) / sc);
     for (int oy = 0; oy < st.h; ++oy) {
-        const int ry = s.min_y + int((oy + 0.5) / sc);
+        const int ry = s.min_y + oy;
         std::uint8_t* row = st.rgb.data() + std::size_t(oy) * st.w * 3u;
         for (int ox = 0; ox < st.w; ++ox) {
-            const int rx = xs[std::size_t(ox)];
+            const int rx = s.min_x + ox;
             unsigned idx = 0;
             for (int k = 0; k < s.layers; ++k) {
                 const Layer& l = order[std::size_t(k)];
@@ -212,9 +215,24 @@ inline void render(gba::GbaBus& bus, const Source& s, int area_w, int area_h, St
     }
     int match = 0, total = 0;
     tile_check(ew, vram, p, s, &match, &total);
-    std::fprintf(stderr, "[room] map %d room %d..%d x %d..%d, %d layers, scale %.3f -> %dx%d; visible tiles %d/%d = tilemap\n",
-                 s.map, s.min_x, s.max_x, s.min_y, s.max_y, s.layers, sc, st.w, st.h, match, total);
-    GSR_PANEL_LOG("room map %d %dx%d scale %.3f layers %d tiles %d/%d", s.map, room_w, room_h, sc, s.layers, match, total);
+    std::fprintf(stderr, "[room] map %d room %d..%d x %d..%d, %d layers, picture %dx%d; visible tiles %d/%d = tilemap\n",
+                 s.map, s.min_x, s.max_x, s.min_y, s.max_y, s.layers, st.w, st.h, match, total);
+    GSR_PANEL_LOG("room map %d %dx%d layers %d tiles %d/%d", s.map, room_w, room_h, s.layers, match, total);
+}
+
+// The largest whole number at which the whole room fits the page's area,
+// never below 1: a room bigger than the area at 1x scrolls instead.
+inline int whole_scale(int room_w, int room_h, int area_w, int area_h) {
+    if (room_w <= 0 || room_h <= 0) return 1;
+    return std::max(1, std::min(area_w / room_w, area_h / room_h));
+}
+// The window's origin on one axis: centred on the leader where the scaled
+// room is longer than the area, clamped to its ends; 0 where it fits whole
+// (compose_room centres it then).
+inline int window_origin(int leader, int scale, int room, int area) {
+    const int scaled = room * scale;
+    if (scaled <= area) return 0;
+    return std::max(0, std::min(scaled - area, leader * scale + scale / 2 - area / 2));
 }
 
 // Once a frame while the page is open: a new picture when the room or its
@@ -224,12 +242,12 @@ inline bool update(gba::GbaBus& bus, long long frame, const char* place) {
     State& st = state();
     const Source s = read(bus);
     if (!s.valid) return false;
-    const map_panel::ItemsLayout l = map_panel::items_layout(map_panel::panel_width(), map_panel::panel_height());
-    const int area_w = l.list_w, area_h = map_panel::panel_height() - 3 * l.unit - l.list_y;
+    const map_panel::RoomLayout l =
+        map_panel::room_layout(map_panel::room_canvas_width(), map_panel::room_canvas_height());
     int key[6] = {s.map, s.min_x, s.max_x, s.min_y, s.max_y, s.layers};
     for (int k = 0; k < s.layers; ++k) key[5] = key[5] * 31 + s.layer[std::size_t(k)].dx * 7 + s.layer[std::size_t(k)].dy;
     if (!std::equal(key, key + 6, st.key) || frame - st.rendered_at >= 60 || frame < st.rendered_at) {
-        render(bus, s, area_w, area_h, st);
+        render(bus, s, st);
         std::copy(key, key + 6, st.key);
         st.rendered_at = frame;
     }
@@ -237,9 +255,21 @@ inline bool update(gba::GbaBus& bus, long long frame, const char* place) {
     v.rgb = st.rgb.data();
     v.w = st.w;
     v.h = st.h;
+    const int whole = whole_scale(st.w, st.h, l.area_w, l.area_h);
+    v.scale = st.zoomed ? 2 * whole : whole;
     v.marker = true;
-    v.mx = int((s.lx - s.min_x) * st.scale);
-    v.my = int((s.ly - s.min_y) * st.scale);
+    v.mx = s.lx - s.min_x;
+    v.my = s.ly - s.min_y;
+    v.vx = window_origin(v.mx, v.scale, st.w, l.area_w);
+    v.vy = window_origin(v.my, v.scale, st.h, l.area_h);
+    if (v.scale != st.logged_scale) {
+        st.logged_scale = v.scale;
+        std::fprintf(stderr, "[room] page %dx%d, area %dx%d: room %dx%d at %dx (%s), window %dx%d\n",
+                     map_panel::room_canvas_width(), map_panel::room_canvas_height(), l.area_w, l.area_h,
+                     st.w, st.h, v.scale, st.zoomed ? "zoomed" : "whole",
+                     std::min(st.w * v.scale, l.area_w), std::min(st.h * v.scale, l.area_h));
+        GSR_PANEL_LOG("room page %dx%d at %dx %s", st.w, st.h, v.scale, st.zoomed ? "zoomed" : "whole");
+    }
     std::snprintf(v.name.data(), v.name.size(), "%s", place != nullptr ? place : "");
     return true;
 }

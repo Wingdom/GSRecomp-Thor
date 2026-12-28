@@ -295,7 +295,8 @@ inline void publish_from_bus(const GameMap& g) {
         view.view_h = g.map_h;
     }
     view.on_map = on_map;
-    view.map_ready = projected.valid;   // R: MAP on the party panel only here
+    view.map_ready = projected.valid;   // R: MAP for the game's map only here
+    view.room_button = party_items::room_button();   // towns and dungeons: R: MAP / MAP
     view.marker = party;
     // The map is summoned, not permanent: the game's own map screen is the one
     // thing that swaps it, detected from guest memory, never from input.

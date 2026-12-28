@@ -448,18 +448,21 @@ inline std::uint16_t close_map_with_r(std::uint16_t keyinput) {
 // the same way, but in Java, before the game's input sees them
 // (GameActivity -> GameOverlay.onKey); this page is drawn here, so its keys
 // are taken here, from the same buttons the game reads (the player's binds).
+// A page may want only some of them: the room map takes R and B and leaves
+// the D-pad and A to the game, so the party walks with the map open; the
+// party panel takes R alone where R opens the room map (party_items.h).
 inline constexpr std::uint16_t kPageKeys = kA | kB | kRight | kLeft | kUpKey | kDownKey | kR | kL;
 // A direction held this many pumps repeats, then every kRepeatEvery.
 inline constexpr int kRepeatDelay = 18, kRepeatEvery = 5;
 struct PageKeys {
-    bool wanted = false;              // a page takes the controller (set each frame)
+    std::uint16_t wanted = 0;         // the buttons a page takes (set each frame)
     std::uint16_t held = 0;           // the pad's buttons at the last pump
     std::uint16_t owned = 0;          // held buttons that are the page's
     std::uint16_t presses = 0;        // the page's presses (and repeats) not yet taken
     std::array<int, 4> hold{};        // pumps each owned direction has been held
 };
 inline PageKeys& page_keys() { static PageKeys p; return p; }
-inline void set_page_wants_keys(bool on) { page_keys().wanted = on; }
+inline void set_page_wants_keys(std::uint16_t keys) { page_keys().wanted = std::uint16_t(keys & kPageKeys); }
 // The page's presses since the last call, as KEYINPUT masks (kA, kR...).
 inline std::uint16_t take_page_presses() {
     PageKeys& p = page_keys();
@@ -474,7 +477,7 @@ inline std::uint16_t take_page_keys(std::uint16_t keyinput) {
     p.held = held;
     p.owned &= held;                                  // let go: the game's again
     if (p.wanted) {
-        const std::uint16_t take = std::uint16_t(down & kPageKeys);
+        const std::uint16_t take = std::uint16_t(down & p.wanted);
         p.owned |= take;
         p.presses |= take;
 #if !defined(__ANDROID__)
@@ -485,7 +488,7 @@ inline std::uint16_t take_page_keys(std::uint16_t keyinput) {
     static constexpr std::uint16_t kDirs[4] = {kUpKey, kDownKey, kLeft, kRight};
     for (int i = 0; i < 4; ++i) {
         const std::uint16_t d = kDirs[i];
-        if (!(p.owned & d) || !p.wanted) { p.hold[std::size_t(i)] = 0; continue; }
+        if (!(p.owned & d) || !(p.wanted & d)) { p.hold[std::size_t(i)] = 0; continue; }
         const int n = ++p.hold[std::size_t(i)];
         if (n > kRepeatDelay && (n - kRepeatDelay) % kRepeatEvery == 0) p.presses |= d;
     }

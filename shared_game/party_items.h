@@ -452,6 +452,8 @@ struct State {
     map_panel::Trackers tracker_view;
     // The room map (room_panel.h): open instead of the resting panel.
     bool room = false;
+    // The resting panel's room map button this frame (map_panel::View).
+    map_panel::RoomButton button = map_panel::RoomButton::None;
 };
 inline State& state() { static State s; return s; }
 
@@ -502,10 +504,52 @@ inline const map_panel::Trackers* trackers_page() {
 inline const map_panel::Room* room_page() {
     return state().room ? &room_panel::state().view : nullptr;
 }
+// The resting panel's room map button: after update() each frame.
+inline map_panel::RoomButton room_button() { return state().button; }
+inline void open_room(State& s, const char* why) {
+    s.hero = -1;
+    s.trackers = false;
+    s.logged.clear();
+    s.room = true;
+    room_panel::opened();
+    std::fprintf(stderr, "[room] opened (%s)\n", why);
+    GSR_PANEL_LOG("room opened (%s)", why);
+}
+// R is the game's here, or free: the field button poll reads R only for the
+// R shortcut word, which it hands to the cast routine (radial_psynergy.h),
+// and on the world map, where R opens the game's map (no room there). The
+// Lost Age's poll gives every button one fixed action while the byte at
+// field + 0xCAC is set (game->special), and the radial ring takes R while it
+// is open. Measured 2026-12-28 (thor/notes/2026-12-28-room-map-button.md):
+// with the word empty, R in 28 rooms of both games (Reloaded's Vale too)
+// changed 1-2 bytes of input bookkeeping and nothing else; with Move set it
+// cast (11 506-13 481 bytes).
+inline bool r_free(gba::GbaBus& bus) {
+    const radial_psynergy::Game* g = radial_psynergy::game;
+    if (g == nullptr) return false;
+    {
+        std::lock_guard<std::mutex> guard(radial_psynergy::lock);
+        if (radial_psynergy::open) return false;
+    }
+    if ((bus.read16(g->shortcut_r) & radial_psynergy::kWordId) != 0u) return false;
+    const std::uint32_t field = bus.read32(g->field);
+    return field == 0u || g->special == 0u || bus.read8(field + g->special) == 0u;
+}
 // The resting panel's place name (compose_resting's header, left half).
 inline bool on_place(int pw, int x, int y) {
     const int u = std::max(1, pw / 256);
     return x >= 0 && x < pw / 2 && y >= 0 && y < 14 * u;
+}
+// The resting panel's map button (compose_resting's header, right; owner's
+// touch area, 2026-12-28): from six units left of the "R: MAP" label's start
+// to the panel's right edge, and from the top down to where the first row's
+// HP bar begins (row top 14 units + 12), so it takes that row's top-right
+// corner, never its bar. The label is drawn at its own size. 228x104 on both
+// panels (BACK is 160x56).
+inline bool on_map_button(int pw, int x, int y) {
+    const int u = std::max(1, pw / 256);
+    const int left = pw - 3 * u - map_panel::Paint::text_width("R: MAP", u) - 6 * u;
+    return x >= left && x < pw && y >= 0 && y < 26 * u;
 }
 // The resting panel's Djinn gems (compose_resting's foot, left half).
 inline bool on_gems(int pw, int ph, int x, int y) {
@@ -538,9 +582,14 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         close(s, "the party panel is not up");
         trackers_wanted().store(false);
         panel_touch::drop_taps();
-        panel_touch::set_page_wants_keys(false);
+        panel_touch::set_page_wants_keys(0);
+        s.button = map_panel::RoomButton::None;
         return nullptr;
     }
+    // The room map's button: where a room can be read, "R: MAP" if R is free
+    // here, else "MAP" (the game has R: a shortcut is set).
+    s.button = !room_panel::read(*bus).valid ? map_panel::RoomButton::None
+             : r_free(*bus) ? map_panel::RoomButton::RMap : map_panel::RoomButton::Map;
     if (trackers_wanted().exchange(false) && tracker_panel::available()) open_trackers(s, "menu");
     int at = -1;                  // the open hero's place in the party
     for (int i = 0; i < resting->members && i < map_panel::kPartySlots; ++i)
@@ -661,14 +710,25 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
             continue;
         }
         if (s.room) {
-            if (map_panel::items_layout(pw, ph).on_back(tap.x, tap.y)) close(s, "Back");
+            const map_panel::RoomLayout rl = map_panel::room_layout(pw, ph);
+            if (rl.on_back(tap.x, tap.y)) close(s, "Back");
+            else if (rl.in_area(tap.x, tap.y)) {
+                room_panel::toggle_zoom();
+                std::fprintf(stderr, "[room] tap at %d,%d: %s\n", tap.x, tap.y,
+                             room_panel::state().zoomed ? "zoom in" : "whole room");
+            }
             continue;
         }
-        if (s.hero < 0 && on_place(pw, tap.x, tap.y)) {
-            const bool here = room_panel::read(*bus).valid;
-            std::fprintf(stderr, "[room] tap on the place name: %s\n", here ? "opened" : "no room here");
-            GSR_PANEL_LOG("room tap: %s", here ? "opened" : "no room here");
-            if (here) { s.room = true; continue; }
+        // The place name and the map button: the room map, where there is one.
+        // Elsewhere (the world map) a tap there is what it always was.
+        const bool place = s.hero < 0 && on_place(pw, tap.x, tap.y);
+        const bool button = s.hero < 0 && !place && on_map_button(pw, tap.x, tap.y);
+        if (place || button) {
+            const bool here = s.button != map_panel::RoomButton::None;
+            std::fprintf(stderr, "[room] tap on the %s: %s\n", place ? "place name" : "map button",
+                         here ? "opened" : "no room here");
+            GSR_PANEL_LOG("room tap (%s): %s", place ? "place" : "button", here ? "opened" : "no room here");
+            if (here) { open_room(s, place ? "place name" : "map button"); continue; }
         }
         if (s.hero < 0 && on_gems(pw, ph, tap.x, tap.y) && tracker_panel::available() &&
             resting->standby[0] >= 0) {
@@ -750,7 +810,25 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         }
         if (keys & pt::kB) close(s, "key B");
     }
-    panel_touch::set_page_wants_keys(s.hero >= 0 && !s.trackers && !s.room);
+    // R opens the room map where the game does nothing with R (r_free, the
+    // "R: MAP" button), and closes it there; B closes it everywhere. A press
+    // taken here never reaches the game (panel_touch.h §6), so the first A
+    // after the map closes goes to the game, as the world map's R close
+    // does (2026-12-22-rmap-first-a.md). The D-pad and A stay the game's:
+    // the party walks with the map open.
+    namespace pt = panel_touch;
+    const bool r_opens = s.button == map_panel::RoomButton::RMap;
+    if (s.room && keys != 0) {
+        if (keys & pt::kB) close(s, "key B");
+        else if ((keys & pt::kR) && r_opens) close(s, "key R");
+    } else if (s.hero < 0 && !s.trackers && !s.room && (keys & pt::kR) && r_opens) {
+        open_room(s, "key R");
+    }
+    std::uint16_t wanted = 0;
+    if (s.hero >= 0 && !s.trackers && !s.room) wanted = pt::kPageKeys;
+    else if (s.room) wanted = std::uint16_t(pt::kB | (r_opens ? pt::kR : 0));
+    else if (!s.trackers && r_opens) wanted = pt::kR;
+    pt::set_page_wants_keys(wanted);
     if (s.room) {
         if (!room_panel::update(*bus, static_cast<long long>(panel_touch::frame_now()), resting->location.data()))
             close(s, "no room here");
