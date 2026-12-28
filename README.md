@@ -46,7 +46,10 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 - **Party status** while a save is in play: portraits, level, HP and PP,
   the current place, coins, play time and Djinn on standby.
 - **Tap a party member** for their Items, Equipment, Psynergy and Status.
-  Tap an item or a field Psynergy to use it.
+  Tap an item or a field Psynergy to use it. Tap the name, or swipe it left
+  or right, for the next or previous member. With the controller, L and R
+  change the tab, the D-pad moves the highlight, A uses it and B closes the
+  page; while the page is open the game doesn't see those presses.
 - **Trackers:** tap the Djinn gems for every Djinni found so far and where
   the rest hide, and for each place's treasure, taken or not.
 - **Drag** a party member onto another to change the order, or a Djinni onto
