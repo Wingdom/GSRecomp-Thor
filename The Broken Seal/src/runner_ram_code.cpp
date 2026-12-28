@@ -2061,12 +2061,17 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
             gsr::menu_lists::on_frame_call(g_cpu.R[14] & ~1u, g_cpu.R, kGrids, kLists, kDjinn,
                                            kConfirms, kPages);
             // Battle's pickers: row, page's first entry, count, rows a page
-            // (thor/notes/2026-12-09-battle-touch.md).
+            // (thor/notes/2026-12-09-battle-touch.md); which picker and its
+            // entries (Thor fork, thor/notes/2026-12-28-battle-menu.md).
             static const gsr::menu_lists::PagedSite kPaged[] = {
-                {GS_ROM(0x08026028u), Slot{10, 0}, Slot{-1, 0x3C}, Slot{-1, 0x44}, 5},  // Psynergy
-                {GS_ROM(0x0802489Cu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5},     // Djinn
-                {GS_ROM(0x08025104u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},     // Summon
-                {GS_ROM(0x080258C6u), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},       // Item
+                {GS_ROM(0x08026028u), Slot{10, 0}, Slot{-1, 0x3C}, Slot{-1, 0x44}, 5,
+                 gsr::menu_lists::Picker::Psynergy, Slot{-1, 0x48}},  // Psynergy
+                {GS_ROM(0x0802489Cu), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x34}, 5,
+                 gsr::menu_lists::Picker::Djinn, Slot{-1, 0x38}},  // Djinn
+                {GS_ROM(0x08025104u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4,
+                 gsr::menu_lists::Picker::Summon, Slot{-1, 0xF0}, true},  // Summon
+                {GS_ROM(0x080258C6u), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5,
+                 gsr::menu_lists::Picker::Item, Slot{-1, 0x4C}},  // Item
             };
             // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+1C];
             // the HP box's members at [0x03001E74]+0x58.

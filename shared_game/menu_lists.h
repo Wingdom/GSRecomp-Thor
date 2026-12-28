@@ -128,11 +128,22 @@ inline constexpr std::uint16_t kHandTile = 260;
 // Left/Right turn it. The hand is OAM tile 4 (16x16, priority 0), its top
 // 8 px below its row's (it bobs a pixel). A page marker ("1/2" and arrows)
 // sits on the box's top edge at the right when there is more than one page.
+// Thor fork (2026-12-28): which picker it is and where its entries are, for
+// the bottom screen's own battle menu (battle_menu.h), measured in both games
+// (thor/notes/2026-12-28-battle-menu.md): Psynergy u16 ability ids at [sp+48],
+// Item u16 item words at [sp+4C] (the battle's order, not the record's), Djinn
+// u32 at [sp+38] (index, element << 8, state << 16: 0 Set, 1 Standby), Summon
+// bytes at sp+F0 itself (summon table ids, usable ones first; `inline_list`).
+enum class Picker : std::uint8_t { None, Psynergy, Djinn, Summon, Item };
 struct PagedSite {
     std::uint32_t lr = 0;
     Slot row, first, count;
     std::int8_t rows = 5;
+    Picker picker = Picker::None;
+    Slot list;                         // a pointer to the entries, or (inline_list) sp + list.off
+    bool inline_list = false;
 };
+inline constexpr int kPickerIds = 32;  // the longest list: 32 Psynergy slots
 inline constexpr std::uint16_t kBattleHandTile = 4;
 inline constexpr int kBattleHandDy = 8, kPageMarkX0 = 204;
 
@@ -250,6 +261,12 @@ struct Note {
     std::uint16_t hp_cols[kHpCols] = {}; // Target: the HP box columns' members (TargetSite)
     int hp_n = 0;                        // ... how many; 0: not read
     std::uint32_t members_at = 0, djinn_at = 0, djinn_stride = 0;   // Djinn: as DjinnSite
+    // Paged (Thor fork, 2026-12-28): the picker and its entries' ids, as
+    // PagedSite reads them (Psynergy: the ability id; Item: the item word;
+    // Djinn: the u32 entry; Summon: the summon id); npids 0: not read.
+    Picker picker = Picker::None;
+    int npids = 0;
+    std::uint32_t pids[kPickerIds] = {};
 };
 
 inline Note& note() {
@@ -492,6 +509,22 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
         Note n{Kind::Paged, ppu->frame_count(), int(first + row), int(count), 0, 0, lr, Layout{}};
         n.first = int(first);
         n.rows = s.rows;
+        n.sp = r[13];
+        n.picker = s.picker;
+        std::uint32_t at = 0;
+        const bool have = s.picker != Picker::None && count > 0 &&
+                          (s.inline_list ? (at = r[13] + s.list.off, true) : read_slot(bus, r, s.list, &at)) &&
+                          ((at >> 24) == 2u || (at >> 24) == 3u);
+        if (have) {
+            n.npids = int(std::min<std::uint32_t>(count, std::uint32_t(kPickerIds)));
+            for (int i = 0; i < n.npids; ++i) {
+                const std::uint32_t e = at + std::uint32_t(i) * (s.picker == Picker::Djinn ? 4u :
+                                                                 s.picker == Picker::Summon ? 1u : 2u);
+                n.pids[i] = s.picker == Picker::Djinn  ? bus->read32(e)
+                          : s.picker == Picker::Summon ? bus->read8(e)
+                          : s.picker == Picker::Psynergy ? (bus->read16(e) & 0x3FFFu) : bus->read16(e);
+            }
+        }
         note() = n;
         return;
     }
@@ -504,6 +537,7 @@ inline void on_battle_frame_call(std::uint32_t lr, const std::uint32_t* r,
         if ((list >> 24) != 2u && (list >> 24) != 3u) return;
         if (count == 0 || count > std::uint32_t(kTargets) || cursor >= count) return;
         Note n{Kind::Target, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, Layout{}};
+        n.sp = r[13];
         bool enemy = false;
         for (std::uint32_t i = 0; i < count; ++i) {
             const std::uint16_t id = bus->read16(list + 2u * i);
@@ -549,6 +583,9 @@ struct View {
     std::uint16_t hp_cols[kHpCols] = {}; // Target: as in Note
     int hp_n = 0;
     std::uint32_t members_at = 0, djinn_at = 0, djinn_stride = 0;   // Djinn: as in Note
+    Picker picker = Picker::None;        // Paged: as in Note
+    int npids = 0;
+    std::uint32_t pids[kPickerIds] = {};
 };
 
 // The list whose routine made a frame call at most `age` frames ago (2: it
@@ -590,6 +627,9 @@ inline bool view(const gba::GbaBus* bus, std::uint64_t now, View* out, std::uint
         v.first = n.first;
         v.rows = n.rows;
         v.row = n.cursor - n.first;
+        v.picker = n.picker;
+        v.npids = n.npids;
+        std::copy(std::begin(n.pids), std::end(n.pids), std::begin(v.pids));
     } else if (n.kind == Kind::Grid) {
         const int per_page = n.layout.cols * n.layout.rows;
         v.cursor = n.cursor;
@@ -761,6 +801,10 @@ inline int entry_id(const gba::GbaBus* bus, const View& v, int e) {
     if (e < 0) return -1;
     if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids))
         return e < v.count && e < kTargets ? int(v.ids[e]) : -1;
+    // A battle picker's entry (Thor fork, 2026-12-28): its id as the note
+    // read it; a Djinn entry without its state (Set / Standby changes it).
+    if (v.kind == Kind::Paged)
+        return e < v.npids ? int(v.picker == Picker::Djinn ? v.pids[e] & 0xFFFFu : v.pids[e]) : -1;
     if (v.kind != Kind::Djinn) return -1;
     const int m = djinn_member(bus, v, e / 16);
     if (m < 0) return -1;
@@ -774,6 +818,11 @@ inline int entry_of(const gba::GbaBus* bus, const View& v, int id) {
     if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids)) {
         for (int i = 0; i < v.count && i < kTargets; ++i)
             if (int(v.ids[i]) == id) return i;
+        return -1;
+    }
+    if (v.kind == Kind::Paged) {
+        for (int i = 0; i < v.npids; ++i)
+            if (entry_id(bus, v, i) == id) return i;
         return -1;
     }
     if (v.kind != Kind::Djinn) return -1;

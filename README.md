@@ -71,16 +71,23 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
 - **Menus below, game above:** the main and START menus, shops (Buy, Sell,
   Artifacts, Repair), inns, sanctums, the Djinn screens, the title screen,
   New Game questions and name entry all open on the bottom screen.
-- **Battles:** commands, item, Psynergy, Djinn and summon lists, enemy names
-  and your party's HP boxes are below; the fight stays on top, with the target
-  pointer on both screens.
+- **Battles:** the bottom screen has its own battle menu: big buttons for the
+  commands, the Psynergy (with PP costs), Djinn, Summon and Item lists, and
+  the targets, with every fighting hero's HP and PP along the foot and a
+  Status page for any of them (tap a hero). The game still decides: greyed
+  entries are the ones it would refuse, and each pick goes back as its own
+  buttons. The round's messages show below too; the fight stays on top with
+  the game's target marker. With a controller, the D-pad moves the highlight,
+  A picks (on a target, A aims and a second A picks), L/R turn a list's page.
+  **Battle menu of our own** off (START ▸ Quality of Life) shows the game's
+  own battle interface below instead.
 
 ### Touch
 
 - A tap does exactly what the buttons would do, so saves and progress are the
   same either way.
-- Swipe a list to turn its page. In menus and battle lists, **BACK** in the
-  bottom-right corner is the B button.
+- Swipe a list to turn its page. In menus, **BACK** in the bottom-right
+  corner is the B button; in battle it is top right.
 - **≡** (beside the top picture) opens the settings on the bottom screen.
   Clicking the left stick (L3) opens and closes them too; change or clear
   that button under **Hotkeys ▸ Settings Menu**. Every page opens there too, with switches, sliders and lists to tap (or

@@ -463,6 +463,9 @@ struct PageKeys {
 };
 inline PageKeys& page_keys() { static PageKeys p; return p; }
 inline void set_page_wants_keys(std::uint16_t keys) { page_keys().wanted = std::uint16_t(keys & kPageKeys); }
+// Set each frame by a page drawn before the party panel's update (the battle
+// menu, battle_menu.h): the party panel then leaves the keys it wants alone.
+inline bool& page_keys_elsewhere() { static bool b = false; return b; }
 // The page's presses since the last call, as KEYINPUT masks (kA, kR...).
 inline std::uint16_t take_page_presses() {
     PageKeys& p = page_keys();

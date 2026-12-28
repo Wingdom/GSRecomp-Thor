@@ -982,7 +982,7 @@ inline const map_panel::Items* update(bool party_shown, const map_panel::Resting
         close(s, "the party panel is not up");
         trackers_wanted().store(false);
         panel_touch::drop_taps();
-        panel_touch::set_page_wants_keys(0);
+        if (!panel_touch::page_keys_elsewhere()) panel_touch::set_page_wants_keys(0);   // the battle menu's
         s.button = map_panel::RoomButton::None;
         return nullptr;
     }
