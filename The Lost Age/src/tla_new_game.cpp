@@ -1051,9 +1051,10 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x080FAAD8u), Slot{-1, 0x0C}, Slot{9, 0}, 0, kHeads},       // Give: to whom?
                 {TLA_ROM(0x080FD454u), Slot{-1, 0x00}, Slot{8, 0}, 0, kHeads},       // Psynergy: on whom?
                 // Battle's icon rows (Fight / Run / Status; each member's
-                // commands): cursor and count through pointers at sp+18 / sp+10.
+                // commands): cursor and count through pointers at sp+18 / sp+10,
+                // the icons' ids from the cursor's word + 8.
                 {TLA_ROM(0x08045FF6u), Slot{-1, 0x18}, Slot{-1, 0x10}, 0,
-                 gsr::menu_lists::kBattleIcons, -1, true},
+                 gsr::menu_lists::kBattleIcons, -1, true, gsr::menu_lists::kBattleIconIds},
             };
             static const ListSite kLists[] = {
                 {TLA_ROM(0x080FC886u), Slot{8, 0}, 0x38, 0x30},           // Which item?
@@ -1062,10 +1063,11 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
             };
             // The Djinn screen: column fp, row sp+34, party [sp+50]+215, Djinn per
             // column sl+A0; after A, sp+54 is 1 and the column is the option
-            // (thor/notes/2026-12-09-djinn-touch.md).
+            // (thor/notes/2026-12-09-djinn-touch.md). The columns' members
+            // [sp+50]+204, their Djinn sl + 0x14 a column (2026-12-27-pick-by-id.md).
             static const gsr::menu_lists::DjinnSite kDjinn[] = {
                 {TLA_ROM(0x081025C6u), Slot{11, 0}, Slot{-1, 0x34}, Slot{-1, 0x50}, 0x215,
-                 Slot{10, 0}, 0xA0, false, Slot{}, Slot{}, true, Slot{-1, 0x54}},
+                 Slot{10, 0}, 0xA0, false, Slot{}, Slot{}, true, Slot{-1, 0x54}, 0x204, 0x14},
             };
             // Its "Is this OK?": sp+4 is 0 for Set, 1-2 for Trade / Give.
             static const gsr::menu_lists::ConfirmSite kConfirms[] = {
@@ -1084,9 +1086,11 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x08049958u), Slot{10, 0}, Slot{11, 0}, Slot{-1, 0x50}, 4},  // Summon
                 {TLA_ROM(0x0804A0DEu), Slot{8, 0}, Slot{9, 0}, Slot{-1, 0x48}, 5},    // Item
             };
-            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+14].
+            // Its target pick: cursor sp+44, count sp+3C, the ids at [sp+14];
+            // the HP box's members at [0x03000024]+0x58.
             static const gsr::menu_lists::TargetSite kTargets[] = {
-                {TLA_ROM(0x0804B646u), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x14}, Slot{-1, 0x54}},
+                {TLA_ROM(0x0804B646u), Slot{-1, 0x44}, Slot{-1, 0x3C}, Slot{-1, 0x14}, Slot{-1, 0x54},
+                 0x03000024u, 0x58},
             };
             gsr::menu_lists::on_battle_frame_call(lr, g_cpu.R, kPaged, kTargets);
         }

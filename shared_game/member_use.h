@@ -43,7 +43,7 @@ enum class Kind : std::uint8_t { Item, Psynergy, Status };
 struct Request {
     bool pending = false;
     Kind kind = Kind::Item;
-    int member = -1;        // place in the party ("Whose ...?" head)
+    int member = -1;        // the panel's row ("Whose ...?" goes by `hero`)
     int hero = -1;          // character id
     int row = -1;           // entry in the game's list
     int count = 0;          // the list's length as the tab shows it
@@ -80,6 +80,10 @@ struct Sites {
     // The main menu's Status > "whose status?" (a list site), where R and L
     // move a member along the party order (panel_drag.h). 0: no party drag.
     std::uint32_t status_who = 0;
+    // "Which Psynergy?": the game's list of the member's abilities, this far
+    // into the menu context, a halfword each (the id in the low 14 bits, 0
+    // ends it), in the tab's order (thor/notes/2026-12-27-pick-by-id.md).
+    std::uint32_t psy_list = 0;
 };
 
 // The main menu's options by id (pregame_panel.h kMenuIds): 01 0F 02 07,
@@ -137,6 +141,19 @@ inline bool item_usable(gba::GbaBus& bus, const Sites& s, unsigned hero, std::ui
     const std::uint32_t ab = radial_psynergy::ability(use < rg->ability_count ? use : 0u);
     const unsigned flags = bus.read8(ab + kAbilityFlags);
     return (flags & kHeals) != 0u || (flags & kBattleOnly) == 0u;
+}
+
+// Where "Which Psynergy?" holds ability `id` (Sites::psy_list), or -1.
+inline int psy_list_place(gba::GbaBus& bus, const Sites& s, int count, int id) {
+    if (s.psy_list == 0u || s.context_slot == 0u) return -1;
+    const std::uint32_t ctx = bus.read32(s.context_slot);
+    if ((ctx >> 24) != 2u && (ctx >> 24) != 3u) return -1;
+    for (int i = 0; i < count; ++i) {
+        const std::uint16_t w = bus.read16(ctx + s.psy_list + 2u * std::uint32_t(i));
+        if (w == 0u) break;
+        if ((w & radial_psynergy::kIdMask) == unsigned(id)) return i;
+    }
+    return -1;
 }
 
 // The Psynergy menu's rule: A does nothing on a row the member cannot pay for.
