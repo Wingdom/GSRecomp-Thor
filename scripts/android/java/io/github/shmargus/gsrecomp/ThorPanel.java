@@ -110,12 +110,6 @@ public final class ThorPanel extends Application
     // or part of its name, puts the panel there whenever that display is fit
     // (Picker): for a device whose screens Android cannot tell apart.
     private String override;
-    // Test switch: a file named upstream-second-screen in the same folder
-    // stands this panel down in every process of the app, so upstream's own
-    // second screen (GameActivity.updateCompanion) gets the display. Read
-    // once per process. Without it upstream's never starts while this panel
-    // has a screen to go to (claims): one window on that display, ever.
-    private boolean standDown;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -125,12 +119,10 @@ public final class ThorPanel extends Application
         if (displays != null) displays.registerDisplayListener(this, main);
         registerActivityLifecycleCallbacks(this);
         forceActivity = new java.io.File(getFilesDir(), "panel-activity").exists();
-        standDown = new java.io.File(getFilesDir(), "upstream-second-screen").exists();
         override = readOverride(new java.io.File(getFilesDir(), "second-display"));
         loadLook(this);
         Log.i(TAG, "bottom-screen panel registered in " + processName()
                    + (forceActivity ? " (test: panel as an activity)" : "")
-                   + (standDown ? " (test: stood down for upstream's second screen)" : "")
                    + (override != null ? " (second-display: \"" + override + "\")" : ""));
     }
 
@@ -516,7 +508,6 @@ public final class ThorPanel extends Application
         // Nothing of ours is on screen (Home, another app): a display change
         // from the release itself must not bring the panel back.
         if (started <= 0) return;
-        if (standDown) { dismiss(); return; }
         final long hold = childReturned + RETURN_HOLD_MS - SystemClock.uptimeMillis();
         if (childReturned != 0 && hold > 0) {
             main.removeCallbacks(retry);
@@ -564,11 +555,12 @@ public final class ThorPanel extends Application
     /**
      * Whether this panel has a second screen to go to for {@code a}: then
      * upstream's second screen (GameActivity.updateCompanion) stands down,
-     * even while this one waits for the display during a hand-off.
+     * even while this one waits for the display during a hand-off. One
+     * window on that display, ever (owner, 2026-12-27: ours, no switch).
      */
     static boolean claims(Activity a) {
         final ThorPanel p = instance;
-        return p != null && !p.standDown && p.bottom(a, new boolean[] { true }) != null;
+        return p != null && p.bottom(a, new boolean[] { true }) != null;
     }
 
     /** A screen that takes no Presentation: an activity there, game process only. */
