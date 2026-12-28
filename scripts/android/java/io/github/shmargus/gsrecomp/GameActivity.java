@@ -81,6 +81,7 @@ public class GameActivity extends GsrActivity {
                 if (target == null && d.getDisplayId() != own) target = d;
             }
         }
+        if (target != null && ThorPanel.claims(this)) target = null;  // Thor fork: our bottom screen owns it
         if (!companionLive || !nativeCompanionWanted(target != null, secondTouchScreen())) target = null;
         if (companion != null && (target == null || !companion.isShowing()
                 || companion.getDisplay().getDisplayId() != target.getDisplayId())) {
