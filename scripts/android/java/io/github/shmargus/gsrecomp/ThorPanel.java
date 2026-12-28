@@ -552,6 +552,17 @@ public final class ThorPanel extends Application
 
     private final Runnable retry = this::show;
 
+    /**
+     * Whether this panel has a second screen to go to for {@code a}: then
+     * upstream's second screen (GameActivity.updateCompanion) stands down,
+     * even while this one waits for the display during a hand-off. One
+     * window on that display, ever (owner, 2026-12-27: ours, no switch).
+     */
+    static boolean claims(Activity a) {
+        final ThorPanel p = instance;
+        return p != null && p.bottom(a, new boolean[] { true }) != null;
+    }
+
     /** A screen that takes no Presentation: an activity there, game process only. */
     private void showActivity(Activity game, Display target) {
         if (panel != null) dismiss();
