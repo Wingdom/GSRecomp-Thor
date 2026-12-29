@@ -24,8 +24,14 @@
 // wares, A goes down to the cards, the first A on a card aims, B takes the
 // aim back, a second A buys.
 //
+// A Yes/No asked on the field, outside shops (an NPC's question; pregame_panel.h
+// Screen::Question): the same Menu step, YES / NO, while the speaker's window
+// stays on the top screen and only the Yes/No's band goes (gba_ppu.h
+// g_panel_hide_last_row; thor/notes/2026-12-28-field-yesno.md).
+//
 // Anything this page does not model falls back to the game's windows
-// mirrored, whole, as before (F1 > "Shop counter of our own" off: always).
+// mirrored, whole, as before (F1 > "Shop counter of our own" off: always;
+// a field question then stays on the top screen, as before).
 #pragma once
 
 #include <algorithm>
@@ -56,8 +62,9 @@ inline constexpr const char* kSwitchLabel = "Shop counter of our own";
 inline constexpr const char* kSwitchCaption =
     "With a shop's windows on the bottom screen, the bottom screen shows its own counter: the keeper's line "
     "stays on top, and below are big buttons, the wares with every hero's comparison (can they equip it, "
-    "what it replaces, Attack, Defense and Agility), and the heroes to tap. The same for inns and the "
-    "Sanctum. Off: the game's own windows, mirrored.";
+    "what it replaces, Attack, Defense and Agility), and the heroes to tap. The same for inns, the "
+    "Sanctum and the Yes/No questions asked on the field (the question stays on top). Off: the game's "
+    "own windows, mirrored, and field questions on the top screen.";
 
 // The keeper's portrait and line: console rows 0-39 (both games' window
 // structs: portrait (0,0) 5x5 tiles, line (5,0) 15x5), kept on the top.

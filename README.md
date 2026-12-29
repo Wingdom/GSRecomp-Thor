@@ -81,8 +81,11 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
   (with how many), Artifacts, Repair (broken items in red), the inn's and the
   sanctum's choices and Yes/No are big buttons too. With a controller, the
   D-pad moves the highlight, A on a ware goes to the heroes, A aims, B
-  cancels, A again buys. **Shop counter of our own** off (START ▸ Quality of
-  Life) shows the game's own shop windows below instead.
+  cancels, A again buys. Out on the field, when someone asks a Yes/No
+  question, their words stay on top and YES and NO are big buttons below (B
+  is No, as in the game). **Shop counter of our own** off (START ▸ Quality of
+  Life) shows the game's own shop windows below instead, and field questions
+  on top.
 - **Battles:** the bottom screen has its own battle menu: big buttons for the
   commands, the Psynergy (with PP costs), Djinn, Summon and Item lists, and
   the targets, with every fighting hero's HP and PP along the foot and a
