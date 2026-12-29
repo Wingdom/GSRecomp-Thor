@@ -655,6 +655,10 @@ def main() -> None:
         OUTPUT = args.output.resolve()
     if args.version and args.version != "dev":
         APP_VERSION = args.version
+    # GSRecomp-Thor: an address or text ID without a romhack row aborts the
+    # game on that romhack, and only there.
+    if subprocess.run([sys.executable, str(ROOT / "scripts/check_romhack_rows.py")]).returncode:
+        fail("a romhack has no value for the addresses or text IDs above")
     if not args.package_only:
         no_other_build()
         llvm = build_phone_llvm()

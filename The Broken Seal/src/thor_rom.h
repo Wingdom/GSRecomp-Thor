@@ -1,11 +1,12 @@
 #pragma once
 
-// GSRecomp-Thor: the fork's own ROM addresses for the romhacks
+// GSRecomp-Thor: the fork's own ROM addresses and text IDs for the romhacks
 // (thor_rom_addresses.inc), and the one per-revision gate for what they serve.
 //
-// gs::rom() asks thor::rom() only when upstream's table has no row, so USA
-// and every upstream-mapped address are unchanged. A revision whose fork
-// column is not measured is not `measured()`: its runner leaves the sites
+// gs::rom() and gs::text() ask thor::rom() and thor::text() only when
+// upstream's table has no row, so USA and everything upstream maps are
+// unchanged. A revision whose fork column is not measured is not
+// `measured()`: its runner leaves the sites
 // that need these addresses alone and turns bottom-screen touch off, so the
 // game plays with buttons and the panel still draws.
 
@@ -65,7 +66,28 @@ inline std::uint32_t rom(const char* code, std::uint32_t usa) {
     static constexpr Row kRows[] = {
 #define THOR_REVISION(code)
 #define THOR_ROM_ADDR(usa, rl, dc, dv, je) {usa, {rl, dc, dv, je}},
+#define THOR_TEXT_ID(usa, rl, dc, dv, je)
 #include "thor_rom_addresses.inc"
+#undef THOR_TEXT_ID
+#undef THOR_ROM_ADDR
+#undef THOR_REVISION
+    };
+    const int c = column(code);
+    if (c < 0) return 0;
+    for (const Row& row : kRows)
+        if (row.usa == usa) return row.v[c];
+    return 0;
+}
+
+// The same for a game text ID.
+inline std::uint32_t text(const char* code, std::uint32_t usa) {
+    struct Row { std::uint32_t usa, v[4]; };
+    static constexpr Row kRows[] = {
+#define THOR_REVISION(code)
+#define THOR_ROM_ADDR(usa, rl, dc, dv, je)
+#define THOR_TEXT_ID(usa, rl, dc, dv, je) {usa, {rl, dc, dv, je}},
+#include "thor_rom_addresses.inc"
+#undef THOR_TEXT_ID
 #undef THOR_ROM_ADDR
 #undef THOR_REVISION
     };
@@ -83,7 +105,9 @@ inline bool measured() {
         if (std::strcmp(code, "en") == 0) return true;
 #define THOR_REVISION(c) if (std::strcmp(code, c) == 0) return true;
 #define THOR_ROM_ADDR(usa, rl, dc, dv, je)
+#define THOR_TEXT_ID(usa, rl, dc, dv, je)
 #include "thor_rom_addresses.inc"
+#undef THOR_TEXT_ID
 #undef THOR_ROM_ADDR
 #undef THOR_REVISION
         return false;
