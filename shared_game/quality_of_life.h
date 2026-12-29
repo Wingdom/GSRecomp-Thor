@@ -126,7 +126,7 @@ inline qol_menu::Row option(const char* label, const char* help, const char* key
 inline void append_switches(std::vector<qol_menu::Row>& rows) {
     for (int i = 0; i < switch_count; ++i) {
         const auto& s = switches[i];
-        rows.push_back(option(s.label, s.caption, s.key));
+        rows.push_back(option(s.label, s.caption, s.key, s.fallback));
     }
 }
 inline int step(int value, int count, int direction) { return (value + count + direction) % count; }
