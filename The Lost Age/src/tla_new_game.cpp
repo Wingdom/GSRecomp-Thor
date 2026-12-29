@@ -1101,21 +1101,30 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
                 {TLA_ROM(0x080FD174u), Slot{-1, 0x14}, Slot{-1, 0x10}, 0, kHeads},   // Whose Psynergy?
                 {TLA_ROM(0x080FEA16u), Slot{-1, 0x04}, Slot{8, 0}, 0, kHeads},       // Status: whose?
                 {TLA_ROM(0x080FB2EAu), Slot{8, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
-                {TLA_ROM(0x08108D2Au), Slot{-1, 0x24}, Slot{8, 0}, 0, kShopRow},  // a shop's wares
+                // A shop's wares: their item ids, halfwords at +0x270 of the
+                // shop workspace [0x030000DC] (Buy and Artifacts alike).
+                {TLA_ROM(0x08108D2Au), Slot{-1, 0x24}, Slot{8, 0}, 0, kShopRow, -1, false, -1,
+                 0x030000DCu, 0x270u},
                 {TLA_ROM(0x080403C4u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
                 // The shop's party picks, through its cursor helper 0x08108690
                 // (count: a byte at +0x504 of the shop workspace), and Sell's
                 // item grid.
+                // Sell: whose? Its heroes are the carrier pick's, ws + 0x4CA
+                // [cursor] (0x08109B6E), as are the Sanctum's (0x0810AD0A).
                 {TLA_ROM(0x08109C70u), Slot{-1, 0x04}, Slot{6, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x504},                          // Sell: whose?
+                 gsr::menu_lists::kShopHeads, 0x504, false, -1, 0x030000DCu, 0x4CAu},
+                // Buy: who carries it? The heads' characters, halfwords at
+                // +0x4CA of the workspace (0xFF ends them).
                 {TLA_ROM(0x08108F64u), Slot{-1, 0x24}, Slot{10, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x504},                          // Buy: who carries it?
+                 gsr::menu_lists::kShopHeads, 0x504, false, -1, 0x030000DCu, 0x4CAu},
                 {TLA_ROM(0x08109F46u), Slot{10, 0}, Slot{-1, 0x08}, 0,
                  gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Sell: how many? The quantity less one r7, the count r9.
+                {TLA_ROM(0x08109864u), Slot{7, 0}, Slot{9, 0}, 0, gsr::menu_lists::kShopQuantity},
                 // Sanctum: who? (every service; helper call at 0x0810AE5C,
                 // workspace r7).
                 {TLA_ROM(0x0810AE68u), Slot{-1, 0x0C}, Slot{7, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x504},
+                 gsr::menu_lists::kShopHeads, 0x504, false, -1, 0x030000DCu, 0x4CAu},
                 // Target picks, through the cursor helper 0x08104C00.
                 {TLA_ROM(0x080FAAD8u), Slot{-1, 0x0C}, Slot{9, 0}, 0, kHeads},       // Give: to whom?
                 {TLA_ROM(0x080FD454u), Slot{-1, 0x00}, Slot{8, 0}, 0, kHeads},       // Psynergy: on whom?
@@ -1178,6 +1187,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
         gsr::companion_screen::frame();
         gsr::direct_use::frame();   // Thor fork: the member page's direct use
+        gsr::shop_compare::frame();  // Thor fork: a shop's comparison for every hero
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
         hold_entry(pc);

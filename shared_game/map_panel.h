@@ -1165,6 +1165,7 @@ inline TrackersLayout trackers_layout(int pw, int ph, int per_element, int colum
 // with its own alpha blend fades against the panel exactly as it fades
 // against the title on the console -- the blink comes from the game, never
 // from a timer here. `crop` is the part worth showing.
+struct Counter;   // our own shop counter (below)
 struct PreGameView {
     const std::uint8_t* mirror = nullptr;   // null: an empty frame
     int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;
@@ -1194,6 +1195,10 @@ struct PreGameView {
     // Battle with our own menu (Thor fork, 2026-12-28): this page instead of
     // the mirror, on the screen's own canvas (battle_layout). Null: the mirror.
     const Battle* battle = nullptr;
+    // A shop, an inn or the Sanctum with our own counter (Thor fork,
+    // 2026-12-28): this page instead of the mirror (counter_layout). Null:
+    // the mirror.
+    const Counter* counter = nullptr;
     std::uint32_t hash = 0;                 // of what is drawn; recompose on change
 };
 
@@ -2990,6 +2995,444 @@ inline void compose_battle(const Paint& p, const Battle* b) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Our own shop counter (Thor fork, 2026-12-28; shared_game/counter_menu.h,
+// thor/notes/2026-12-28-shop-compare.md; the idea from the unmerged upstream
+// PR Shmargus/GSRecomp#52, no code). Shops, inns and the Sanctum: the
+// keeper's portrait and line stay on the top screen (gba_ppu.h
+// g_panel_hide_first_row), the choices come here as this page, and every
+// pick goes back to the game as its own buttons. The owner's layout
+// (2026-12-28): stacked, the step's rows or buttons in the middle, every
+// hero as a card along the foot; on a ware, each card says whether that hero
+// can equip it, what it replaces and how Attack, Defense and Agility change
+// (the game's own comparison, run for each hero: shop_compare.h).
+enum class CounterStep : std::int32_t { Talk = 0, Menu, Wares, Heads, Items, Count };
+inline constexpr int kCounterEntries = 16, kCounterHeroes = 8, kCounterStats = 3;
+// Controller highlight on a hero card: this + card (as kBattleCardFocus).
+inline constexpr int kCounterCardFocus = 100;
+struct CounterEntry {
+    std::int32_t id = -1;                    // the game's id (menu option, item)
+    std::array<char, kItemChars> name{};
+    std::int32_t has_icon = 0;
+    std::array<std::uint32_t, kIconSize * kIconSize> icon{};   // ARGB, alpha 0 = clear
+    std::array<char, 12> value{};            // a price, a count, "E"
+    std::int32_t dim = 0;                    // broken, or the hero cannot carry more
+    std::int32_t alert = 0;                  // the name in red (Repair: broken)
+};
+// A hero's card. On a ware (verdict != 0): the game's comparison for it.
+struct CounterHero {
+    std::int32_t hero = -1;
+    std::array<char, kNameChars> name{};
+    std::int32_t hp = -1, max_hp = -1, pp = -1, max_pp = -1;
+    std::int32_t verdict = 0;                // 0 none, 1 equips it, 2 cannot, 3 not equipment, 4 not read yet
+    std::array<std::int32_t, kCounterStats> before{}, after{};
+    std::array<char, kItemChars> replaced{}; // 1: what it takes the place of ("" none)
+    std::int32_t carried = 0, bag = 0;       // 3: how many the hero has; slots used of 15
+    std::int32_t entry = -1;                 // its place in the game's pick; -1 none
+    std::int32_t on = 0;                     // under the game's cursor (a pick)
+};
+struct Counter {
+    CounterStep step = CounterStep::Talk;
+    std::array<char, 2 * kItemChars> title{};
+    std::int32_t coins = -1;
+    std::int32_t entries = 0;
+    std::array<CounterEntry, kCounterEntries> entry{};
+    std::int32_t page = 0;
+    std::int32_t highlight = -1;             // an entry, kCounterCardFocus + card, -1 none
+    std::int32_t chosen = -1;                // Wares: the ware the cards are for
+    std::int32_t aim = -1;                   // Wares: the card a first A aimed at (a second buys)
+    std::int32_t heroes = 0;
+    std::array<CounterHero, kCounterHeroes> card{};
+    std::int32_t cards_pick = 0;             // the cards are what a tap picks (Wares, Heads)
+    std::int32_t back = 0;
+    std::array<char, 2 * kItemChars> hint{}; // a line over the cards
+    // Count: the quantity picked here (1..qty_max) and the game's price for
+    // one (-1: not read).
+    std::int32_t qty = 0, qty_max = 0, unit = -1;
+    std::uint32_t hash = 0;
+};
+
+struct CounterLayout {
+    int unit = 1, gap = 1;
+    BattleBox back, head, area;
+    int cols = 1, rows = 1;
+    std::array<BattleBox, kCounterEntries> cell{};
+    int cells = 0, first = 0, pages = 1, page = 0;
+    BattleBox prev, next;
+    std::array<BattleBox, kCounterHeroes> card{};
+    int cards = 0, card_cols = 1;
+    BattleBox hint;
+    int entry_at(int x, int y) const {
+        for (int i = 0; i < cells; ++i)
+            if (cell[std::size_t(i)].in(x, y, gap / 2)) return first + i;
+        return -1;
+    }
+    int card_at(int x, int y) const {
+        for (int i = 0; i < cards; ++i)
+            if (card[std::size_t(i)].in(x, y, gap / 2)) return i;
+        return -1;
+    }
+    bool on_back(int x, int y) const { return back.in(x, y, gap / 2) || (x >= back.x && y < back.y); }
+};
+// On the Thor's 1240x1080, unit 5: Back 200x70, every row, button and card at
+// least that tall (the owner's floor, 2026-12-28).
+inline CounterLayout counter_layout(int cw, int ch, const Counter& c) {
+    CounterLayout l;
+    const int u = l.unit = std::max(1, cw / 248);
+    const int m = 3 * u, gap = l.gap = 3 * u;
+    l.back = {cw - m - 40 * u, m, 40 * u, 14 * u};
+    l.head = {m, m, l.back.x - gap - m, 14 * u};
+    l.cards = std::clamp<int>(c.heroes, 0, kCounterHeroes);
+    const int card_rows = l.cards > 4 ? 2 : 1;
+    l.card_cols = std::max(1, (l.cards + card_rows - 1) / card_rows);
+    const bool verdicts = c.step == CounterStep::Wares;
+    const int card_h = card_rows == 1 ? (verdicts ? 64 * u : 52 * u) : (verdicts ? 46 * u : 36 * u);
+    const int cards_top = ch - m - card_rows * card_h - (card_rows - 1) * gap;
+    if (l.cards > 0) {
+        const int w = (cw - 2 * m - (l.card_cols - 1) * gap) / l.card_cols;
+        for (int i = 0; i < l.cards; ++i)
+            l.card[std::size_t(i)] = {m + (i % l.card_cols) * (w + gap), cards_top + (i / l.card_cols) * (card_h + gap),
+                                      w, card_h};
+    }
+    const int hint_h = c.hint[0] != '\0' ? 10 * u : 0;
+    const int foot = l.cards > 0 ? cards_top : ch - m;
+    l.hint = {m, foot - gap - hint_h, cw - 2 * m, hint_h};
+    const int top = l.head.y + l.head.h + gap;
+    l.area = {m, top, cw - 2 * m, (hint_h > 0 ? l.hint.y : foot) - gap - top};
+    const int n = std::clamp<int>(c.entries, 0, kCounterEntries);
+    if (c.step == CounterStep::Menu) {
+        l.cols = n == 4 ? 2 : std::clamp(n, 1, 3);   // four: 2 x 2, wider buttons, bigger names
+        l.rows = std::clamp((n + l.cols - 1) / l.cols, 1, kCounterEntries / l.cols);
+        const int bh = std::min(40 * u, (l.area.h - (l.rows - 1) * gap) / l.rows);
+        const int bw = std::min(l.cols == 2 ? 110 * u : 80 * u, (l.area.w - (l.cols - 1) * gap) / l.cols);
+        const int x0 = l.area.x + (l.area.w - (l.cols * bw + (l.cols - 1) * gap)) / 2;
+        const int y0 = l.area.y + (l.area.h - (l.rows * bh + (l.rows - 1) * gap)) / 2;
+        l.cells = std::min(n, l.cols * l.rows);
+        for (int i = 0; i < l.cells; ++i)
+            l.cell[std::size_t(i)] = {x0 + (i % l.cols) * (bw + gap), y0 + (i / l.cols) * (bh + gap), bw, bh};
+    } else if (c.step == CounterStep::Count) {
+        // - [number] +, the total under them, OK below: cells 0 (-), 1 (+),
+        // 2 (OK).
+        const int bw = 44 * u, bh = 32 * u, mid = 64 * u, ow = 80 * u, oh = 24 * u;
+        const int total = bh + 14 * u + oh;
+        const int cx = l.area.x + l.area.w / 2, y0 = l.area.y + std::max(0, (l.area.h - total) / 2);
+        l.cells = 3;
+        l.cell[0] = {cx - mid / 2 - gap - bw, y0, bw, bh};
+        l.cell[1] = {cx + mid / 2 + gap, y0, bw, bh};
+        l.cell[2] = {cx - ow / 2, y0 + bh + 14 * u, ow, oh};
+    } else if (c.step == CounterStep::Talk) {
+        // One button: the game's A (its line goes on).
+        const int bw = 80 * u, bh = 24 * u;
+        l.cells = 1;
+        l.cell[0] = {l.area.x + (l.area.w - bw) / 2, l.area.y + (l.area.h - bh) / 2, bw, bh};
+    } else if (c.step == CounterStep::Wares || c.step == CounterStep::Items) {
+        // Rows down a column, a second column when they do not fit, pages
+        // after that (arrows along the foot of the middle).
+        const int rgap = u, min_h = 14 * u;
+        int per_col = std::max(1, (l.area.h + rgap) / (min_h + rgap));
+        l.cols = n > per_col ? 2 : 1;
+        int per_page = per_col * l.cols;
+        int arrows = 0;
+        if (n > per_page) {
+            arrows = 14 * u;
+            per_col = std::max(1, (l.area.h - arrows - gap + rgap) / (min_h + rgap));
+            per_page = per_col * l.cols;
+        }
+        // Two columns on one page: split evenly, each cell two lines (the
+        // name, then the price), so the names keep the cards' text size.
+        if (l.cols == 2 && arrows == 0) per_col = std::max(1, (n + 1) / 2);
+        const int cap = (c.step == CounterStep::Wares && l.cols == 2 ? 24 : 18) * u;
+        l.rows = per_col;
+        l.pages = std::max(1, (n + per_page - 1) / per_page);
+        l.page = std::clamp<int>(c.page, 0, l.pages - 1);
+        l.first = l.page * per_page;
+        l.cells = std::clamp(n - l.first, 0, per_page);
+        const int avail = l.area.h - (arrows > 0 ? arrows + gap : 0);
+        const int shown = std::min(per_col, std::max(1, n));
+        const int rh = std::min(cap, (avail - (shown - 1) * rgap) / shown);
+        const int cw2 = (l.area.w - (l.cols - 1) * gap) / l.cols;
+        for (int i = 0; i < l.cells; ++i)
+            l.cell[std::size_t(i)] = {l.area.x + (i / per_col) * (cw2 + gap), l.area.y + (i % per_col) * (rh + rgap),
+                                      cw2, rh};
+        if (arrows > 0) {
+            const int ay = l.area.y + l.area.h - arrows;
+            l.prev = {l.area.x, ay, 40 * u, arrows};
+            l.next = {l.area.x + l.area.w - 40 * u, ay, 40 * u, arrows};
+        }
+    }
+    return l;
+}
+
+inline void draw_counter_icon(const Paint& p, const std::array<std::uint32_t, kIconSize * kIconSize>& px, int x, int y,
+                              int scale) {
+    for (int py = 0; py < kIconSize; ++py)
+        for (int qx = 0; qx < kIconSize;) {
+            const std::uint32_t c = px[std::size_t(py) * kIconSize + qx];
+            int end = qx + 1;
+            while (end < kIconSize && px[std::size_t(py) * kIconSize + end] == c) ++end;
+            if ((c >> 24) != 0u)
+                p.fill(x + qx * scale, y + py * scale, (end - qx) * scale, scale, std::uint8_t((c >> 16) & 255u),
+                       std::uint8_t((c >> 8) & 255u), std::uint8_t(c & 255u));
+            qx = end;
+        }
+}
+
+inline void compose_counter(const Paint& p, const Counter* c) {
+    constexpr std::uint8_t kBgR = 16, kBgG = 18, kBgB = 26;
+    constexpr std::uint8_t kEdgeR = 255, kEdgeG = 214, kEdgeB = 102;
+    constexpr std::uint8_t kTextR = 236, kTextG = 238, kTextB = 245;
+    constexpr std::uint8_t kDimR = 128, kDimG = 134, kDimB = 150;
+    constexpr std::uint8_t kCellR = 24, kCellG = 27, kCellB = 38;
+    constexpr std::uint8_t kUpR = 104, kUpG = 212, kUpB = 120, kDownR = 236, kDownG = 96, kDownB = 88;
+    p.fill(0, 0, p.pw, p.ph, kBgR, kBgG, kBgB);
+    if (c == nullptr) return;
+    const CounterLayout l = counter_layout(p.pw, p.ph, *c);
+    const int u = l.unit;
+    p.frame(0, 0, p.pw, p.ph, u, kEdgeR, kEdgeG, kEdgeB);
+    const auto box = [&](const BattleBox& b, bool hl, bool dim) {
+        if (hl) highlight_cell(p, b.x, b.y, b.w, b.h, u);
+        else {
+            p.fill(b.x, b.y, b.w, b.h, kCellR, kCellG, kCellB);
+            p.frame(b.x, b.y, b.w, b.h, std::max(1, u / 2), dim ? 36 : 52, dim ? 40 : 58, dim ? 52 : 76);
+        }
+    };
+    const auto face = [&](int hero, int x, int y, int scale) {
+        const int fs = portrait::kSize;
+        p.frame(x - u, y - u, fs * scale + 2 * u, fs * scale + 2 * u, u, 44, 48, 62);
+        const portrait::Picture* pic = portrait::of(hero);
+        if (pic == nullptr || !pic->valid) return;
+        for (int py = 0; py < fs; ++py)
+            for (int px = 0; px < fs;) {
+                const std::uint32_t q = pic->pixels[std::size_t(py) * fs + px];
+                int end = px + 1;
+                while (end < fs && pic->pixels[std::size_t(py) * fs + end] == q) ++end;
+                if ((q >> 24) != 0u)
+                    p.fill(x + px * scale, y + py * scale, (end - px) * scale, scale, std::uint8_t((q >> 16) & 255u),
+                           std::uint8_t((q >> 8) & 255u), std::uint8_t(q & 255u));
+                px = end;
+            }
+    };
+    // An arrow, up or down, s px a side.
+    const auto arrow = [&](int x, int y, int s, bool up, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        for (int i = 0; i < s; ++i) {
+            const int half = (up ? i : s - 1 - i) / 2;
+            p.fill(x + s / 2 - half, y + i, 2 * half + 1, 1, r, g, b);
+        }
+    };
+
+    // The header: the step, the party's coins; Back.
+    {
+        const int big = u, small = std::max(1, 4 * u / 5);
+        int tx = l.head.x + u;
+        if (c->coins >= 0) {
+            char t[24];
+            std::snprintf(t, sizeof(t), "%d COINS", int(c->coins));
+            const int w = Paint::text_width(t, small) - 3 * small;
+            p.text(l.head.x + l.head.w - w - u, l.head.y + (l.head.h - 7 * small) / 2, t, small, kEdgeR, kEdgeG,
+                   kEdgeB);
+            fit_text(p, tx, l.head.y, l.head.h, l.head.w - w - 6 * u, c->title.data(), big, kTextR, kTextG, kTextB);
+        } else {
+            fit_text(p, tx, l.head.y, l.head.h, l.head.w - 2 * u, c->title.data(), big, kTextR, kTextG, kTextB);
+        }
+    }
+    if (c->back) {
+        p.fill(l.back.x, l.back.y, l.back.w, l.back.h, kCellR, kCellG, kCellB);
+        p.frame(l.back.x, l.back.y, l.back.w, l.back.h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+        p.text(l.back.x + (l.back.w - Paint::text_width("BACK", u) + 3 * u) / 2, l.back.y + (l.back.h - 7 * u) / 2,
+               "BACK", u, kEdgeR, kEdgeG, kEdgeB);
+    }
+
+    // The middle.
+    const CounterStep s = c->step;
+    if (s == CounterStep::Talk) {
+        const BattleBox& b = l.cell[0];
+        box(b, c->highlight == 0, false);
+        const char* t = "NEXT";
+        p.text(b.x + (b.w - Paint::text_width(t, u) + 3 * u) / 2, b.y + (b.h - 7 * u) / 2, t, u, kEdgeR, kEdgeG,
+               kEdgeB);
+    } else if (s == CounterStep::Count) {
+        static const char* const kLabel[3] = {"-", "+", "OK"};
+        for (int i = 0; i < 3; ++i) {
+            const BattleBox& b = l.cell[std::size_t(i)];
+            box(b, c->highlight == i, false);
+            const int sc = i < 2 ? 2 * u : u;
+            p.text(b.x + (b.w - Paint::text_width(kLabel[i], sc) + 3 * sc) / 2, b.y + (b.h - 7 * sc) / 2, kLabel[i],
+                   sc, kEdgeR, kEdgeG, kEdgeB);
+        }
+        char t[32];
+        std::snprintf(t, sizeof(t), "%d", int(c->qty));
+        const BattleBox& m0 = l.cell[0];
+        const int nx = m0.x + m0.w, nw = l.cell[1].x - nx;
+        p.text(nx + (nw - Paint::text_width(t, 2 * u) + 6 * u) / 2, m0.y + (m0.h - 14 * u) / 2, t, 2 * u, kTextR,
+               kTextG, kTextB);
+        if (c->unit >= 0) std::snprintf(t, sizeof(t), "OF %d  = %d COINS", int(c->qty_max), int(c->qty * c->unit));
+        else std::snprintf(t, sizeof(t), "OF %d", int(c->qty_max));
+        const int sv = 4 * u / 5 + 1;
+        p.text(l.area.x + (l.area.w - Paint::text_width(t, sv) + 3 * sv) / 2, m0.y + m0.h + (14 * u - 7 * sv) / 2, t,
+               sv, kEdgeR, kEdgeG, kEdgeB);
+    } else if (s == CounterStep::Heads) {
+        const char* say = "CHOOSE A HERO BELOW";
+        p.text(l.area.x + (l.area.w - Paint::text_width(say, 4 * u / 5 + 1)) / 2, l.area.y + l.area.h / 2 - 3 * u,
+               say, 4 * u / 5 + 1, kDimR, kDimG, kDimB);
+    }
+    const bool rows = s == CounterStep::Wares || s == CounterStep::Items;
+    // Wares in two columns: two-line cells (the name, then the price), so a
+    // long name next to a five-digit price keeps a readable size.
+    const bool two = s == CounterStep::Wares && l.cols == 2;
+    const int isc = std::max(1, 3 * u / 5 + 1);
+    int label = rows ? 4 * u / 5 + 1 : u;
+    if (s != CounterStep::Talk && s != CounterStep::Count && !two)
+        for (int i = 0; i < l.cells; ++i) {
+            const CounterEntry& e = c->entry[std::size_t(l.first + i)];
+            const BattleBox& b = l.cell[std::size_t(i)];
+            const int lead = rows ? kIconSize * isc + 4 * u : 0;
+            const int vw = e.value[0] != '\0' ? Paint::text_width(e.value.data(), 4 * u / 5 + 1) + 3 * u : 0;
+            const int room = b.w - 8 * u - lead - vw;
+            while (label > 1 && Paint::text_width(e.name.data(), label) - 3 * label > room) --label;
+        }
+    for (int i = 0; s != CounterStep::Talk && s != CounterStep::Count && i < l.cells; ++i) {
+        const int k = l.first + i;
+        const CounterEntry& e = c->entry[std::size_t(k)];
+        const BattleBox& b = l.cell[std::size_t(i)];
+        const bool chosen = s == CounterStep::Wares && k == c->chosen;
+        box(b, c->highlight == k || (chosen && c->highlight >= kCounterCardFocus), e.dim != 0);
+        if (chosen && c->highlight != k) p.frame(b.x, b.y, b.w, b.h, u, kEdgeR, kEdgeG, kEdgeB);
+        int tx = b.x + 4 * u;
+        if (rows) {
+            const int sz = kIconSize * isc;
+            if (e.has_icon) draw_counter_icon(p, e.icon, tx, b.y + (b.h - sz) / 2, isc);
+            tx += sz + 4 * u;
+        }
+        int vx = b.x + b.w - 4 * u;
+        const int vs = 4 * u / 5 + 1;
+        const std::uint8_t tr = e.alert ? kDownR : e.dim ? kDimR : kTextR,
+                           tg = e.alert ? kDownG : e.dim ? kDimG : kTextG,
+                           tb = e.alert ? kDownB : e.dim ? kDimB : kTextB;
+        if (two) {
+            const int ns = 3 * u / 5 + 1;
+            const int y1 = b.y + (b.h - (7 * ns + 2 * u + 7 * vs)) / 2, y2 = y1 + 7 * ns + 2 * u;
+            fit_text(p, tx, y1, 7 * ns, vx - tx, e.name.data(), ns, tr, tg, tb);
+            if (e.value[0] != '\0')
+                p.text(vx - Paint::text_width(e.value.data(), vs) + 3 * vs, y2, e.value.data(), vs,
+                       e.dim ? kDimR : kEdgeR, e.dim ? kDimG : kEdgeG, e.dim ? kDimB : kEdgeB);
+            continue;
+        }
+        if (e.value[0] != '\0') {
+            vx -= Paint::text_width(e.value.data(), vs) - 3 * vs;
+            p.text(vx, b.y + (b.h - 7 * vs) / 2, e.value.data(), vs, e.dim ? kDimR : kEdgeR, e.dim ? kDimG : kEdgeG,
+                   e.dim ? kDimB : kEdgeB);
+            vx -= 3 * u;
+        }
+        if (rows) fit_text(p, tx, b.y, b.h, vx - tx, e.name.data(), label, tr, tg, tb);
+        else
+            p.text(b.x + (b.w - Paint::text_width(e.name.data(), label) + 3 * label) / 2, b.y + (b.h - 7 * label) / 2,
+                   e.name.data(), label, tr, tg, tb);
+    }
+    if (rows && l.pages > 1) {
+        for (const BattleBox* a : {&l.prev, &l.next}) {
+            p.fill(a->x, a->y, a->w, a->h, kCellR, kCellG, kCellB);
+            p.frame(a->x, a->y, a->w, a->h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+            const char* t = a == &l.prev ? "<" : ">";
+            p.text(a->x + (a->w - Paint::text_width(t, u) + 3 * u) / 2, a->y + (a->h - 7 * u) / 2, t, u, kEdgeR,
+                   kEdgeG, kEdgeB);
+        }
+        char t[24];
+        std::snprintf(t, sizeof(t), "PAGE %d/%d", l.page + 1, l.pages);
+        p.text(l.area.x + (l.area.w - Paint::text_width(t, u) + 3 * u) / 2, l.prev.y + (l.prev.h - 7 * u) / 2, t, u,
+               kTextR, kTextG, kTextB);
+    }
+    if (c->hint[0] != '\0')
+        fit_text(p, l.hint.x + (l.hint.w - std::min(l.hint.w, Paint::text_width(c->hint.data(), 4 * u / 5 + 1))) / 2,
+                 l.hint.y, l.hint.h, l.hint.w, c->hint.data(), 4 * u / 5 + 1, kEdgeR, kEdgeG, kEdgeB);
+
+    // The heroes. On a ware: whether each can equip it, what it replaces and
+    // the three stats, old and (where it differs) new with an arrow; on
+    // anything else the ware is not equipment: how many the hero has.
+    for (int i = 0; i < l.cards; ++i) {
+        const CounterHero& h = c->card[std::size_t(i)];
+        const BattleBox& b = l.card[std::size_t(i)];
+        const bool hl = c->highlight == kCounterCardFocus + i;
+        const bool aimed = c->aim == i;
+        const bool cannot = h.verdict == 2;
+        if (hl) highlight_cell(p, b.x, b.y, b.w, b.h, u);
+        else p.fill(b.x, b.y, b.w, b.h, c->cards_pick ? 30 : kCellR, c->cards_pick ? 34 : kCellG,
+                    c->cards_pick ? 48 : kCellB);
+        if (aimed) p.frame(b.x, b.y, b.w, b.h, u, kEdgeR, kEdgeG, kEdgeB);
+        else if (h.on) p.frame(b.x, b.y, b.w, b.h, std::max(1, u / 2), kEdgeR, kEdgeG, kEdgeB);
+        else if (!hl) p.frame(b.x, b.y, b.w, b.h, std::max(1, u / 2), 52, 58, 76);
+        if (h.hero < 0) continue;
+        const int vs = 3 * u / 5 + 1;
+        const int line = 7 * vs + 2 * u;
+        const int fscale = std::max(1, std::min((b.h / 3) / portrait::kSize, (b.w / 3) / portrait::kSize));
+        const int fx = b.x + 3 * u, fy = b.y + 3 * u;
+        face(h.hero, fx, fy, fscale);
+        const int nx = fx + portrait::kSize * fscale + 3 * u;
+        const std::uint8_t nr = cannot ? kDimR : kTextR, ng = cannot ? kDimG : kTextG, nb = cannot ? kDimB : kTextB;
+        fit_text(p, nx, fy, 7 * vs + 2 * u, b.x + b.w - 3 * u - nx, h.name.data(), vs, nr, ng, nb);
+        int y = fy + portrait::kSize * fscale + 3 * u;
+        const int lx = b.x + 3 * u, lw = b.w - 6 * u;
+        if (h.verdict == 0) {
+            // HP and PP, as the battle page's cards.
+            const auto gauge = [&](std::int32_t now, std::int32_t most, const char* tag, std::uint8_t fr,
+                                   std::uint8_t fg, std::uint8_t fb) {
+                char t[24];
+                if (now < 0 || most <= 0) std::snprintf(t, sizeof(t), "%s --", tag);
+                else std::snprintf(t, sizeof(t), "%s %d/%d", tag, int(now), int(most));
+                fit_text(p, lx, y, 7 * vs, lw, t, vs, kTextR, kTextG, kTextB);
+                if (now > 0 && most > 0) {
+                    const int gy = y + 7 * vs + u;
+                    p.fill(lx, gy, lw, 2 * u, 44, 48, 62);
+                    p.fill(lx, gy, int(std::int64_t(lw) * std::min(now, most) / most), 2 * u, fr, fg, fb);
+                }
+                y += line + 2 * u;
+            };
+            gauge(h.hp, h.max_hp, "HP", 104, 212, 120);
+            gauge(h.pp, h.max_pp, "PP", 96, 164, 240);
+            continue;
+        }
+        if (h.verdict == 4) {
+            fit_text(p, lx, y, 7 * vs, lw, "...", vs, kDimR, kDimG, kDimB);
+            continue;
+        }
+        // A hero who carries 15 items: the game will not hand them one more
+        // (its sale says so); the card says it first.
+        const bool full = h.bag >= 15;
+        if (h.verdict == 2) {
+            fit_text(p, lx, y, 7 * vs, lw, "CAN'T EQUIP", vs, kDimR, kDimG, kDimB);
+            if (full) fit_text(p, lx, y + line, 7 * vs, lw, "BAG FULL", vs, kDownR, kDownG, kDownB);
+            continue;
+        }
+        if (h.verdict == 3) {
+            char t[32];
+            if (h.carried > 0) std::snprintf(t, sizeof(t), "HAS %d", int(h.carried));
+            else std::snprintf(t, sizeof(t), "HAS NONE");
+            fit_text(p, lx, y, 7 * vs, lw, t, vs, kTextR, kTextG, kTextB);
+            y += line;
+            std::snprintf(t, sizeof(t), "ITEMS %d/15", int(h.bag));
+            fit_text(p, lx, y, 7 * vs, lw, t, vs, h.bag >= 15 ? kDownR : kTextR, h.bag >= 15 ? kDownG : kTextG,
+                     h.bag >= 15 ? kDownB : kTextB);
+            continue;
+        }
+        static const char* const kStat[kCounterStats] = {"ATK", "DEF", "AGL"};
+        for (int k = 0; k < kCounterStats; ++k) {
+            const int a = h.before[std::size_t(k)], n = h.after[std::size_t(k)];
+            char t[16];
+            std::snprintf(t, sizeof(t), "%s %d", kStat[k], a);
+            p.text(lx, y, t, vs, kTextR, kTextG, kTextB);
+            if (n != a) {
+                const int ax = lx + Paint::text_width(t, vs) + vs;
+                const bool up = n > a;
+                arrow(ax, y, 7 * vs, up, up ? kUpR : kDownR, up ? kUpG : kDownG, up ? kUpB : kDownB);
+                std::snprintf(t, sizeof(t), "%d", n);
+                p.text(ax + 7 * vs + 2 * vs, y, t, vs, up ? kUpR : kDownR, up ? kUpG : kDownG, up ? kUpB : kDownB);
+            }
+            y += line;
+        }
+        if (full) fit_text(p, lx, y, 7 * vs, lw, "BAG FULL", vs, kDownR, kDownG, kDownB);
+        else fit_text(p, lx, y, 7 * vs, lw, h.replaced[0] != '\0' ? h.replaced.data() : "-", vs, kDimR, kDimG, kDimB);
+    }
+}
+
 // The optional PNG of what the panel is showing. Both the map and the
 // resting panel go through here, so a dump session records the swap.
 inline void dump_panel(const std::vector<std::uint8_t>& panel, int panel_w,
@@ -3106,7 +3549,8 @@ inline void publish(const View& v) {
     // So is our battle page (Battle, Thor fork 2026-12-28): its buttons are
     // laid out for the glass.
     const bool battle_page = v.content == Content::PreGame && v.pregame != nullptr && v.pregame->battle != nullptr;
-    const bool room_page = v.content == Content::Room || battle_page;
+    const bool counter_page = v.content == Content::PreGame && v.pregame != nullptr && v.pregame->counter != nullptr;
+    const bool room_page = v.content == Content::Room || battle_page || counter_page;
     const int panel_w = room_page ? room_canvas_width() : frame_w;
     const int panel_h = room_page ? room_canvas_height() : back ? back_canvas_height(panel_w, frame_h) : frame_h;
     static std::vector<std::uint8_t> panel;  // reused: no 3 MB allocation per compose
@@ -3120,10 +3564,11 @@ inline void publish(const View& v) {
     // The map is summoned, not permanent: at rest the panel is the party.
     // Same canvas, same size, so the snapshot's size never changes and the
     // Android side never re-makes its bitmap over a swap.
-    if (battle_page) {
+    if (battle_page || counter_page) {
         const auto t0 = std::chrono::steady_clock::now();
         mirror_geometry_state().valid = false;
-        compose_battle(Paint{panel.data(), panel_w, panel_h}, v.pregame->battle);
+        if (counter_page) compose_counter(Paint{panel.data(), panel_w, panel_h}, v.pregame->counter);
+        else compose_battle(Paint{panel.data(), panel_w, panel_h}, v.pregame->battle);
         publish_snapshot(panel, panel_w, panel_h);
         pregame_compose_cost().record(std::chrono::duration<double, std::micro>(
             std::chrono::steady_clock::now() - t0).count());

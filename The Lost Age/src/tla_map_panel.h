@@ -217,12 +217,31 @@ inline bool pregame_battle_menu(gsr::battle_menu::Sites* out) {
     *out = s;
     return true;
 }
+// Our own shop counter (shared_game/counter_menu.h): the shop's list sites
+// (tla_new_game.cpp's GridSites), its workspace [0x030000DC], and the
+// carrier pick's ware at +0x4FC (the comparison window's caller 0x08108E36;
+// thor/notes/2026-12-28-shop-compare.md).
+inline bool pregame_counter_menu(gsr::counter_menu::Sites* out) {
+    if (!tla_rom::thor::measured()) return false;   // the fork's addresses, not measured here
+    static const gsr::counter_menu::Sites s{
+        TLA_ROM(0x08108D2Au), TLA_ROM(0x08108F64u),
+        {TLA_ROM(0x08109C70u), TLA_ROM(0x0810AE68u), 0u}, {"WHOSE ITEM?", "WHO?", nullptr},
+        {TLA_ROM(0x08109F46u), 0u}, {"SELL WHICH ITEM?", nullptr}, {false, false},
+        0x030000DCu, 0x4FCu, 0x030000E8u, TLA_TEXT(0x3Au),
+        TLA_ROM(0x08109864u), 0x0Cu,    // Sell's quantity; the price of one at sp + 0xC
+        // Sell and Repair share the item grid: Repair's call returns to
+        // 0x0810A2D6 (its wrapper 0x0810A2D0), Sell's to 0x08109C0C; the
+        // return is the word at sp + 0x38 of the grid's frame call.
+        0x38u, TLA_ROM(0x0810A2D6u)};
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{113, 130, &pregame_paint_overlays,
                                          &pregame_menu_context_slot, &kPregameNewGame,
                                          &pregame_field_menu_open, &pregame_battle_active,
                                          &pregame_shop_open, &tla_save_files_list,
                                          &pregame_pause_cursor, &tla_qol_list, &pregame_use_sites,
-                                         &pregame_battle_menu};
+                                         &pregame_battle_menu, &pregame_counter_menu};
 
 inline const gsr::panel_frame::GameMap kGameMap{
     kMapW, kMapH, kScale, tla_flat_map::kRowBytes, tla_flat_map::kMapNumber,

@@ -102,6 +102,7 @@
 #include <cstring>
 
 #include "battle_menu.h"
+#include "counter_menu.h"
 #include "battle_view.h"
 #include "enemy_hp_bar.h"
 #include "env_flag.h"
@@ -234,6 +235,10 @@ struct Game {
     // Our own battle menu (battle_menu.h, Thor fork 2026-12-28): the battle's
     // places it reads. Null or false: the game's interface, mirrored.
     bool (*battle_menu)(gsr::battle_menu::Sites* out) = nullptr;
+    // Our own shop counter (counter_menu.h, Thor fork 2026-12-28): the
+    // shop's list sites and workspace. Null or false: the game's windows,
+    // mirrored.
+    bool (*counter_menu)(gsr::counter_menu::Sites* out) = nullptr;
 };
 
 // Inside that context, measured on the title menu in both games
@@ -397,6 +402,7 @@ struct State {
     bool allowed_last = false;
     unsigned next_bg = 0, next_obj = 0;   // applied at the end of this present
     unsigned next_bg_prio = 0;            // gba::g_panel_hide_bg_prio0, likewise
+    unsigned next_first_row = 0;          // gba::g_panel_hide_first_row, likewise
     unsigned next_keep_n = 0;             // gba::g_panel_keep_obj, likewise
     std::array<std::uint32_t, gba::kPanelKeepObjMax> next_keep{};
     bool next_hold = false;               // gba::g_panel_hold_objects, likewise
@@ -484,6 +490,7 @@ inline void refresh_enabled() {
     state().field_menu_enabled = gbarecomp::game_option_get(kFieldMenuOptionKey, 1) != 0;
     state().battle_enabled = gbarecomp::game_option_get(kBattleOptionKey, 1) != 0;
     gsr::battle_menu::refresh_enabled();
+    gsr::counter_menu::refresh_enabled();
 }
 
 // The menu latch, for the party panel's gate: while it is set the game is on
@@ -1705,6 +1712,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                                  const gba::GbaPpu* ppu, unsigned map) {
     State& st = state();
     st.next_bg = st.next_obj = st.next_bg_prio = 0;
+    st.next_first_row = 0;
     st.next_keep_n = 0;
     st.next_hold = st.next_hold_bg = false;
     st.next_flow = false;
@@ -1842,6 +1850,29 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
                                 (bus->io().raw()[0x130] & 0x01u) == 0u);
     } else {
         bm::stand_down();
+    }
+    // Our own shop counter (counter_menu.h): the step the shop is on -- its
+    // icon menu, its wares, a party pick, a hero's items, the keeper
+    // talking -- and whether this page shows it (else the mirror, as
+    // before). The keeper's rows stay on the top screen while it does.
+    namespace cm = gsr::counter_menu;
+    cm::Sites cm_sites;
+    bool counter_ours = false;
+    if (allowed && st.screen == Screen::Shop && cm::state().enabled && g.counter_menu != nullptr &&
+        g.counter_menu(&cm_sites)) {
+        gsr::menu_lists::View cl;
+        const bool have = current_list(g, bus, ppu->frame_count(), &cl);
+        MenuRow row;
+        const bool have_menu = !have && read_menu(g, bus, oam, &row, true, false);
+        cm::Menu menu;
+        if (have_menu) {
+            menu.n = std::min(row.n, cm::kMaxOptions);
+            menu.cursor = row.cursor;
+            for (int i = 0; i < menu.n; ++i) menu.id[std::size_t(i)] = row.id[i];
+        }
+        counter_ours = cm::begin(*bus, cm_sites, cl, have, menu, have_menu, ppu->frame_count());
+    } else {
+        cm::stand_down();
     }
     const unsigned show_bg_prio = want_bg_prio | applied_bg_prio;
 
@@ -2053,6 +2084,58 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             std::fprintf(stderr, "[battle menu] press 0x%03X at frame %llu\n", unsigned(a.keys),
                          static_cast<unsigned long long>(now));
             GSR_PANEL_LOG("battle menu press 0x%03X", unsigned(a.keys));
+        }
+        pt::drop_taps();
+    } else if (counter_ours) {
+        // Our shop counter takes every tap and the controller. A pick walks
+        // the game's cursor to the entry by its id and presses A (the walks
+        // below); Back is B. A buy walks to the ware and presses A, then, on
+        // the game's own carrier pick, walks to the hero and presses A.
+        namespace pt = gsr::panel_touch;
+        pt::set_page_wants_keys(pt::kPageKeys);
+        pt::page_keys_elsewhere() = true;
+        const std::uint64_t now = ppu->frame_count();
+        const bool settled =
+            st.menu_target < 0 && st.walk_target < 0 && pt::idle() &&
+            !(st.a_seen && now >= st.last_a_frame && now - st.last_a_frame <= std::uint64_t(kMenuAfterA)) &&
+            !(st.b_seen && now >= st.last_b_frame && now - st.last_b_frame <= std::uint64_t(kMenuAfterA));
+        cm::Action a = cm::plan_step(*bus, cm_sites, settled);
+        if (a.kind == cm::Action::Kind::None) a = cm::touch(*bus, cm_sites, settled, now);
+        const gsr::menu_lists::View& lv = cm::state().lv;
+        if ((a.kind == cm::Action::Kind::Walk || a.kind == cm::Action::Kind::Buy) && a.entry >= 0) {
+            st.menu_target = a.entry;
+            st.menu_id = a.id;
+            st.menu_steps = 0;
+            st.menu_first = lv.first;
+            st.menu_end = gsr::menu_lists::End::A;
+            st.menu_site = lv.site;
+            st.menu_screen = st.screen;
+            st.menu_since = now;
+            if (a.kind == cm::Action::Kind::Buy) {
+                cm::State& cs = cm::state();
+                cs.plan_ware = a.ware;
+                cs.plan_hero = a.hero;
+                cs.plan_frame = now;
+            }
+            std::fprintf(stderr, "[counter] walk to entry %d (id %X)%s at frame %llu\n", a.entry, unsigned(a.id),
+                         a.kind == cm::Action::Kind::Buy ? ", a buy" : "", static_cast<unsigned long long>(now));
+            GSR_PANEL_LOG("counter walk entry=%d id=%X buy=%d", a.entry, unsigned(a.id),
+                          int(a.kind == cm::Action::Kind::Buy));
+        } else if (a.kind == cm::Action::Kind::Option && a.entry >= 0) {
+            st.walk_target = a.entry;
+            st.walk_id = std::uint8_t(a.id);
+            st.walk_steps = 0;
+            st.walk_since = now;
+            st.walk_screen = st.screen;
+            st.walk_strip = false;
+            std::fprintf(stderr, "[counter] option %d (id %02X) at frame %llu\n", a.entry, unsigned(a.id),
+                         static_cast<unsigned long long>(now));
+            GSR_PANEL_LOG("counter option=%d id=%02X", a.entry, unsigned(a.id));
+        } else if (a.kind == cm::Action::Kind::Press) {
+            pt::press(a.keys);
+            std::fprintf(stderr, "[counter] press 0x%03X at frame %llu\n", unsigned(a.keys),
+                         static_cast<unsigned long long>(now));
+            GSR_PANEL_LOG("counter press 0x%03X", unsigned(a.keys));
         }
         pt::drop_taps();
     } else if (allowed &&
@@ -2427,8 +2510,9 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         else if (now - st.menu_since > std::uint64_t(kWalkFrames))
             abandon = "timed out";
         else if (v.first != st.menu_first &&
-                 !(v.kind == gsr::menu_lists::Kind::Paged && st.menu_id >= 0 && v.rows > 0))
-            abandon = "the list scrolled";   // a picker walked by id turns its own pages
+                 !(v.kind == gsr::menu_lists::Kind::Paged && st.menu_id >= 0 && v.rows > 0) &&
+                 !(v.kind == gsr::menu_lists::Kind::Grid && v.has_ids && st.menu_id >= 0 && v.layout.rows == 1))
+            abandon = "the list scrolled";   // a picker, or a row of ids, walked by id turns its own pages
         else if (gsr::panel_touch::idle() && current_list(g, bus, now, &v)) {
             const bool grid = v.kind == gsr::menu_lists::Kind::Grid;
             const bool dj = v.kind == gsr::menu_lists::Kind::Djinn;
@@ -2476,9 +2560,14 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             } else {
                 // Rows first (Up/Down), then cells along the row (Left/Right).
                 // Djinn: columns (Left/Right) first, then rows (Up/Down).
+                // A single row walked by id (a shop's wares or heads, Thor
+                // fork 2026-12-28): Left/Right, the game scrolls it.
                 const bool across = dj ? want / 16 != v.cursor / 16
-                                       : want / cols == v.cursor / cols;
-                const bool forward = want > v.cursor;
+                                       : (grid && v.has_ids && st.menu_id >= 0 && v.layout.rows == 1) ||
+                                             want / cols == v.cursor / cols;
+                const bool wraps = grid && v.layout.wrap && v.count > 0;
+                const bool forward =
+                    wraps ? (want - v.cursor + v.count) % v.count <= v.count / 2 : want > v.cursor;
                 const auto key = across ? (forward ? gsr::panel_touch::kRight : gsr::panel_touch::kLeft)
                                         : (forward ? gsr::panel_touch::kDownKey : gsr::panel_touch::kUpKey);
                 gsr::panel_touch::press(key);
@@ -2733,6 +2822,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     st.next_bg = want_bg;
     st.next_obj = want_obj;
     st.next_bg_prio = want_bg_prio;
+    st.next_first_row = counter_ours ? cm::keeper_rows() : 0u;
     st.next_keep_n = n_pointers;
     for (unsigned k = 0; k < n_pointers; ++k)
         st.next_keep[k] = (std::uint32_t(pointers[k].idx) << 16) | (pointers[k].attr2 & 0x3FFu);
@@ -2796,6 +2886,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     gsr::map_panel::PreGameView& v = st.view;
     v.mirror = st.mirror.data();
     v.battle = nullptr;
+    v.counter = nullptr;
     const bool title_view = (show_bg & kMenuBg) == 0u;
     v.fit = false;
     v.back = field_view && want_back(g, bus, ppu->frame_count(), allowed);
@@ -2989,6 +3080,11 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         v.battle = bm::build(*bus, bm_sites, st.mirror.data(), h);
         if (v.battle != nullptr) v.hash = v.battle->hash ^ 0x5BD1E995u;
     }
+    // Our shop counter: drawn instead of the mirror.
+    if (counter_ours) {
+        v.counter = cm::build(*bus, cm_sites, ppu->frame_count());
+        if (v.counter != nullptr) v.hash = v.counter->hash ^ 0x2545F491u;
+    }
     return &v;
 }
 
@@ -3135,6 +3231,8 @@ inline void end_of_present() {
     gba::g_panel_hide_bg = st.next_bg;
     gba::g_panel_hide_obj_prio = st.next_obj;
     gba::g_panel_hide_bg_prio0 = st.next_bg_prio;
+    gba::g_panel_hide_first_row = st.next_first_row;
+    st.next_first_row = 0;
     gba::g_panel_keep_obj_n = st.next_keep_n;
     for (unsigned k = 0; k < st.next_keep_n; ++k) gba::g_panel_keep_obj[k] = st.next_keep[k];
     st.next_keep_n = 0;

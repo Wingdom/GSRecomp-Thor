@@ -231,12 +231,28 @@ inline bool tbs_pregame_battle_menu(gsr::battle_menu::Sites* out) {
     *out = s;
     return true;
 }
+// Our own shop counter (shared_game/counter_menu.h): the shop's list sites
+// (runner_ram_code.cpp's GridSites), its workspace [0x03001F2C], and the
+// carrier pick's ware at +0x39E (the comparison window's caller 0x080B0D46;
+// thor/notes/2026-12-28-shop-compare.md).
+inline bool tbs_pregame_counter_menu(gsr::counter_menu::Sites* out) {
+    if (!gs::thor::measured()) return false;   // the fork's addresses, not measured here
+    static const gsr::counter_menu::Sites s{
+        GS_ROM(0x080B0C58u), GS_ROM(0x080B0EA8u),
+        {GS_ROM(0x080B1BBAu), GS_ROM(0x080B2D58u), 0u}, {"WHOSE ITEM?", "WHO?", nullptr},
+        {GS_ROM(0x080B1D80u), GS_ROM(0x080B22CCu)}, {"SELL WHICH ITEM?", "REPAIR WHICH ITEM?"}, {false, true},
+        gs::ram(0x03001F2Cu), 0x39Eu, gs::ram(0x03001F38u), gs::text(0x1Fu),
+        GS_ROM(0x080B1776u), 0x0Cu};   // Sell's quantity; the price of one at sp + 0xC
+    *out = s;
+    return true;
+}
 inline const gsr::pregame::Game kPregame{0, 0, &tbs_pregame_paint_overlays,
                                          &tbs_pregame_menu_context_slot, &kPregameNewGame,
                                          &tbs_pregame_field_menu_open, &tbs_pregame_battle_active,
                                          &tbs_pregame_shop_open, &tbs_pregame_save_list,
                                          &tbs_pregame_pause_cursor, &tbs_pregame_qol_list,
-                                         &tbs_pregame_use_sites, &tbs_pregame_battle_menu};
+                                         &tbs_pregame_use_sites, &tbs_pregame_battle_menu,
+                                         &tbs_pregame_counter_menu};
 
 // The console's window IS the whole map here: BG1 does not scroll and its
 // tilemap covers the picture exactly, so the composer draws no rectangle

@@ -9,6 +9,7 @@
 // 0x0810498C; the Djinn list's count word 0x02000374 (list 0x0200024C + 0x128).
 #pragma once
 #include "../../shared_game/direct_use.h"
+#include "../../shared_game/shop_compare.h"
 #include "tla_rom_version.h"
 #include "tla_thor_rom.h"
 
@@ -58,6 +59,21 @@ inline void install(const random_weapons::Game& items) {
         TLA_ROM(0x080AD178u), TLA_ROM(0x080AD008u), TLA_ROM(0x0810498Cu), 0x02000374u, true, kDjinnSignatures,
     };
     direct_use::install(kDjinn);
+    // A shop's comparison for every hero (shop_compare.h): the veneers the
+    // carrier pick's two windows call (0x081093A4, 0x081095B0).
+    static const field_use::Signature kShopSignatures[] = {
+        {TLA_ROM(0x080AD008u), {0x47204C00u, 0x080AD3F9u}},
+        {TLA_ROM(0x080AD010u), {0x47204C00u, 0x080AEC05u}},
+        {TLA_ROM(0x080AD030u), {0x47204C00u, 0x080AEE99u}},
+        {TLA_ROM(0x080AD1C0u), {0x47204C00u, 0x080AEC1Du}},
+        {TLA_ROM(0x080AD1D0u), {0x47204C00u, 0x080AF009u}},
+        {TLA_ROM(0x080AD1E0u), {0x47204C00u, 0x080AEC69u}},
+    };
+    static const shop_compare::Game kShop{
+        TLA_ROM(0x080AD1E0u), TLA_ROM(0x080AD010u), TLA_ROM(0x080AD1C0u), TLA_ROM(0x080AD1D0u),
+        TLA_ROM(0x080AD030u), TLA_ROM(0x080AD008u), kShopSignatures,
+    };
+    shop_compare::install(kShop);
 }
 
 }  // namespace gsr::direct_use::tla

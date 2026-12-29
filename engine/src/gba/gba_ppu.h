@@ -716,6 +716,13 @@ extern "C" unsigned g_panel_hide_bg_prio0;
 // Above it a priority-0 BG1 is the boss entry's letterbox wipe, not
 // interface (thor/notes/2026-12-18-battle-states.md §7).
 inline constexpr unsigned kPanelHideBgPrio0FirstRow = 136;
+// Thor fork (2026-12-28): nonzero, g_panel_hide_bg and g_panel_hide_obj_prio
+// apply only from this row down. A layer is hidden on the rows from it; a
+// sprite only when some part of it reaches it (a sprite wholly above stays,
+// whole). A shop's or an inn's keeper, portrait and line in rows 0-39, stays
+// on the top screen while the rest of the game's windows go below
+// (thor/notes/2026-12-28-shop-compare.md).
+extern "C" unsigned g_panel_hide_first_row;
 // Sprites the panel keeps on the top screen although their priority is
 // hidden: up to kPanelKeepObjMax entries, each (OAM index << 16) | tile
 // number, matched against the frame being drawn (so an index that now holds
