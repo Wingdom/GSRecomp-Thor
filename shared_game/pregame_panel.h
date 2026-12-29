@@ -272,6 +272,18 @@ inline constexpr std::uint64_t kQuestionLinger = 6;
 // speaker's window is on the other side (custom_battle.h; measured, both
 // games: text rows 0-54 over a Yes/No at row 17, 107-153 under one at row 0).
 inline constexpr int kQuestionAbove = 16, kQuestionBelow = 48;
+// The game sets the menu slot's context, Yes and No in it, one frame before
+// its icons reach the screen, and clears the slot the frame it closes (TBS
+// lobby: slot set by frame 6631, icons in OAM from 6632; after an A, slot 0
+// at 6721, icons gone at 6722). For this many frames from the slot's first
+// sighting the question is taken from RAM alone, so the band goes up before
+// any of it is drawn (thor/notes/2026-12-28-field-yesno.md).
+inline constexpr std::uint64_t kQuestionRamOnly = 2;
+// And at the other end the icons outlast the slot: after an A the game
+// draws them 2 more frames (TBS lobby: 19071 px each, card and console
+// alike). The question stays recognised this many frames after it goes, as
+// the field menu does (kMenuTail): the band stays up, nothing is tappable.
+inline constexpr int kQuestionTail = 3;
 // After any A (the pad's, a replay's or a tap's), taps on the menu wait this
 // many frames: the game takes up to 3 frames to clear the icons after an A,
 // and a tap then must not become a second A.
@@ -431,6 +443,14 @@ struct State {
     // was read, and that Yes/No's tile row (MenuRow::tile_row).
     std::uint64_t question_seen = 0;
     int question_row = -1;
+    // The frame the slot first held a Yes/No, this time (0: not now).
+    std::uint64_t question_ram_since = 0;
+    // Frames the question stays recognised after it goes (kQuestionTail).
+    int question_tail = 0;
+    // The slot held a Yes/No at the last VBlank (at_capture): the band goes
+    // up there only on the first, so a present that does not take the
+    // question drops it for good.
+    bool cap_question = false;
     unsigned next_keep_n = 0;             // gba::g_panel_keep_obj, likewise
     std::array<std::uint32_t, gba::kPanelKeepObjMax> next_keep{};
     bool next_hold = false;               // gba::g_panel_hold_objects, likewise
@@ -461,6 +481,7 @@ struct State {
     // Menu-open trace (menu_trace_on): the flag at VBlank and at this
     // present, frames left to log, and the lines kept from before a change.
     bool tr_cap_flag = false, tr_pres_flag = false, tr_last_cap = false, tr_last_pres = false;
+    Screen tr_last_screen = Screen::None;   // a screen change starts a trace too
     std::uint64_t tr_cap_frame = 0, tr_last_frame = 0;
     unsigned tr_cap_dispcnt = 0, tr_cap_bg0 = 0;
     bool tr_cap_hide = false, tr_cap_raster = false;
@@ -963,6 +984,44 @@ inline bool read_menu(const Game& g, gba::GbaBus* bus, const std::uint8_t* oam, 
     if (r.half < 4) return false;
     *out = r;
     return true;
+}
+
+// A Yes/No in the menu slot, from RAM alone, no icons: its tile row and the
+// game's cursor. The game clears the slot the frame the menu closes, so a
+// context left behind is never read (kQuestionRamOnly).
+inline bool read_yes_no_ram(const Game& g, gba::GbaBus* bus, int* row, int* cursor) {
+    if (bus == nullptr || g.menu_context_slot == nullptr) return false;
+    const std::uint32_t slot = g.menu_context_slot();
+    if ((slot >> 24) != 3u || (slot & 0x7FFFu) > 0x8000u - 4u) return false;
+    const std::uint8_t* iw = bus->iwram_ptr() + (slot & 0x7FFFu);
+    const std::uint32_t ctx = iw[0] | (iw[1] << 8) | (iw[2] << 16) | (std::uint32_t(iw[3]) << 24);
+    if (ctx < 0x02000000u || ctx + kMenuRow + 2u > 0x02040000u) return false;
+    const std::uint8_t* ew = bus->ewram_ptr() + (ctx - 0x02000000u);
+    const int n = ew[kMenuCount] | (ew[kMenuCount + 1] << 8);
+    const int c = ew[kMenuCursor] | (ew[kMenuCursor + 1] << 8);
+    const int r = ew[kMenuRow] | (ew[kMenuRow + 1] << 8);
+    if (n != 2 || c < 0 || c >= 2 || ew[kMenuIds] != kOptionYes || ew[kMenuIds + 1] != kOptionNo || r < 0 ||
+        r >= 20)
+        return false;
+    *row = r;
+    *cursor = c;
+    return true;
+}
+
+// Where a question on the field may be ours: the menus' switch, a playable
+// map, the counter's switch and sites, no Custom Battle panel over it.
+inline bool question_may_show(const Game& g, unsigned map) {
+    if (!state().field_menu_enabled || map < kQuestionFirstMap || !gsr::counter_menu::state().enabled ||
+        g.counter_menu == nullptr || gsr::custom_battle::panel_view().open)
+        return false;
+    gsr::counter_menu::Sites cs;
+    return g.counter_menu(&cs);
+}
+
+// The band hidden on the top screen for a Yes/No at tile row `row`.
+inline void question_band(int row, unsigned* first, unsigned* last) {
+    *first = unsigned(std::max(0, row * 8 - kQuestionAbove));
+    *last = unsigned(std::min(kH, row * 8 + kQuestionBelow));
 }
 
 // Where the main menu holds option `id` (member_use.h kMain*), or -1 when the
@@ -1811,12 +1870,16 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     // screen agreeing (read_menu). A frame or two of disagreement (the
     // highlight moving on a walk's Right) keeps it, unless A or B was pressed
     // since: the answer. Custom Battle's opponent panel (custom_battle.h)
-    // takes the keys over its Yes/No: not then.
-    if (st.screen == Screen::None && st.field_menu_enabled && map >= kQuestionFirstMap &&
-        gsr::counter_menu::state().enabled && g.counter_menu != nullptr && !gsr::custom_battle::panel_view().open &&
-        [&] { gsr::counter_menu::Sites cs; return g.counter_menu(&cs); }()) {
+    // takes the keys over its Yes/No: not then. Its first frames, before the
+    // icons are drawn, from RAM alone (kQuestionRamOnly): the band went up
+    // at that VBlank (at_capture).
+    if (st.screen == Screen::None && question_may_show(g, map)) {
         const std::uint64_t now = ppu->frame_count();
         MenuRow q;
+        int ram_row = -1, ram_cursor = -1;
+        const bool ram = read_yes_no_ram(g, bus, &ram_row, &ram_cursor);
+        if (!ram) st.question_ram_since = 0;
+        else if (st.question_ram_since == 0u) st.question_ram_since = now;
         const std::uint16_t keys = std::uint16_t(~(bus->io().raw()[0x130] | (bus->io().raw()[0x131] << 8)));
         const auto since = [&](bool seen, std::uint64_t f) { return seen && f + 1u >= st.question_seen; };
         if (read_menu(g, bus, oam, &q, true) && q.n == 2 && q.id[0] == kOptionYes && q.id[1] == kOptionNo &&
@@ -1824,11 +1887,25 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
             st.screen = Screen::Question;
             st.question_seen = now;
             st.question_row = q.tile_row;
+        } else if (ram && now >= st.question_ram_since && now - st.question_ram_since <= kQuestionRamOnly) {
+            st.screen = Screen::Question;
+            st.question_seen = now;
+            st.question_row = ram_row;
         } else if (st.question_row >= 0 && now >= st.question_seen && now - st.question_seen <= kQuestionLinger &&
                    (keys & (gsr::panel_touch::kA | gsr::panel_touch::kB)) == 0u &&
                    !since(st.a_seen, st.last_a_frame) && !since(st.b_seen, st.last_b_frame)) {
             st.screen = Screen::Question;
         }
+    } else {
+        st.question_ram_since = 0;
+    }
+    if (st.screen == Screen::Question) {
+        st.question_tail = kQuestionTail;
+    } else if (st.screen == Screen::None && before == Screen::Question && st.question_tail > 0 &&
+               st.question_row >= 0 && !gsr::custom_battle::panel_view().open) {
+        --st.question_tail;
+        st.screen = Screen::Question;
+        gsr::panel_touch::drop_taps();
     }
     if ((st.screen == Screen::Question) != (before == Screen::Question)) {
         std::fprintf(stderr, "[question] %s at frame %llu (Yes/No tile row %d)\n",
@@ -1936,12 +2013,23 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
         gsr::menu_lists::View cl;
         const bool have = !question && current_list(g, bus, ppu->frame_count(), &cl);
         MenuRow row;
-        const bool have_menu = !have && read_menu(g, bus, oam, &row, true, false);
+        bool have_menu = !have && read_menu(g, bus, oam, &row, true, false);
         cm::Menu menu;
         if (have_menu) {
             menu.n = std::min(row.n, cm::kMaxOptions);
             menu.cursor = row.cursor;
             for (int i = 0; i < menu.n; ++i) menu.id[std::size_t(i)] = row.id[i];
+        } else if (question && st.question_ram_since != 0u && ppu->frame_count() >= st.question_ram_since &&
+                   ppu->frame_count() - st.question_ram_since <= kQuestionRamOnly) {
+            // Opening, its icons not drawn yet: the Yes/No from RAM.
+            int r = -1, c = -1;
+            if (read_yes_no_ram(g, bus, &r, &c)) {
+                menu.n = 2;
+                menu.cursor = c;
+                menu.id[0] = kOptionYes;
+                menu.id[1] = kOptionNo;
+                have_menu = true;
+            }
         }
         counter_ours = cm::begin(*bus, cm_sites, cl, have, menu, have_menu, ppu->frame_count());
     } else {
@@ -2899,10 +2987,7 @@ inline const gsr::map_panel::PreGameView* update(const Game& g, gba::GbaBus* bus
     if (question && counter_ours && st.question_row >= 0) {
         // The Yes/No's band only: the speaker's window, on the other side,
         // stays on the top screen. Row 0 hidden needs the end row alone.
-        const int top = std::max(0, st.question_row * 8 - kQuestionAbove);
-        const int bottom = std::min(kH, st.question_row * 8 + kQuestionBelow);
-        st.next_first_row = unsigned(top);
-        st.next_last_row = unsigned(bottom);
+        question_band(st.question_row, &st.next_first_row, &st.next_last_row);
     } else if (question) {
         st.next_bg = st.next_obj = 0;   // nothing below, so nothing hidden above
     }
@@ -3235,17 +3320,42 @@ inline void at_capture(const Game& g, gba::GbaBus* bus, const gba::GbaPpu* ppu, 
     // picture, the field from before the card took over (card path, both
     // games, every entry; thor/notes/2026-12-18-battle-states.md §7). The
     // card draws the frame before once more instead, as for the field menu.
-    // A question on the field likewise: its band goes up at a present; the
-    // frame after showed the top rows over a stale field (card path, TBS
-    // lobby, 2 frames; thor/notes/2026-12-28-field-yesno.md).
-    const bool battle_first = (st.screen == Screen::Battle || st.screen == Screen::Question) &&
+    // A shop, inn or Sanctum opened from the field likewise: its masks go up
+    // at a present, and the frame after was a stale console picture (TBS
+    // Vault inn: the lamps' colours from before the card took over, 8775 px;
+    // thor/notes/2026-12-28-field-yesno.md).
+    const bool battle_first = (st.screen == Screen::Battle || st.screen == Screen::Question ||
+                               st.screen == Screen::Shop) &&
                               gba::hide_suppression_requested();
-    st.card_first = (opening || battle_first) && !ppu->native_raster_enabled();
+    // A question on the field opening: the slot holds its Yes/No a frame
+    // before the icons are drawn (kQuestionRamOnly), so its band goes up
+    // here, as the field menu's masks do, and neither picture ever shows the
+    // icons; at a present the band came a frame late, mid-frame, and the
+    // card path showed the icons for a frame and a half-hidden one after.
+    int q_row = -1, q_cursor = -1;
+    const bool q_ram = read_yes_no_ram(g, bus, &q_row, &q_cursor);
+    const bool question_opening = q_ram && !st.cap_question && !flag && st.screen == Screen::None &&
+        !gba::hide_suppression_requested() && question_may_show(g, map) &&
+        !(g.shop_open != nullptr && g.shop_open(bus, map)) &&
+        !(g.battle_active != nullptr && g.battle_active(bus)) && gsr::map_panel::panel_up() &&
+        !ppu->view_expanded() && int(ppu->render_width()) == kW && int(ppu->render_height()) == kH;
+    st.card_first = (opening || battle_first || question_opening) && !ppu->native_raster_enabled();
     if (opening) {
         gba::g_panel_hide_bg |= kMenuBg;
         gba::g_panel_hide_obj_prio |= kMenuObj;
     }
+    if (question_opening) {
+        unsigned first = 0, last = 0;
+        question_band(q_row, &first, &last);
+        gba::g_panel_hide_bg |= kMenuBg;
+        gba::g_panel_hide_obj_prio |= kMenuObj;
+        gba::g_panel_hide_first_row = first;
+        gba::g_panel_hide_last_row = last;
+        std::fprintf(stderr, "[question] opening at VBlank %llu (Yes/No tile row %d)\n",
+                     static_cast<unsigned long long>(ppu->frame_count()), q_row);
+    }
     st.cap_menu = flag;
+    st.cap_question = q_ram;
     if (!menu_trace_on()) return;
     st.tr_cap_flag = g.field_menu_open != nullptr && g.field_menu_open(bus, map);
     st.tr_cap_frame = ppu->frame_count();
@@ -3288,9 +3398,11 @@ inline void menu_trace_present() {
                   static_cast<unsigned long long>(ppu != nullptr ? ppu->latched_native_rows_frame() : 0u),
                   st.tr_cap_dispcnt, st.tr_cap_bg0, st.menu_tail);
     st.tr_last_frame = f;
-    const bool change = st.tr_cap_flag != st.tr_last_cap || st.tr_pres_flag != st.tr_last_pres;
+    const bool change = st.tr_cap_flag != st.tr_last_cap || st.tr_pres_flag != st.tr_last_pres ||
+                        st.screen != st.tr_last_screen;
     st.tr_last_cap = st.tr_cap_flag;
     st.tr_last_pres = st.tr_pres_flag;
+    st.tr_last_screen = st.screen;
     if (change) {
         const unsigned n = std::min<unsigned>(st.tr_ring_n, unsigned(st.tr_ring.size()));
         for (unsigned k = 0; k < n; ++k) {
