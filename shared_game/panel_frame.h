@@ -239,6 +239,7 @@ inline void publish_from_bus(const GameMap& g) {
     const map_panel::Resting* resting =
         g.resting(map_number >= g.first_playable && !pregame::in_menu(), map_number);
     battle_menu::note_resting(resting);   // its cards' names and the Status page's class
+    counter_menu::note_resting(resting);  // the shop counter's cards' names
     const map_panel::Items* items = party_items::update(!on_map && pregame == nullptr, resting);
     const map_panel::Trackers* trackers = party_items::trackers_page();
     const map_panel::Room* room = party_items::room_page();

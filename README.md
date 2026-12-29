@@ -68,9 +68,21 @@ Needs Android 9 or newer, 64-bit ARM and OpenGL ES 3.1.
   Where R does nothing in the game the corner reads **R: MAP**, and R opens
   and closes the map; B closes it too. With a Psynergy shortcut set on R, R
   stays the game's.
-- **Menus below, game above:** the main and START menus, shops (Buy, Sell,
-  Artifacts, Repair), inns, sanctums, the Djinn screens, the title screen,
-  New Game questions and name entry all open on the bottom screen.
+- **Menus below, game above:** the main and START menus, the Djinn screens,
+  the title screen, New Game questions and name entry all open on the bottom
+  screen.
+- **Shops, inns and sanctums:** the keeper and their words stay on top; the
+  bottom screen is a counter of its own. Buying lists the wares with their
+  prices (greyed when the coins don't reach) and every party member at once:
+  can they equip the highlighted ware, what it would replace, and how Attack,
+  Defense and Agility change (green up, red down), or how many they carry;
+  BAG FULL when theirs is. Tap a hero to buy it for them. The game still
+  sells: its prices, its "equip it now?" question and its refusals. Sell
+  (with how many), Artifacts, Repair (broken items in red), the inn's and the
+  sanctum's choices and Yes/No are big buttons too. With a controller, the
+  D-pad moves the highlight, A on a ware goes to the heroes, A aims, B
+  cancels, A again buys. **Shop counter of our own** off (START ▸ Quality of
+  Life) shows the game's own shop windows below instead.
 - **Battles:** the bottom screen has its own battle menu: big buttons for the
   commands, the Psynergy (with PP costs), Djinn, Summon and Item lists, and
   the targets, with every fighting hero's HP and PP along the foot and a

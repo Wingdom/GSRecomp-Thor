@@ -135,6 +135,7 @@ extern "C" unsigned g_hide_obj_prio = hide_obj_prio_env_initial();
 extern "C" unsigned g_panel_hide_bg = 0;
 extern "C" unsigned g_panel_hide_obj_prio = 0;
 extern "C" unsigned g_panel_hide_bg_prio0 = 0;
+extern "C" unsigned g_panel_hide_first_row = 0;
 extern "C" unsigned g_panel_keep_obj_n = 0;
 extern "C" uint32_t g_panel_keep_obj[kPanelKeepObjMax] = {};
 
@@ -321,15 +322,31 @@ static inline bool panel_kept_obj(int idx, uint16_t attr2) {
     return false;
 }
 
+// Is this sprite wholly above g_panel_hide_first_row (so the panel's hide
+// leaves it on the top screen)? Its height by shape and size (GBATEK), twice
+// that for an affine sprite of double size.
+static inline bool panel_obj_above_first_row(uint16_t attr0, uint16_t attr1) {
+    if (g_panel_hide_first_row == 0u) return false;
+    static constexpr int kHeight[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
+    const unsigned shape = (attr0 >> 14) & 3u, size = (attr1 >> 14) & 3u;
+    if (shape >= 3u) return false;
+    int h = kHeight[shape][size];
+    if ((attr0 & 0x0300u) == 0x0300u) h *= 2;
+    int sy = attr0 & 0xFF;
+    if (sy >= 160) sy -= 256;
+    return sy + h <= int(g_panel_hide_first_row);
+}
+
 // True when this sprite is to be suppressed: its OBJ priority is one the
 // caller asked to suppress, except an entry the panel keeps on the top screen.
-static inline bool hide_obj_priority(int idx, uint16_t attr2) {
+static inline bool hide_obj_priority(int idx, uint16_t attr0, uint16_t attr1, uint16_t attr2) {
     const unsigned bit = 1u << ((attr2 >> 10) & 3u);
     if (t_hide_override)
         return (t_override_obj_prio & bit) != 0 ||
                (t_override_drop_kept && panel_kept_obj(idx, attr2));
     if ((g_hide_obj_prio & bit) != 0) return true;
-    return (g_panel_hide_obj_prio & bit) != 0 && !panel_kept_obj(idx, attr2);
+    return (g_panel_hide_obj_prio & bit) != 0 && !panel_kept_obj(idx, attr2) &&
+           !panel_obj_above_first_row(attr0, attr1);
 }
 
 GbaPpu::GbaPpu()  = default;
@@ -828,7 +845,7 @@ bool hide_bg_layer(uint32_t layer) {
                      static_cast<int>(g_hide_bg3),
                      static_cast<int>(g_hide_obj), g_hide_obj_prio);
     }
-    if (layer < 4u && ((g_panel_hide_bg >> layer) & 1u) != 0) return true;
+    if (layer < 4u && ((g_panel_hide_bg >> layer) & 1u) != 0 && g_panel_hide_first_row == 0u) return true;
     switch (layer) {
         case 0: return g_hide_bg0;
         case 1: return g_hide_bg1;
@@ -851,6 +868,8 @@ static inline bool hide_bg_row(uint32_t layer, uint16_t bgcnt, int y) {
     const bool prio0 = (bgcnt & 3u) == 0u && y >= int(kPanelHideBgPrio0FirstRow);
     if (t_hide_override)
         return (t_override_bg & bit) != 0u && !(prio0 && (t_override_show_bg_prio0 & bit) != 0u);
+    if (g_panel_hide_first_row != 0u && y >= int(g_panel_hide_first_row) && (g_panel_hide_bg & bit) != 0u)
+        return true;
     return prio0 && (g_panel_hide_bg_prio0 & bit) != 0u;
 }
 
@@ -1242,7 +1261,7 @@ void render_scanline_internal(uint8_t* rgb,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
-            if (hide_obj_priority(idx, attr2)) continue;
+            if (hide_obj_priority(idx, attr0, attr1, attr2)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
@@ -2327,7 +2346,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
             uint16_t attr2 = load_u16_le(&entry[4]);
-            if (hide_obj_priority(idx, attr2)) continue;
+            if (hide_obj_priority(idx, attr0, attr1, attr2)) continue;
             bool rot_scale = (attr0 & 0x0100u) != 0;
             bool disable_or_double = (attr0 & 0x0200u) != 0;
             if (!rot_scale && disable_or_double) continue;
@@ -2786,7 +2805,7 @@ void GbaPpu::render_captured_scene(uint8_t* rgb,
 namespace {
 // The kept sprites, folded into the hide state's top bits.
 uint32_t panel_keep_hash() {
-    uint32_t h = g_panel_keep_obj_n;
+    uint32_t h = g_panel_keep_obj_n * 251u + g_panel_hide_first_row;
     for (unsigned i = 0; i < g_panel_keep_obj_n && i < kPanelKeepObjMax; ++i)
         h = h * 31u + g_panel_keep_obj[i];
     return (h ^ (h >> 9) ^ (h >> 18) ^ (h >> 27)) & 0x1FFu;

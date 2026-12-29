@@ -9,6 +9,7 @@
 // count word 0x02000354 (list 0x0200024C + 0x108).
 #pragma once
 #include "../../shared_game/direct_use.h"
+#include "../../shared_game/shop_compare.h"
 #include "random_weapons_tbs.h"
 #include "rom_version.h"
 #include "thor_rom.h"
@@ -59,6 +60,21 @@ inline void install() {
         GS_ROM(0x080771D0u), GS_ROM(0x08077010u), GS_ROM(0x080AE778u), 0x02000354u, false, kDjinnSignatures,
     };
     direct_use::install(kDjinn);
+    // A shop's comparison for every hero (shop_compare.h): the veneers the
+    // carrier pick's two windows call (0x080B1260, 0x080B1470).
+    static const field_use::Signature kShopSignatures[] = {
+        {GS_ROM(0x08077010u), {0x47204C00u, 0x08077429u}},
+        {GS_ROM(0x08077018u), {0x47204C00u, 0x08078415u}},
+        {GS_ROM(0x08077038u), {0x47204C00u, 0x08078665u}},
+        {GS_ROM(0x08077218u), {0x47204C00u, 0x0807842Du}},
+        {GS_ROM(0x08077228u), {0x47204C00u, 0x080787DDu}},
+        {GS_ROM(0x08077238u), {0x47204C00u, 0x08078481u}},
+    };
+    static const shop_compare::Game kShop{
+        GS_ROM(0x08077238u), GS_ROM(0x08077018u), GS_ROM(0x08077218u), GS_ROM(0x08077228u),
+        GS_ROM(0x08077038u), GS_ROM(0x08077010u), kShopSignatures,
+    };
+    shop_compare::install(kShop);
 }
 
 }  // namespace gsr::direct_use::tbs

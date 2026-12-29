@@ -22,6 +22,7 @@
 // found by moving it and diffing.
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -55,6 +56,9 @@ struct Layout {
     // A row with a value: a tap from value_x on is Left (before value_mid)
     // or Right (from it) once the cursor is there. -1: none.
     std::int16_t value_x = -1, value_mid = 0;
+    // A single row that wraps at both ends (a shop's quantity): a walk goes
+    // the shorter way round.
+    bool wrap = false;
 };
 
 struct GridSite {
@@ -71,6 +75,12 @@ struct GridSite {
     // With deref, >= 0: each entry's id, a word each from this far past the
     // cursor's word, -1 ending them (battle's icon rows: 8).
     std::int16_t ids_off = -1;
+    // Thor fork (2026-12-28, thor/notes/2026-12-28-shop-compare.md): the
+    // entries' ids in a workspace the game holds, halfwords from `ws_ids`
+    // past the pointer in the IWRAM word `ws_slot` (a shop's wares, its
+    // party picks). 0: none.
+    std::uint32_t ws_slot = 0;
+    std::uint16_t ws_ids = 0;
 };
 
 // Party heads, four to a row at the top left ("Whose item?").
@@ -79,6 +89,10 @@ inline constexpr Layout kHeads{4, 0, 24, 32, 4, 1, 0};
 inline constexpr Layout kItemCommands{108, 29, 40, 8, 3, 2, 3};
 // A shop's wares: icons 32 px apart from x 8, y 104, price tags below.
 inline constexpr Layout kShopRow{4, 98, 32, 36, 7, 1, 0};
+// A shop's quantity ("How many will you sell?", Thor fork 2026-12-28): the
+// cursor is the quantity less one, Left/Right step it and wrap, the count is
+// how many the hero has (TBS 0x080B16B8, TLA 0x081097A0).
+inline constexpr Layout kShopQuantity{0, 0, 0, 0, 99, 1, 0, nullptr, true, -1, 0, true};
 // A shop's party heads (Sell: whose item; Buy: who carries it): 32x32
 // sprites 24 px apart from x 0, y 98.
 inline constexpr Layout kShopHeads{4, 98, 24, 32, 4, 1, 0};
@@ -170,6 +184,8 @@ struct TargetSite {
 };
 inline constexpr std::uint32_t kRangeWholeSide = 0xFFu;
 inline constexpr int kTargets = 8;
+// A Grid's ids (GridSite ids_off, ws_ids): up to a Grid's 16 entries.
+inline constexpr int kIds = 16;
 inline constexpr int kHpCols = 4;      // the battle's allies, one HP box column each
 inline constexpr int kHpBoxY1 = 26, kHpColW = 48, kBattleBandY = 136;
 
@@ -253,7 +269,7 @@ struct Note {
     int first = 0, rows = 0;             // Paged: the page's first entry, rows a page
     bool allies = false;                 // Target: allies (else enemies)
     unsigned skip = 0;                   // Target: entries that cannot be chosen (bits)
-    std::uint16_t ids[kTargets] = {};    // Target: the candidates' unit ids (0x80+ enemies);
+    std::uint16_t ids[kIds] = {};        // Target: the candidates' unit ids (0x80+ enemies);
                                          // Grid with has_ids: each entry's id
     bool has_ids = false;                // Grid: ids holds the entries' ids
     bool whole_side = false;             // Target: range 0xFF, the cursor cannot move
@@ -322,19 +338,28 @@ inline void trace_frame_call(std::uint32_t lr, const std::uint32_t* r) {
     std::fprintf(stderr, "\n");
 }
 
-// GSR_ENTRY_TRACE=<lo>-<hi> (research, hex): every entry to a guest routine
-// in [lo, hi) prints its pc, return address and frame. From each game's
-// entry observer, before its ROM filter. Found the battle pickers' waits.
+// GSR_ENTRY_TRACE=<lo>-<hi>[,<lo>-<hi>...] (research, hex): every entry to a
+// guest routine in [lo, hi) prints its pc, return address and frame. From
+// each game's entry observer, before its ROM filter. Found the battle
+// pickers' waits; up to four ranges (a shop's comparison window and the
+// number and text draws it calls, thor/notes/2026-12-28-shop-compare.md).
 inline void trace_entry(std::uint32_t pc, std::uint32_t lr) {
-    static const std::uint64_t range = [] {
+    struct Range { std::uint32_t lo = 0, hi = 0; };
+    static const std::array<Range, 4> ranges = [] {
+        std::array<Range, 4> r{};
         const char* e = std::getenv("GSR_ENTRY_TRACE");
-        if (e == nullptr) return std::uint64_t(0);
-        char* end = nullptr;
-        const std::uint64_t lo = std::strtoul(e, &end, 16);
-        const std::uint64_t hi = *end == '-' ? std::strtoul(end + 1, nullptr, 16) : lo + 1;
-        return lo << 32 | hi;
+        for (std::size_t i = 0; e != nullptr && *e != '\0' && i < r.size(); ++i) {
+            char* end = nullptr;
+            r[i].lo = std::uint32_t(std::strtoul(e, &end, 16));
+            if (end == e) break;
+            r[i].hi = *end == '-' ? std::uint32_t(std::strtoul(end + 1, &end, 16)) : r[i].lo + 1u;
+            e = *end == ',' ? end + 1 : end;
+        }
+        return r;
     }();
-    if (range == 0u || pc < std::uint32_t(range >> 32) || pc >= std::uint32_t(range)) return;
+    bool in = false;
+    for (const Range& r : ranges) in = in || (r.hi != 0u && pc >= r.lo && pc < r.hi);
+    if (!in) return;
     // GSR_ENTRY_TRACE_FRAMES=<lo>-<hi> (decimal): only those frames.
     static const std::uint64_t frames = [] {
         const char* e = std::getenv("GSR_ENTRY_TRACE_FRAMES");
@@ -405,13 +430,20 @@ inline void on_frame_call(std::uint32_t lr, const std::uint32_t* r, const GridSi
             if ((count >> 24) != 2u && (count >> 24) != 3u) return;
             count = std::uint32_t(std::int8_t(bus->read8(count + std::uint32_t(s.count_byte))));
         }
-        if (count == 0 || count > 16 || cursor >= count) return;
+        // A quantity row (kShopQuantity) counts up to a stack: 30 and more.
+        if (count == 0 || count > (s.layout.wrap ? 99u : 16u) || cursor >= count) return;
         note() = Note{Kind::Grid, ppu->frame_count(), int(cursor), int(count), 0, 0, lr, s.layout};
         note().sp = r[13];
         if (s.layout.x0 < 0) note().layout.cols = std::int16_t(count);
         if (ids_at != 0u && count <= std::uint32_t(kTargets)) {
             for (std::uint32_t i = 0; i < count; ++i)
                 note().ids[i] = std::uint16_t(bus->read32(ids_at + 4u * i));
+            note().has_ids = true;
+        }
+        std::uint32_t ws = 0;
+        if (s.ws_slot != 0u && iwram_word(bus, s.ws_slot, &ws) && ((ws >> 24) == 2u || (ws >> 24) == 3u) &&
+            count <= std::uint32_t(kIds)) {
+            for (std::uint32_t i = 0; i < count; ++i) note().ids[i] = ram16(bus, ws + s.ws_ids + 2u * i);
             note().has_ids = true;
         }
         return;
@@ -576,7 +608,7 @@ struct View {
     int rows = kRows;                    // Paged: rows a page
     bool allies = false;                 // Target: as in Note
     unsigned skip = 0;
-    std::uint16_t ids[kTargets] = {};    // Target, and Grid with has_ids: as in Note
+    std::uint16_t ids[kIds] = {};        // Target, and Grid with has_ids: as in Note
     bool has_ids = false;
     bool whole_side = false;             // Target: as in Note
     std::uint32_t sp = 0;                // Grid: as in Note
@@ -800,7 +832,7 @@ inline int djinn_id(const gba::GbaBus* bus, const View& v, int c, int r) {
 inline int entry_id(const gba::GbaBus* bus, const View& v, int e) {
     if (e < 0) return -1;
     if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids))
-        return e < v.count && e < kTargets ? int(v.ids[e]) : -1;
+        return e < v.count && e < kIds ? int(v.ids[e]) : -1;
     // A battle picker's entry (Thor fork, 2026-12-28): its id as the note
     // read it; a Djinn entry without its state (Set / Standby changes it).
     if (v.kind == Kind::Paged)
@@ -816,7 +848,7 @@ inline int entry_id(const gba::GbaBus* bus, const View& v, int e) {
 inline int entry_of(const gba::GbaBus* bus, const View& v, int id) {
     if (id < 0) return -1;
     if (v.kind == Kind::Target || (v.kind == Kind::Grid && v.has_ids)) {
-        for (int i = 0; i < v.count && i < kTargets; ++i)
+        for (int i = 0; i < v.count && i < kIds; ++i)
             if (int(v.ids[i]) == id) return i;
         return -1;
     }

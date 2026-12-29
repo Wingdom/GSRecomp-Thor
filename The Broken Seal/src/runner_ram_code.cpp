@@ -2013,21 +2013,30 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
                 {GS_ROM(0x080A624Au), Slot{10, 0}, Slot{-1, 0x18}, 0, kHeads},       // Whose Psynergy?
                 {GS_ROM(0x080A7BC4u), Slot{10, 0}, Slot{11, 0}, 0, kHeads},          // Status: whose?
                 {GS_ROM(0x080A4350u), Slot{10, 0}, Slot{}, 6, kItemCommands},  // Use Equip Details...
-                {GS_ROM(0x080B0C58u), Slot{7, 0}, Slot{9, 0}, 0, kShopRow},    // a shop's wares
+                // A shop's wares: their item ids, halfwords at +0x26C of the
+                // shop workspace [0x03001F2C] (Buy and Artifacts alike).
+                {GS_ROM(0x080B0C58u), Slot{7, 0}, Slot{9, 0}, 0, kShopRow, -1, false, -1,
+                 gs::ram(0x03001F2Cu), 0x26Cu},
                 {GS_ROM(0x0801D772u), Slot{9, 0}, Slot{}, 5, kSettings},           // Pause > settings
                 // The shop's party picks (count: a byte at +0x3A7 of the shop
                 // workspace) and Sell's item grid; cursor r7 in each.
+                // Sell: whose? Its heroes are the carrier pick's, ws + 0x36E
+                // [cursor] (0x080B1AAC), as are the Sanctum's (0x080B2C12).
                 {GS_ROM(0x080B1BBAu), Slot{7, 0}, Slot{6, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x3A7},                          // Sell: whose?
+                 gsr::menu_lists::kShopHeads, 0x3A7, false, -1, gs::ram(0x03001F2Cu), 0x36Eu},
+                // Buy: who carries it? The heads' characters, halfwords at
+                // +0x36E of the workspace (0xFF ends them).
                 {GS_ROM(0x080B0EA8u), Slot{7, 0}, Slot{10, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x3A7},                          // Buy: who carries it?
+                 gsr::menu_lists::kShopHeads, 0x3A7, false, -1, gs::ram(0x03001F2Cu), 0x36Eu},
                 {GS_ROM(0x080B1D80u), Slot{7, 0}, Slot{9, 0}, 0,
                  gsr::menu_lists::kSellItems},                                 // Sell: which item?
+                // Sell: how many? The quantity less one r7, the count r9.
+                {GS_ROM(0x080B1776u), Slot{7, 0}, Slot{9, 0}, 0, gsr::menu_lists::kShopQuantity},
                 {GS_ROM(0x080B22CCu), Slot{7, 0}, Slot{9, 0}, 0,
                  gsr::menu_lists::kSellItems},                                 // Repair: which item?
                 // Sanctum: who? (every service; cursor r6, workspace r7).
                 {GS_ROM(0x080B2D58u), Slot{6, 0}, Slot{7, 0}, 0,
-                 gsr::menu_lists::kShopHeads, 0x3A7},
+                 gsr::menu_lists::kShopHeads, 0x3A7, false, -1, gs::ram(0x03001F2Cu), 0x36Eu},
                 // Target picks.
                 {GS_ROM(0x080A3B22u), Slot{10, 0}, Slot{-1, 0x14}, 0, kHeads},     // Give: to whom?
                 {GS_ROM(0x080A651Au), Slot{8, 0}, Slot{11, 0}, 0, kHeads},         // Psynergy: on whom?
@@ -2088,6 +2097,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
         gsr::companion_screen::frame();
         gsr::direct_use::frame();   // Thor fork: the member page's direct use
+        gsr::shop_compare::frame();  // Thor fork: a shop's comparison for every hero
     }
     if (entry_pc == GS_ROM(0x08010000u)) g_tile_ring_redraw.on_follow_entry();  // Func_10000
     golden_sun_note_projected_obj_placement(entry_pc);
