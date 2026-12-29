@@ -1,5 +1,5 @@
 #include "tla_rom_version.h"
-#include "tla_thor_rom.h"  // GSRecomp-Thor: the fork's own addresses
+#include "tla_thor_rom.h"  // GSRecomp-Thor: the fork's own addresses and text IDs
 
 #include <cstring>
 #include <iterator>
@@ -126,7 +126,9 @@ const gbarecomp::RomPcFilter& pc_filter() {
 
 std::uint32_t text(std::uint32_t english) {
     if (revision() == 0) return english;
-    return counterpart(rr::find(texts, english), "text ID", english);
+    const Row* row = rr::find(texts, english);
+    if (!row) if (const std::uint32_t own = thor::text(kRevisions[revision()].code, english)) return own;
+    return counterpart(row, "text ID", english);
 }
 
 std::uint32_t overlay(const char* image, std::uint32_t english) {

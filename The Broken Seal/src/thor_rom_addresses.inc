@@ -1,14 +1,19 @@
-// GSRecomp-Thor's own ROM addresses: the ones the fork's features name that
-// upstream's generated rom_addresses.inc does not list (return addresses of
-// the menu-list, naming and tap-to-use sites in runner_ram_code.cpp and
-// tbs_map_panel.h). gs::rom() looks here when upstream's table has no row
-// (thor_rom.h), so feature code keeps calling GS_ROM() with the USA value.
+// GSRecomp-Thor's own ROM addresses and text IDs: the ones the fork's
+// features name that upstream's generated rom_addresses.inc does not list
+// (return addresses of the menu-list, naming and tap-to-use sites in
+// runner_ram_code.cpp and tbs_map_panel.h). gs::rom() and gs::text() look here
+// when upstream's table has no row (thor_rom.h), so feature code keeps calling
+// GS_ROM() and gs::text() with the USA value.
 // Fork-owned: upstream never touches this file.
 //
 //   THOR_REVISION(code)  a romhack whose column below is measured. A revision
 //                        not listed keeps these sites and all bottom-screen
 //                        touch off (gs::thor::measured()), never aborts.
 //   THOR_ROM_ADDR(usa, rl, dc, dv, je)   0 = not measured.
+//   THOR_TEXT_ID(usa, rl, dc, dv, je)    the same for a game text ID
+//                        (gs::text()); 0 = not measured.
+// A lookup with a row in neither table aborts every romhack, never USA:
+// scripts/check_romhack_rows.py lists them, and the APK build runs it.
 //
 // Measured 2026-12-21 (thor/notes/2026-12-21-romhacks.md): the 0x80 bytes
 // around each address are identical in place in Reloaded 1.83a, Dawn of
@@ -40,6 +45,11 @@
 // 2026-12-28: the shop's quantity ("How many will you sell?") 0x080B16B8 and
 // its frame call's return 0x080B1776, and the icon menu's label 0x08028580,
 // identical in place (-0x40..+0x140) in all three (Casual takes Veteran's).
+// 2026-12-29: text 0x1F, the icon menus' labels (base + option id; the shop
+// counter, counter_menu.h). The label routine 0x08028574-0x0802869F and its
+// literal [0x08028694] = 0x1F are identical in place in the three ROMs, and
+// lines 0x1F-0x3B (Attack .. Buy 0x30 .. Remove Curse) decode to the same
+// words as USA's (Casual takes Veteran's).
 THOR_REVISION("rl")
 THOR_REVISION("dc")
 THOR_REVISION("dv")
@@ -91,3 +101,4 @@ THOR_ROM_ADDR(0x080B1776u, 0x080B1776u, 0x080B1776u, 0x080B1776u, 0x080B1776u)
 THOR_ROM_ADDR(0x080B1D80u, 0x080B1D80u, 0x080B1D80u, 0x080B1D80u, 0x080B1D80u)
 THOR_ROM_ADDR(0x080B22CCu, 0x080B22CCu, 0x080B22CCu, 0x080B22CCu, 0x080B22CCu)
 THOR_ROM_ADDR(0x080B2D58u, 0x080B2D58u, 0x080B2D58u, 0x080B2D58u, 0x080B2D58u)
+THOR_TEXT_ID(0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu)

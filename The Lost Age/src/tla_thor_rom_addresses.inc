@@ -1,15 +1,19 @@
-// GSRecomp-Thor's own ROM addresses: the ones the fork's features name that
-// upstream's generated tla_rom_addresses.inc does not list (return addresses
-// of the menu-list, naming and tap-to-use sites in tla_new_game.cpp and
-// tla_map_panel.h). tla_rom::address() looks here when upstream's table has
-// no row (tla_thor_rom.h), so feature code keeps calling TLA_ROM() with the
-// USA value. Fork-owned: upstream never touches this file.
+// GSRecomp-Thor's own ROM addresses and text IDs: the ones the fork's
+// features name that upstream's generated tla_rom_addresses.inc does not list
+// (return addresses of the menu-list, naming and tap-to-use sites in
+// tla_new_game.cpp and tla_map_panel.h). tla_rom::address() and text() look
+// here when upstream's table has no row (tla_thor_rom.h), so feature code
+// keeps calling TLA_ROM() and TLA_TEXT() with the USA value. Fork-owned: upstream never touches this file.
 //
 //   TLA_THOR_REVISION(code)  a romhack whose column below is measured. A
 //                            revision not listed keeps these sites and all
 //                            bottom-screen touch off (tla_rom::thor::measured()),
 //                            never aborts.
 //   TLA_THOR_ROM_ADDR(usa, rl, mh, ba)   0 = not measured.
+//   TLA_THOR_TEXT_ID(usa, rl, mh, ba)    the same for a game text ID
+//                            (tla_rom::text()); 0 = not measured.
+// A lookup with a row in neither table aborts every romhack, never USA:
+// scripts/check_romhack_rows.py lists them, and the APK build runs it.
 //
 // Measured 2026-12-21 (thor/notes/2026-12-21-romhacks.md): the 0x80 bytes
 // around each address are identical in place in Reloaded 1.83 and Maheo Hack
@@ -40,6 +44,11 @@
 // its frame call's return 0x08109864, and the icon menu's label 0x0804D190,
 // identical in place (-0x40..+0x140) in both; so is Repair's item-grid call
 // 0x0810A2D0 (its return 0x0810A2D6) and its check 0x0810A2E0.
+// 2026-12-29: text 0x3A, the icon menus' labels (base + option id; the shop
+// counter, counter_menu.h). The label routine 0x0804D170-0x0804D28F and its
+// literal [0x0804D284] = 0x3A are identical in place in both, and lines
+// 0x3A-0x56 (Attack .. Buy 0x4B .. Remove Curse) decode to the same words
+// as USA's.
 TLA_THOR_REVISION("rl")
 TLA_THOR_REVISION("mh")
 TLA_THOR_ROM_ADDR(0x08014D78u, 0x08014D78u, 0x08014D78u, 0)
@@ -90,3 +99,4 @@ TLA_THOR_ROM_ADDR(0x0810A2D6u, 0x0810A2D6u, 0x0810A2D6u, 0)
 TLA_THOR_ROM_ADDR(0x08109C70u, 0x08109C70u, 0x08109C70u, 0)
 TLA_THOR_ROM_ADDR(0x08109F46u, 0x08109F46u, 0x08109F46u, 0)
 TLA_THOR_ROM_ADDR(0x0810AE68u, 0x0810AE68u, 0x0810AE68u, 0)
+TLA_THOR_TEXT_ID(0x3Au, 0x3Au, 0x3Au, 0)

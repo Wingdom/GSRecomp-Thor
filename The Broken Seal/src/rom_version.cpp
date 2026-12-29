@@ -1,5 +1,5 @@
 #include "rom_version.h"
-#include "thor_rom.h"  // GSRecomp-Thor: the fork's own addresses
+#include "thor_rom.h"  // GSRecomp-Thor: the fork's own addresses and text IDs
 
 #include <cstring>
 #include <iterator>
@@ -138,7 +138,9 @@ std::uint32_t ovl(const char* overlay_id, std::uint32_t usa) {
 
 std::uint32_t text(std::uint32_t usa_text_id) {
     if (revision() == 0) return usa_text_id;
-    return counterpart(rr::find(kTextIds, usa_text_id), "text ID", usa_text_id);
+    const Row* row = rr::find(kTextIds, usa_text_id);
+    if (!row) if (const std::uint32_t own = thor::text(kRevisions[revision()].code, usa_text_id)) return own;
+    return counterpart(row, "text ID", usa_text_id);
 }
 
 std::uint32_t ram(std::uint32_t usa) {
